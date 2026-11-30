@@ -1,0 +1,33 @@
+# Dados locais e artefatos de execução
+full-raw.json
+chats.json
+chats.err
+*.log
+
+# mapeamentos e estado do clone
+source-topics.json
+topics-manifest.json
+topic-sizes.json
+dest-topics.json
+forward-state.json
+forward-state.v1.json
+forwarded.json
+signatures*.json
+excluded-*.json
+deep-verify-*.json
+
+# blocos e temporários
+parts/
+parts2/
+parts*-manifest.json*
+topics/
+tmp/
+forward-logs/
+worker.pid
+pause
+paused
+
+# python
+__pycache__/
+*.pyc
+.venv/

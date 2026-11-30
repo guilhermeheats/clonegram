@@ -1,0 +1,708 @@
+#!/usr/bin/env bash
+# Gerencia o worker de clone do Telegram (tmux + tdl).
+set -uo pipefail
+
+BASE="${TGCLONE_DIR:-$HOME/Projects/tg-clone}"
+SESSION="${TGCLONE_SESSION:-tgclone}"
+PYTHON="${PYTHON:-python3}"
+WORKER="scripts/forward_blocks.py"
+PID_FILE="$BASE/worker.pid"
+UNIT="tgclone.service"
+CHAT_ID="${TGCLONE_CHAT_ID:-}"
+RAW_CHAT_ID="${TGCLONE_RAW_CHAT_ID:-}"
+TOKEN_FILE="${TGCLONE_BOT_TOKEN_FILE:-$HOME/.config/tgclone/bot.token}"
+ENV_FILE="${TGCLONE_ENV_FILE:-$HOME/.config/tgclone/env}"
+
+if [ -f "$ENV_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$ENV_FILE"
+    CHAT_ID="${TGCLONE_CHAT_ID:-}"
+    RAW_CHAT_ID="${TGCLONE_RAW_CHAT_ID:-}"
+fi
+
+human() {
+    awk -v b="${1:-0}" 'BEGIN {
+        split("B KiB MiB GiB TiB", u, " "); i = 1;
+        while (b >= 1024 && i < 5) { b /= 1024; i++ }
+        printf "%.2f %s", b, u[i]
+    }'
+}
+
+session_running() { tmux has-session -t "$SESSION" 2>/dev/null; }
+
+have_systemd() { systemctl --user cat "$UNIT" >/dev/null 2>&1; }
+
+unit_active() { systemctl --user is-active --quiet "$UNIT"; }
+
+worker_pids() {
+    local pid
+    [ -f "$PID_FILE" ] || return 0
+    pid=$(cat "$PID_FILE" 2>/dev/null) || return 0
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        echo "$pid"
+    fi
+}
+
+current_part() {
+    pgrep -x tdl -a 2>/dev/null |
+        sed -n 's#.*parts2/\([0-9]*\)/\([0-9]*\)\.json.*#\1:\2#p' |
+        head -1
+}
+
+uptime_str() {
+    local created now elapsed h m
+    created=$(tmux display-message -p -t "$SESSION" '#{session_created}' 2>/dev/null) || return
+    now=$(date +%s)
+    elapsed=$((now - created))
+    h=$((elapsed / 3600))
+    m=$(((elapsed % 3600) / 60))
+    if [ "$h" -gt 0 ]; then
+        printf "%dh%02dmin" "$h" "$m"
+    else
+        printf "%dmin" "$m"
+    fi
+}
+
+status() {
+    local total_parts=0 total_bytes=0 done_parts=0 done_bytes=0 failed_parts=0
+    local running=0
+
+    if [ -f "$BASE/parts2-manifest.json" ]; then
+        total_parts=$(jq 'length' "$BASE/parts2-manifest.json" 2>/dev/null || echo 0)
+        total_bytes=$(jq '[.[].bytes] | add // 0' "$BASE/parts2-manifest.json" 2>/dev/null || echo 0)
+    fi
+
+    if [ -f "$BASE/forward-state.json" ]; then
+        done_parts=$(jq '[to_entries[].value | select(.status == "done")] | length' "$BASE/forward-state.json" 2>/dev/null || echo 0)
+        done_bytes=$(jq '[to_entries[].value | select(.status == "done") | .bytes] | add // 0' "$BASE/forward-state.json" 2>/dev/null || echo 0)
+        failed_parts=$(jq '[to_entries[].value | select(.status == "failed")] | length' "$BASE/forward-state.json" 2>/dev/null || echo 0)
+    fi
+
+    if have_systemd && unit_active; then
+        running=1
+        printf "worker:   RODANDO (systemd %s)\n" "$UNIT"
+    elif session_running; then
+        running=1
+        printf "worker:   RODANDO (tmux %s, há %s)\n" "$SESSION" "$(uptime_str)"
+    elif [ -n "$(worker_pids)" ]; then
+        running=1
+        printf "worker:   RODANDO (sem tmux, PID %s)\n" "$(worker_pids | tr '\n' ' ')"
+    else
+        printf "worker:   PARADO\n"
+    fi
+
+    local cur
+    cur=$(current_part)
+    if [ -n "$cur" ]; then
+        printf "parte:    sid %s parte %s (tdl PID %s)\n" "${cur%%:*}" "${cur##*:}" "$(pgrep -x tdl | head -1)"
+    fi
+
+    local pct=0
+    if [ "$total_bytes" -gt 0 ]; then
+        pct=$(awk -v d="$done_bytes" -v t="$total_bytes" 'BEGIN { printf "%.2f", d / t * 100 }')
+    fi
+    printf "progresso: %s/%s partes (%s%%) | %s / %s\n" \
+        "$done_parts" "$total_parts" "$pct" "$(human "$done_bytes")" "$(human "$total_bytes")"
+    printf "falhas:   %s partes\n" "$failed_parts"
+
+    if [ -f "$BASE/forward-run.log" ]; then
+        printf "ultima:   %s\n" "$(tail -n 1 "$BASE/forward-run.log")"
+    fi
+
+    return $((running == 1 ? 0 : 1))
+}
+
+start_worker() {
+    if have_systemd; then
+        if unit_active; then
+            echo "já está rodando (systemd $UNIT)"
+            return 0
+        fi
+        if pgrep -x tdl >/dev/null 2>&1; then
+            echo "erro: já existe um tdl rodando; finalize antes de iniciar o worker"
+            return 1
+        fi
+        if session_running; then
+            echo "erro: tmux $SESSION ainda ativo; rode '$0 stop' antes"
+            return 1
+        fi
+        systemctl --user start "$UNIT"
+        sleep 2
+        if unit_active; then
+            echo "iniciado (systemd $UNIT)"
+            return 0
+        fi
+        echo "falhou ao iniciar o serviço; status:"
+        systemctl --user status "$UNIT" --no-pager -n 5 2>&1 | tail -8
+        return 1
+    fi
+
+    if session_running; then
+        echo "já está rodando (tmux $SESSION)"
+        return 0
+    fi
+    if [ -n "$(worker_pids)" ]; then
+        echo "erro: worker existe fora do tmux (PID $(worker_pids | tr '\n' ' ')); rode '$0 stop'"
+        return 1
+    fi
+    if pgrep -x tdl >/dev/null 2>&1; then
+        echo "erro: já existe um tdl rodando; finalize antes de iniciar o worker"
+        return 1
+    fi
+    if [ ! -f "$BASE/$WORKER" ]; then
+        echo "erro: $BASE/$WORKER não encontrado"
+        return 1
+    fi
+
+    mkdir -p "$BASE/tmp"
+    tmux new-session -d -s "$SESSION" \
+        "cd \"$BASE\" && TMPDIR=\"$BASE/tmp\" exec $PYTHON -u $WORKER >> forward-run.log 2>&1"
+    sleep 2
+    if session_running; then
+        echo "iniciado (tmux $SESSION)"
+    else
+        echo "falhou ao iniciar; últimas linhas:"
+        tail -n 5 "$BASE/forward-run.log" 2>/dev/null
+        return 1
+    fi
+}
+
+stop_worker() {
+    local tdl_pid worker_pid
+    tdl_pid=$(pgrep -x tdl | head -1)
+    worker_pid=$(worker_pids)
+
+    if ! unit_active && ! session_running && [ -z "$worker_pid" ] && [ -z "$tdl_pid" ]; then
+        echo "não está rodando"
+        rm -f "$PID_FILE" "$BASE/pause" "$BASE/paused"
+        return 0
+    fi
+
+    if have_systemd && unit_active; then
+        systemctl --user stop "$UNIT"
+        sleep 1
+        tmux kill-session -t "$SESSION" 2>/dev/null || true
+        rm -f "$PID_FILE" "$BASE/pause" "$BASE/paused"
+        echo "parado (systemd $UNIT); a parte em andamento será refeita na retomada"
+        return 0
+    fi
+
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    rm -f "$PID_FILE" "$BASE/pause" "$BASE/paused"
+
+    if [ -n "$tdl_pid" ] && kill -0 "$tdl_pid" 2>/dev/null; then
+        kill "$tdl_pid" 2>/dev/null || true
+    fi
+
+    local i
+    for i in $(seq 1 30); do
+        [ -z "$(worker_pids)" ] && ! pgrep -x tdl >/dev/null 2>&1 && break
+        sleep 1
+    done
+
+    if pgrep -x tdl >/dev/null 2>&1; then
+        pkill -TERM -x tdl 2>/dev/null || true
+        sleep 5
+    fi
+    if pgrep -x tdl >/dev/null 2>&1; then
+        echo "forçando término do tdl (SIGKILL)"
+        pkill -KILL -x tdl 2>/dev/null || true
+    fi
+
+    echo "parado; a parte em andamento (se havia) será refeita na retomada"
+}
+
+api() {
+    local method="$1"
+    shift
+    curl -s --max-time 30 \
+        "https://api.telegram.org/bot$(tr -d '\r\n' < "$TOKEN_FILE")/$method" "$@"
+}
+
+require_ids() {
+    if [ -z "$RAW_CHAT_ID" ] || [ -z "$CHAT_ID" ]; then
+        echo "erro: defina TGCLONE_RAW_CHAT_ID e TGCLONE_CHAT_ID em $ENV_FILE"
+        return 1
+    fi
+}
+
+pause_worker() {
+    if ! session_running && [ -z "$(worker_pids)" ]; then
+        echo "worker não está rodando"
+        return 1
+    fi
+    touch "$BASE/pause"
+    echo "pausa solicitada; aguardando o bloco atual terminar..."
+    local i
+    for i in $(seq 1 720); do
+        if [ -f "$BASE/paused" ] && ! pgrep -x tdl >/dev/null 2>&1; then
+            echo "worker pausado"
+            return 0
+        fi
+        sleep 5
+    done
+    echo "timeout aguardando a pausa; o bloco atual pode ser grande"
+    return 1
+}
+
+resume_worker() {
+    rm -f "$BASE/pause" "$BASE/paused"
+    echo "worker retomado"
+}
+
+verify_topic() {
+    local sid="${1:-}"
+    if ! [[ "$sid" =~ ^[0-9]+$ ]]; then
+        echo "erro: informe o sid numérico (ex.: 16347)"
+        return 1
+    fi
+    if ! jq -e --arg s "$sid" 'has($s)' "$BASE/dest-topics.json" >/dev/null 2>&1; then
+        echo "erro: sid $sid não existe em $BASE/dest-topics.json"
+        return 1
+    fi
+    if [ ! -s "$TOKEN_FILE" ]; then
+        echo "erro: token do bot ausente em $TOKEN_FILE"
+        return 1
+    fi
+    require_ids || return 1
+
+    local thread title paused=0
+    thread=$(jq -r --arg s "$sid" '.[$s].thread_id' "$BASE/dest-topics.json")
+    title=$(jq -r --arg s "$sid" '.[$s].title' "$BASE/dest-topics.json")
+    echo "verificando sid=$sid thread=$thread: $title"
+
+    if session_running || [ -n "$(worker_pids)" ]; then
+        if ! pause_worker; then
+            return 1
+        fi
+        paused=1
+    fi
+
+    mkdir -p "$BASE/tmp"
+    local out
+    out=$(mktemp "$BASE/tmp/verify-XXXXXX.json")
+    if ! tdl chat export -c "$RAW_CHAT_ID" --topic "$thread" --all --raw -o "$out" >/dev/null 2>&1; then
+        echo "erro: falha ao exportar o tópico do destino"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 1
+    fi
+
+    python3 "$BASE/scripts/verify_topic.py" "$sid" "$out"
+    local rc=$?
+    rm -f "$out"
+    [ "$paused" -eq 1 ] && resume_worker
+    if [ "$rc" -eq 0 ]; then
+        echo "nada a fazer"
+    else
+        echo "sugestão: ./tgclone.sh reset-topic $sid"
+    fi
+    return "$rc"
+}
+
+repair_topic() {
+    local sid="" assume_yes=0 paused=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        -y | --yes) assume_yes=1 ;;
+        -h | --help)
+            echo "uso: $0 repair-topic <sid> [-y]"
+            return 0
+            ;;
+        *)
+            if [ -z "$sid" ]; then sid="$1"; else echo "argumento inválido: $1"; return 1; fi
+            ;;
+        esac
+        shift
+    done
+
+    if ! [[ "$sid" =~ ^[0-9]+$ ]]; then
+        echo "erro: informe o sid numérico (ex.: 16347)"
+        return 1
+    fi
+    if ! jq -e --arg s "$sid" 'has($s)' "$BASE/dest-topics.json" >/dev/null 2>&1; then
+        echo "erro: sid $sid não existe em $BASE/dest-topics.json"
+        return 1
+    fi
+    if [ ! -s "$TOKEN_FILE" ]; then
+        echo "erro: token do bot ausente em $TOKEN_FILE"
+        return 1
+    fi
+    require_ids || return 1
+    if [ ! -f "$BASE/signatures.json" ]; then
+        echo "erro: signatures.json ausente; rode './tgclone.sh verify-topic $sid' antes"
+        return 1
+    fi
+
+    local thread title
+    thread=$(jq -r --arg s "$sid" '.[$s].thread_id' "$BASE/dest-topics.json")
+    title=$(jq -r --arg s "$sid" '.[$s].title' "$BASE/dest-topics.json")
+
+    if session_running || [ -n "$(worker_pids)" ]; then
+        if ! pause_worker; then
+            return 1
+        fi
+        paused=1
+    fi
+
+    mkdir -p "$BASE/tmp"
+    local out analysis rc
+    out=$(mktemp "$BASE/tmp/repair-XXXXXX.json")
+    if ! tdl chat export -c "$RAW_CHAT_ID" --topic "$thread" --all --raw -o "$out" >/dev/null 2>&1; then
+        echo "erro: falha ao exportar o tópico do destino"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 1
+    fi
+
+    echo "analisando sid=$sid thread=$thread: $title"
+    analysis=$(python3 "$BASE/scripts/apply_repair.py" "$sid" "$out" --analyze)
+    rc=$?
+    echo "$analysis"
+    if [ "$rc" -eq 3 ]; then
+        echo "tópico ainda não concluído; nada a reparar"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 3
+    fi
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+        echo "erro na análise"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 1
+    fi
+
+    local missing extra
+    missing=$(sed -n 's/.*faltando=\([0-9]*\).*/\1/p' <<<"$analysis" | head -1)
+    extra=$(sed -n 's/.*extra=\([0-9]*\).*/\1/p' <<<"$analysis" | head -1)
+    missing=${missing:-0}
+    extra=${extra:-0}
+
+    if [ "$missing" -eq 0 ] && [ "$extra" -eq 0 ]; then
+        echo "nada a reparar"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 0
+    fi
+
+    if [ "$assume_yes" -ne 1 ]; then
+        local ans
+        read -r -p "apagar $extra duplicada(s) e reenviar $missing faltante(s)? [s/N] " ans
+        case "$ans" in
+        s | S | y | Y | sim | SIM) ;;
+        *)
+            echo "cancelado"
+            rm -f "$out"
+            [ "$paused" -eq 1 ] && resume_worker
+            return 0
+            ;;
+        esac
+    fi
+
+    python3 "$BASE/scripts/apply_repair.py" "$sid" "$out" --apply
+    rm -f "$out"
+
+    echo "reconferindo..."
+    local out2
+    out2=$(mktemp "$BASE/tmp/verify-XXXXXX.json")
+    if tdl chat export -c "$RAW_CHAT_ID" --topic "$thread" --all --raw -o "$out2" >/dev/null 2>&1; then
+        python3 "$BASE/scripts/verify_topic.py" "$sid" "$out2"
+    fi
+    rm -f "$out2"
+    [ "$paused" -eq 1 ] && resume_worker
+}
+
+deep_verify() {
+    local sid="" assume_yes=0 max_mb=200 limit=5 all=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        -y | --yes) assume_yes=1 ;;
+        --max-mb)
+            shift
+            max_mb="${1:-200}"
+            ;;
+        --limit)
+            shift
+            limit="${1:-5}"
+            ;;
+        --all) all=1 ;;
+        -h | --help)
+            echo "uso: $0 deep-verify <sid> [--max-mb N] [--limit N] [--all] [-y]"
+            return 0
+            ;;
+        *)
+            if [ -z "$sid" ]; then sid="$1"; else echo "argumento inválido: $1"; return 1; fi
+            ;;
+        esac
+        shift
+    done
+
+    if ! [[ "$sid" =~ ^[0-9]+$ ]]; then
+        echo "erro: informe o sid numérico (ex.: 16347)"
+        return 1
+    fi
+    if ! jq -e --arg s "$sid" 'has($s)' "$BASE/dest-topics.json" >/dev/null 2>&1; then
+        echo "erro: sid $sid não existe em $BASE/dest-topics.json"
+        return 1
+    fi
+    if [ ! -f "$BASE/signatures.json" ]; then
+        echo "erro: signatures.json ausente; rode './tgclone.sh verify-topic $sid' antes"
+        return 1
+    fi
+    require_ids || return 1
+
+    local thread title
+    thread=$(jq -r --arg s "$sid" '.[$s].thread_id' "$BASE/dest-topics.json")
+    title=$(jq -r --arg s "$sid" '.[$s].title' "$BASE/dest-topics.json")
+
+    local paused=0
+    if session_running || [ -n "$(worker_pids)" ]; then
+        if ! pause_worker; then
+            return 1
+        fi
+        paused=1
+    fi
+
+    mkdir -p "$BASE/tmp"
+    local out
+    out=$(mktemp "$BASE/tmp/deep-XXXXXX.json")
+    if ! tdl chat export -c "$RAW_CHAT_ID" --topic "$thread" --all --raw -o "$out" >/dev/null 2>&1; then
+        echo "erro: falha ao exportar o tópico do destino"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 1
+    fi
+
+    local -a extra=()
+    [ "$all" -eq 1 ] && extra+=(--all)
+
+    echo "planejando deep-verify sid=$sid: $title"
+    local plan rc files
+    plan=$(python3 "$BASE/scripts/deep_verify.py" --sid "$sid" --dest "$out" \
+        --max-mb "$max_mb" --limit "$limit" "${extra[@]}" --plan)
+    rc=$?
+    echo "$plan"
+    if [ "$rc" -ne 0 ]; then
+        echo "nada a verificar (código $rc)"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return "$rc"
+    fi
+
+    files=$(sed -n 's/^arquivos=\([0-9]*\).*/\1/p' <<<"$plan" | head -1)
+    if [ "${files:-0}" -eq 0 ]; then
+        echo "nenhum arquivo elegível (max-mb=$max_mb)"
+        rm -f "$out"
+        [ "$paused" -eq 1 ] && resume_worker
+        return 0
+    fi
+
+    if [ "$assume_yes" -ne 1 ]; then
+        local ans
+        read -r -p "baixar e comparar $files arquivo(s) (origem + destino)? [s/N] " ans
+        case "$ans" in
+        s | S | y | Y | sim | SIM) ;;
+        *)
+            echo "cancelado"
+            rm -f "$out"
+            [ "$paused" -eq 1 ] && resume_worker
+            return 0
+            ;;
+        esac
+    fi
+
+    python3 "$BASE/scripts/deep_verify.py" --sid "$sid" --dest "$out" \
+        --max-mb "$max_mb" --limit "$limit" "${extra[@]}" --apply
+    rc=$?
+    rm -f "$out"
+    [ "$paused" -eq 1 ] && resume_worker
+    return "$rc"
+}
+
+reset_topic() {
+    local sid="" assume_yes=0 no_restart=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        -y | --yes) assume_yes=1 ;;
+        --no-restart) no_restart=1 ;;
+        -h | --help)
+            echo "uso: $0 reset-topic <sid> [-y] [--no-restart]"
+            return 0
+            ;;
+        *)
+            if [ -z "$sid" ]; then sid="$1"; else echo "argumento inválido: $1"; return 1; fi
+            ;;
+        esac
+        shift
+    done
+
+    if ! [[ "$sid" =~ ^[0-9]+$ ]]; then
+        echo "erro: informe o sid numérico (ex.: 16347)"
+        return 1
+    fi
+    if ! jq -e --arg s "$sid" 'has($s)' "$BASE/dest-topics.json" >/dev/null 2>&1; then
+        echo "erro: sid $sid não existe em $BASE/dest-topics.json"
+        return 1
+    fi
+    if [ ! -s "$TOKEN_FILE" ]; then
+        echo "erro: token do bot ausente em $TOKEN_FILE"
+        return 1
+    fi
+    require_ids || return 1
+
+    local thread title info
+    thread=$(jq -r --arg s "$sid" '.[$s].thread_id' "$BASE/dest-topics.json")
+    title=$(jq -r --arg s "$sid" '.[$s].title' "$BASE/dest-topics.json")
+    info=$(jq -r --argjson s "$sid" \
+        '[.[] | select(.sid == $s)] | "\(length) parte(s), \(([.[].count] | add) // 0) msgs, \(([.[].bytes] | add) // 0) bytes"' \
+        "$BASE/parts2-manifest.json" 2>/dev/null || echo "sem manifesto")
+
+    echo "tópico: $title"
+    echo "sid:    $sid (thread atual $thread)"
+    echo "clonar: $info"
+    echo "aviso:  o worker será parado; o bloco em andamento pode ser refeito"
+
+    if [ "$assume_yes" -ne 1 ]; then
+        local ans
+        read -r -p "apagar e recriar o tópico e refazer TODOS os blocos dele? [s/N] " ans
+        case "$ans" in
+        s | S | y | Y | sim | SIM) ;;
+        *)
+            echo "cancelado"
+            return 0
+            ;;
+        esac
+    fi
+
+    local was_running=0 paused=0
+    if session_running || [ -n "$(worker_pids)" ]; then
+        was_running=1
+        if pause_worker; then
+            paused=1
+        else
+            stop_worker
+        fi
+    fi
+
+    local resp desc
+    resp=$(api deleteForumTopic \
+        --data-urlencode "chat_id=$CHAT_ID" \
+        --data-urlencode "message_thread_id=$thread")
+    if jq -e '.ok == true' <<<"$resp" >/dev/null 2>&1; then
+        echo "tópico antigo ($thread) apagado"
+    else
+        desc=$(jq -r '.description // "erro desconhecido"' <<<"$resp" 2>/dev/null || echo "resposta inválida")
+        echo "aviso: delete falhou ($desc); tentando recriar mesmo assim"
+    fi
+
+    resp=$(api createForumTopic \
+        --data-urlencode "chat_id=$CHAT_ID" \
+        --data-urlencode "name=$title")
+    if ! jq -e '.ok == true' <<<"$resp" >/dev/null 2>&1; then
+        desc=$(jq -r '.description // "erro desconhecido"' <<<"$resp" 2>/dev/null || echo "resposta inválida")
+        echo "erro: create falhou ($desc); mapping mantido em $thread"
+        if [ "$paused" -eq 1 ]; then
+            resume_worker
+        elif [ "$was_running" -eq 1 ] && [ "$no_restart" -eq 0 ]; then
+            start_worker
+        fi
+        return 1
+    fi
+
+    local new_thread
+    new_thread=$(jq -r '.result.message_thread_id' <<<"$resp")
+    echo "tópico novo: $new_thread"
+
+    jq --arg s "$sid" --argjson t "$new_thread" '.[$s].thread_id = $t' \
+        "$BASE/dest-topics.json" >"$BASE/dest-topics.json.tmp" &&
+        mv "$BASE/dest-topics.json.tmp" "$BASE/dest-topics.json"
+
+    local removed=0
+    if [ -f "$BASE/forward-state.json" ]; then
+        removed=$(jq --arg p "$sid:" '[keys[] | select(startswith($p))] | length' "$BASE/forward-state.json")
+        jq --arg p "$sid:" 'with_entries(select((.key | startswith($p)) | not))' \
+            "$BASE/forward-state.json" >"$BASE/forward-state.json.tmp" &&
+            mv "$BASE/forward-state.json.tmp" "$BASE/forward-state.json"
+    fi
+    echo "estado removido: $removed bloco(s)"
+
+    if [ "$paused" -eq 1 ]; then
+        resume_worker
+    elif [ "$was_running" -eq 1 ] && [ "$no_restart" -eq 0 ]; then
+        start_worker
+    fi
+}
+
+case "${1:-}" in
+status)
+    status
+    ;;
+start)
+    start_worker
+    ;;
+stop)
+    stop_worker
+    ;;
+restart)
+    stop_worker
+    start_worker
+    ;;
+reset-topic)
+    shift
+    reset_topic "$@"
+    ;;
+verify-topic)
+    shift
+    verify_topic "$@"
+    ;;
+repair-topic)
+    shift
+    repair_topic "$@"
+    ;;
+deep-verify)
+    shift
+    deep_verify "$@"
+    ;;
+tui)
+    exec python3 "$BASE/scripts/tui.py"
+    ;;
+pause)
+    pause_worker
+    ;;
+resume)
+    resume_worker
+    ;;
+logs)
+    tail -n "${2:-20}" -f "$BASE/forward-run.log"
+    ;;
+*)
+    cat <<EOF
+uso: $0 {status|start|stop|restart|pause|resume|reset-topic|verify-topic|repair-topic|deep-verify|tui|logs [n]}
+
+  status    mostra se o worker está rodando, parte atual e progresso
+  start     inicia o worker em tmux (idempotente)
+  stop      encerra o worker e o tdl em andamento
+  restart   stop + start
+  pause     pausa o worker ao fim do bloco atual (sem interromper)
+  resume    retoma o worker pausado
+  reset-topic <sid> [-y] [--no-restart]
+            apaga e recria o tópico do sid e refaz todos os blocos dele;
+            -y pula a confirmação, --no-restart deixa o worker parado
+  verify-topic <sid>
+            compara o tópico do destino com os blocos da origem (texto,
+            nome e tamanho do arquivo) e diz o que falta ou sobra (pausa)
+  repair-topic <sid> [-y]
+            apaga as duplicadas via bot e reenvia só as faltantes via tdl,
+            sem refazer o tópico inteiro; -y pula a confirmação
+  deep-verify <sid> [--max-mb N] [--limit N] [--all] [-y]
+            baixa origem e destino e compara SHA-256; padrão 5 arquivos
+            de até 200 MB, maiores primeiro
+  tui       abre a interface de terminal (menu + status ao vivo)
+  logs      acompanha o log (Ctrl+C para sair)
+
+variáveis: TGCLONE_DIR (padrão ~/tg-clone), TGCLONE_SESSION (padrão tgclone),
+           TGCLONE_CHAT_ID, TGCLONE_RAW_CHAT_ID, TGCLONE_BOT_TOKEN_FILE
+EOF
+    exit 1
+    ;;
+esac
