@@ -52,10 +52,17 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
   - `disk`: sempre disco.
 - `tgclone deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
   Docker/Podman executam build+run; LXC exibe o guia; `--dry-run` mostra os comandos.
+- `./tgclone.sh` **sem argumentos** abre o seletor de runtime/temp; a TUI tem
+  "Escolher runtime / deploy" e "Bootstrap / blocos".
+- Bootstrap configurável: `--split --block-gb N --block-mb N` ou `--no-split`
+  (um bloco por tópico); interativo quando sem flags.
 - Docker validado nos três modos (`auto`→disco com RAM baixa, `tmpfs`→RAM,
   `disk`→disco) e e2e `tmpfs` **100/100** (`tmp=ram`, 147s).
-- **Podman e LXC ainda não estão instalados/validados** (dependem de
-  `apt install podman lxc` com sudo).
+- Podman **5.4.2 rootless** validado: build, status, doctor, dry-run e e2e
+  **100/100** (`tmp=ram`, 155s) com `--userns=keep-id`.
+- LXC: container rootless criado (Debian trixie) com idmap; `lxc-start`
+  bloqueado por AppArmor/permissão do home (`/home` 700) para o root mapeado.
+  Validação completa exige root/ACL; `deploy --runtime lxc` exibe o guia.
 
 ## Testes
 
@@ -64,9 +71,10 @@ cd ~/Projects/tg-clone-refactor
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ```
 
-51 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
-deep select, reset, service pause, state, lock, paths, parts, signatures,
-pairing, config, CLI status, partition (scan/álbuns/max_bytes) e topics.
+61 testes: worker (done/timeout/dry-run/lock/tmp-modes), verify/report, repair
+payload, deep select, reset, service pause, state, lock, paths, parts,
+signatures, pairing, config, CLI status, partition (scan/álbuns/max_bytes),
+topics, choose_tmp e deploy.
 TUI/doctor: render em tmux e doctor do pacote validados manualmente.
 
 Validação isolada (2026-11-30):
@@ -90,6 +98,9 @@ Validação isolada (2026-11-30):
 - [x] dry-run na cópia do estado, sem gravar
 - [x] bloco real em tópico de teste (100/100)
 - [x] container Docker validado (build, status, doctor, dry-run e e2e)
+- [x] modos de temp no Docker (`auto`, `tmpfs`, `disk`)
+- [ ] Podman instalado e validado
+- [ ] LXC instalado e validado
 - [ ] aprovação para merge
 
 ## Segurança
