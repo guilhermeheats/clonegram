@@ -1,0 +1,102 @@
+# Troubleshooting
+
+Comece sempre por:
+
+```bash
+./tgclone.sh doctor
+./tgclone.sh status
+./tgclone.sh status --json | jq .
+```
+
+## O worker não sobe
+
+```bash
+systemctl --user status tgclone.service --no-pager -n 30
+```
+
+- `FileNotFoundError: tdl` → `~/.local/bin` fora do `PATH` do unit. Rode
+  `./tgclone.sh install` para regravar o unit.
+- `defina TGCLONE_DEST_ID` → env ausente/incompleto. Rode `install`.
+- `outro worker já está rodando (worker.lock)` → há outro worker. Pare com
+  `./tgclone.sh stop` antes de iniciar de novo.
+- Serviço em `activating (auto-restart)` → veja `journalctl --user -u tgclone`.
+
+## "Current database is used by another process"
+
+O bolt do tdl (`~/.tdl/data`) é exclusivo. Pare o worker antes de rodar qualquer
+comando tdl manual:
+
+```bash
+./tgclone.sh stop
+tdl chat ls
+./tgclone.sh start
+```
+
+## tdl não autenticado
+
+```bash
+tdl login -T qr
+```
+
+Se a sessão corrompeu após queda de energia, refaça o login. O worker volta
+sozinho depois (systemd `Restart=always`).
+
+## Erros por mensagem no log
+
+| Erro | Causa | Ação |
+|---|---|---|
+| `MESSAGE_EMPTY` | texto vazio/só invisíveis | ignorado (espaçadores) |
+| `MEDIA_CAPTION_TOO_LONG` | legenda > 1024 (não-premium) | 61 mensagens ficaram fora; tratar com reset/repair |
+| `CHAT_WRITE_FORBIDDEN` | conta sem permissão no destino | admin no grupo |
+| `FLOOD_WAIT_X` | limite do Telegram | automático; aumente `--delay` se persistir |
+| `FILE_REFERENCE_EXPIRED` | referência antiga | retry do bloco resolve |
+| `TOPIC_ID_INVALID` | thread errado | `./tgclone.sh reset-topic <sid>` |
+
+## Blocos faltando ou duplicados
+
+```bash
+./tgclone.sh verify-topic <sid>
+```
+
+- `faltando=0 extra=0` → íntegro.
+- `faltando=N` → `./tgclone.sh repair-topic <sid>`.
+- `blocos_pendentes=N` → o tópico ainda não terminou; espere.
+- `extra=N` → duplicatas; `repair-topic` apaga via bot (precisa
+  `can_delete_messages`).
+
+## Queda de energia
+
+- O systemd reinicia no boot (linger + `Restart=always`).
+- O bloco em andamento é refeito; pode duplicar até 100 mensagens.
+- Rode `verify-topic`/`repair-topic` no tópico afetado.
+- O estado é atômico; não deve corromper.
+
+## Stop demora
+
+`./tgclone.sh stop` espera o bloco atual terminar (até 2h). É intencional para
+não duplicar. Para inspecionar sem parar, use `pause`.
+
+## Disco / RAM
+
+- `doctor` mostra disco, `/dev/shm` e RAM.
+- O worker usa RAM só se o maior arquivo do bloco ≤100 MiB, há ≥1,5 GiB livres e
+  espaço em `/dev/shm`.
+- Em container, `/dev/shm` padrão é 64 MB; monte `--tmpfs /dev/shm:size=512m`.
+
+## Reset de um tópico
+
+```bash
+./tgclone.sh reset-topic <sid> -y
+```
+
+Apaga e recria o tópico e refaz todos os blocos. Use quando o estrago for grande
+demais para o repair.
+
+## Deep-verify
+
+```bash
+./tgclone.sh deep-verify <sid> --max-mb 100 --limit 5 -y
+```
+
+Baixa origem e destino e compara SHA-256. Custa 2x o tamanho dos arquivos
+analisados. Relatório em `deep-verify-<sid>.json`.

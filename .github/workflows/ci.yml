@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+      - name: bash syntax
+        run: bash -n tgclone.sh
+      - name: python syntax
+        run: python -m py_compile scripts/*.py tests/*.py
+      - name: shellcheck
+        run: shellcheck --severity=error tgclone.sh
+      - name: pytest
+        run: python -m pytest -q

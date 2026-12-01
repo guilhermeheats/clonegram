@@ -137,6 +137,21 @@ Manutenção:
 - `scripts/tui.py`: interface curses.
 - `tgclone.sh`: orquestra tudo (systemd/tmux, pause, reset, reparo).
 
+## Desenvolvimento
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
+
+CI em `.github/workflows/ci.yml`: `bash -n`, `py_compile`, shellcheck e pytest.
+
+## Documentação
+
+- [Arquitetura e estado](docs/architecture.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
 ## Limitações
 
 - Enquetes, invoices e localizações não são copiados.

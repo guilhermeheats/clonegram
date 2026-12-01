@@ -6,6 +6,7 @@ import unicodedata
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TGCLONE_DIR") or os.path.join(HOME, "Projects", "tg-clone")
 from config import SOURCE_ID, require
+from parts import build_units, pack_units
 
 PEER_ID = require("TGCLONE_SOURCE_ID", SOURCE_ID)
 SRC = os.path.join(BASE, "full-raw.json")
@@ -86,29 +87,8 @@ for sid in sorted(topics):
         continue
     items = sorted(topics[sid])
 
-    units = []
-    for mid, size, grouped in items:
-        if grouped and units and units[-1][0] == grouped:
-            units[-1][1].append((mid, size))
-        else:
-            units.append((grouped, [(mid, size)]))
-
-    part_idx = 0
-    cursor = 0
-    while cursor < len(units):
-        chunk = []
-        nbytes = 0
-        while cursor < len(units):
-            unit = units[cursor][1]
-            ubytes = sum(s for _, s in unit)
-            if chunk and (
-                len(chunk) + len(unit) > MAX_MSGS or nbytes + ubytes > MAX_BYTES
-            ):
-                break
-            chunk.extend(unit)
-            nbytes += ubytes
-            cursor += 1
-        part_idx += 1
+    parts = pack_units(build_units(items), MAX_MSGS, MAX_BYTES)
+    for part_idx, (chunk, nbytes) in enumerate(parts, start=1):
         out_dir = os.path.join(PARTS_DIR, str(sid))
         os.makedirs(out_dir, exist_ok=True)
         name = f"{part_idx:03d}.json"

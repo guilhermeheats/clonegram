@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import collections
 import json
 import os
 import subprocess
@@ -10,7 +9,10 @@ import urllib.request
 
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TGCLONE_DIR") or os.path.join(HOME, "Projects", "tg-clone")
-from config import SOURCE_ID, CHAT_ID as CFG_CHAT_ID, require
+
+from config import CHAT_ID as CFG_CHAT_ID, SOURCE_ID, require
+from pairing import pair
+from signatures import signature
 
 RAW_CHAT = str(require("TGCLONE_SOURCE_ID", SOURCE_ID))
 CHAT_ID = str(require("TGCLONE_CHAT_ID", CFG_CHAT_ID))
@@ -23,26 +25,6 @@ CHUNK = 100
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-def doc_name(doc):
-    name = doc.get("FileName") or ""
-    if not name:
-        for attr in doc.get("Attributes") or []:
-            if attr.get("FileName"):
-                name = attr["FileName"]
-                break
-    return name
-
-
-def signature(raw):
-    media = raw.get("Media") or {}
-    if media.get("Photo"):
-        return (raw.get("Message") or "", "", 0)
-    doc = media.get("Document") or {}
-    if doc:
-        return (raw.get("Message") or "", doc_name(doc), doc.get("Size") or 0)
-    return (raw.get("Message") or "", "", 0)
 
 
 def api(token, method, params):
@@ -77,11 +59,8 @@ if not info or not info.get("thread_id"):
     sys.exit(1)
 thread = info["thread_id"]
 
-state = (
-    load(os.path.join(BASE, "forward-state.json"))
-    if os.path.exists(os.path.join(BASE, "forward-state.json"))
-    else {}
-)
+state_path = os.path.join(BASE, "forward-state.json")
+state = load(state_path) if os.path.exists(state_path) else {}
 done = {k for k, v in state.items() if v.get("status") == "done"}
 
 expected = []
@@ -103,29 +82,11 @@ if pending:
 
 dest = load(dest_path)
 found = [(signature(m.get("raw") or {}), m["id"]) for m in dest.get("messages", [])]
-
-exp_by = collections.defaultdict(list)
-for sig, mid in expected:
-    exp_by[sig].append(mid)
-found_by = collections.defaultdict(list)
-for sig, did in found:
-    found_by[sig].append(did)
-
-missing = []
-for sig, ids in exp_by.items():
-    n = min(len(ids), len(found_by.get(sig, [])))
-    missing.extend(ids[n:])
-
-extra = []
-for sig, dids in found_by.items():
-    n = min(len(dids), len(exp_by.get(sig, [])))
-    extra.extend(dids[n:])
-
-missing.sort()
-extra.sort()
+missing, extra = pair(expected, found)
 
 print(
-    f"esperado={len(expected)} encontrado={len(found)} faltando={len(missing)} extra={len(extra)}"
+    f"esperado={len(expected)} encontrado={len(found)} "
+    f"faltando={len(missing)} extra={len(extra)}"
 )
 
 if mode == "--analyze":

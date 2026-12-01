@@ -19,8 +19,8 @@ STATE_PATH = os.path.join(BASE, "forward-state.json")
 PID_PATH = os.path.join(BASE, "worker.pid")
 LOCK_PATH = os.path.join(BASE, "worker.lock")
 LOG_DIR = os.path.join(BASE, "forward-logs")
-MAX_ATTEMPTS = 10
-RETRY_SLEEP = 300
+MAX_ATTEMPTS = int(os.environ.get("TGCLONE_MAX_ATTEMPTS", 10))
+RETRY_SLEEP = int(os.environ.get("TGCLONE_RETRY_SLEEP", 300))
 PART_TIMEOUT = int(os.environ.get("TGCLONE_PART_TIMEOUT", 3 * 3600))
 STOP = False
 
@@ -48,6 +48,7 @@ signal.signal(signal.SIGINT, _on_stop)
 
 _parser = argparse.ArgumentParser()
 _parser.add_argument("--dry-run", action="store_true")
+_parser.add_argument("--once", action="store_true")
 ARGS = _parser.parse_args()
 
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -55,8 +56,8 @@ os.makedirs(LOG_DIR, exist_ok=True)
 with open(PID_PATH, "w", encoding="utf-8") as f:
     f.write(str(os.getpid()))
 
-TMP_DISK = os.path.join(BASE, "tmp")
-TMP_RAM = "/dev/shm/tgclone"
+TMP_DISK = os.environ.get("TGCLONE_TMP_DISK") or os.path.join(BASE, "tmp")
+TMP_RAM = os.environ.get("TGCLONE_TMP_RAM") or "/dev/shm/tgclone"
 RAM_LIMIT = 100 << 20
 MEM_RESERVE = 1536 << 20
 
@@ -297,6 +298,10 @@ while True:
         )
 
     if STOP:
+        break
+
+    if ARGS.once:
+        print("pass único concluído; encerrando", flush=True)
         break
 
     state = load_state()
