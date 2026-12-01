@@ -12,6 +12,7 @@ BASE = os.environ.get("TGCLONE_DIR") or os.path.join(HOME, "Projects", "tg-clone
 
 from config import CHAT_ID as CFG_CHAT_ID, DEST_ID, SOURCE_ID, require
 from pairing import pair
+from repair_payload import forward_payload, peer
 from signatures import signature
 
 SOURCE_CHAT = str(require("TGCLONE_SOURCE_ID", SOURCE_ID))
@@ -124,10 +125,7 @@ if missing:
         path = os.path.join(BASE, "tmp", f"repair-{sid}-{n}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(
-                {
-                    "id": int(SOURCE_CHAT),
-                    "messages": [{"id": x, "type": "message"} for x in chunk],
-                },
+                forward_payload(SOURCE_CHAT, chunk),
                 f,
                 separators=(",", ":"),
             )
@@ -138,7 +136,7 @@ if missing:
             "--from",
             path,
             "--to",
-            f'{{Peer:"{DEST_CHAT}",Thread:{thread}}}',
+            peer(DEST_CHAT, thread),
             "--mode",
             "clone",
             "--delay",
