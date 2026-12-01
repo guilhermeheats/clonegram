@@ -9,6 +9,7 @@ services:
       TGCLONE_ENV_FILE: /config/env
       TGCLONE_BOT_TOKEN_FILE: /config/bot.token
       HOME: /home/tgclone
+      TGCLONE_TMP_MODE: ${TGCLONE_TMP_MODE:-auto}
     volumes:
       - "${HOME}/Projects/tg-clone:/data"
       - "${HOME}/.tdl:/home/tgclone/.tdl"

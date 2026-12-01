@@ -119,3 +119,15 @@ def test_worker_lock_conflict(tmp_path):
         res = run(env, "--once")
     assert res.returncode == 75
     assert "worker.lock" in res.stdout
+
+
+def test_worker_tmp_modes(tmp_path):
+    for mode, expected in (("disk", "disk"), ("tmpfs", "ram")):
+        base = tmp_path / mode
+        base.mkdir()
+        env, _ = setup(base)
+        env["TGCLONE_TMP_MODE"] = mode
+        res = run(env, "--once")
+        assert res.returncode == 0, res.stdout + res.stderr
+        state = json.loads((base / "forward-state.json").read_text())
+        assert state["100:001.json"]["tmp"] == expected

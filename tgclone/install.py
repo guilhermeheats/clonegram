@@ -65,7 +65,7 @@ def _validate_bot(chat_id):
     return me
 
 
-def _unit_text(unit_name):
+def _unit_text(unit_name, tmp_mode):
     text = Path(UNIT_TEMPLATE).read_text(encoding="utf-8")
     text = text.replace(
         "WorkingDirectory=%h/Projects/tg-clone", f"WorkingDirectory={REPO}"
@@ -75,13 +75,24 @@ def _unit_text(unit_name):
         f"Environment=TGCLONE_DIR={paths.BASE}",
     )
     text = text.replace(
+        f"Environment=TGCLONE_DIR={paths.BASE}",
+        f"Environment=TGCLONE_DIR={paths.BASE}\n"
+        f"Environment=TGCLONE_TMP_MODE={tmp_mode}",
+    )
+    text = text.replace(
         "/usr/bin/python3 -u -m tgclone worker",
         f"{sys.executable} -u -m tgclone worker",
     )
     return text
 
 
-def run(start=False, force=False, dry_run=False, unit_name="tgclone.service"):
+def run(
+    start=False,
+    force=False,
+    dry_run=False,
+    unit_name="tgclone.service",
+    tmp_mode="auto",
+):
     config.load_env_file()
     _deps()
 
@@ -124,7 +135,7 @@ def run(start=False, force=False, dry_run=False, unit_name="tgclone.service"):
     unit_dir = Path(HOME) / ".config/systemd/user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / unit_name
-    unit_path.write_text(_unit_text(unit_name), encoding="utf-8")
+    unit_path.write_text(_unit_text(unit_name, tmp_mode), encoding="utf-8")
     os.chmod(unit_path, 0o644)
 
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)

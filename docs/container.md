@@ -76,6 +76,29 @@ O compose usa `python -m tgclone status --json`: retorna 0 só quando o worker
 está rodando (pid em `/data/worker.pid`). O `restart: unless-stopped` recria o
 container se o worker sair.
 
+## Escolha de runtime e de temp
+
+```bash
+python -m tgclone deploy      # ou ./tgclone.sh deploy
+```
+
+Pergunta interativa:
+
+1. **Runtime**: systemd (host), Docker, Podman, LXC.
+2. **Temp**: híbrido, tmpfs (RAM), disco.
+
+Também aceita flags (`--runtime docker --tmp-mode tmpfs -y`).
+
+| `TGCLONE_TMP_MODE` | Comportamento |
+|---|---|
+| `auto` (padrão) | híbrido: RAM se o maior arquivo do bloco ≤100 MiB, RAM ≥1,5 GiB e espaço em `/dev/shm`; senão disco |
+| `tmpfs` | sempre RAM; se não couber em `/dev/shm`, o bloco falha com `exit=126` |
+| `disk` | sempre disco |
+
+Em Docker/Podman, monte `/dev/shm` com 512 MB+ para `auto`/`tmpfs`
+(`--tmpfs /dev/shm:size=512m`). No systemd, o modo vai no `Environment` do unit.
+LXC usa o modelo systemd dentro do container.
+
 ## Cuidados
 
 - **Uma sessão tdl por vez**: pare o worker do host antes de subir o container;

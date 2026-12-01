@@ -18,6 +18,25 @@ RETRY_SLEEP = int(os.environ.get("TGCLONE_RETRY_SLEEP", 300))
 PART_TIMEOUT = int(os.environ.get("TGCLONE_PART_TIMEOUT", 3 * 3600))
 RAM_LIMIT = 100 << 20
 MEM_RESERVE = 1536 << 20
+TMP_MARGIN = 32 << 20
+
+
+def choose_tmp(mode, max_bytes, shm_free, mem_available):
+    """Decide entre RAM e disco e sinaliza tmpfs insuficiente.
+
+    Retorna (use_ram, insufficient).
+    """
+    mode = (mode or "auto").lower()
+    if mode == "disk":
+        return False, False
+    if mode in ("tmpfs", "ram"):
+        return True, shm_free < max_bytes + TMP_MARGIN
+    use = (
+        max_bytes <= RAM_LIMIT
+        and mem_available >= MEM_RESERVE
+        and shm_free >= max_bytes + TMP_MARGIN
+    )
+    return use, False
 
 
 def _on_stop(_signum, _frame):
@@ -96,7 +115,12 @@ def run(argv=None):
     parser = argparse.ArgumentParser(prog="tgclone worker")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"])
     args = parser.parse_args(argv)
+
+    if args.tmp_mode:
+        os.environ["TGCLONE_TMP_MODE"] = args.tmp_mode
+    tmp_mode = os.environ.get("TGCLONE_TMP_MODE", "auto")
 
     config.load_env_file()
     dest = str(config.require("TGCLONE_DEST_ID", config.dest_id()))
@@ -162,13 +186,39 @@ def run(argv=None):
                     shm_free = shutil.disk_usage(paths.TMP_RAM).free
                 except OSError:
                     shm_free = 0
-                use_ram = (
-                    max_bytes <= RAM_LIMIT
-                    and mem_available() >= MEM_RESERVE
-                    and shm_free >= max_bytes + (32 << 20)
+                use_ram, insufficient = choose_tmp(
+                    tmp_mode, max_bytes, shm_free, mem_available()
                 )
-                tmpdir = paths.TMP_RAM if use_ram else paths.TMP_DISK
                 p["tmp"] = "ram" if use_ram else "disk"
+                if insufficient:
+                    message = (
+                        f"sid={p['sid']} part={p['part']}: tmpfs insuficiente "
+                        f"(precisa {max_bytes + TMP_MARGIN}, livre {shm_free})"
+                    )
+                    if args.dry_run:
+                        print(f"dry-run: {message}", flush=True)
+                        return 1
+                    state = load_state(paths.STATE)
+                    state[p["key"]] = {
+                        "status": "failed",
+                        "exit": 126,
+                        "errors": 0,
+                        "timeout": False,
+                        "error": "tmpfs_insuficiente",
+                        "attempts": p["attempts"] + 1,
+                        "sid": p["sid"],
+                        "part": p["part"],
+                        "thread_id": p["thread_id"],
+                        "count": p["count"],
+                        "bytes": p["bytes"],
+                        "tmp": p["tmp"],
+                        "seconds": 0,
+                        "ts": int(time.time()),
+                    }
+                    save_state(paths.STATE, state)
+                    print(f"SKIP {message}", flush=True)
+                    continue
+                tmpdir = paths.TMP_RAM if use_ram else paths.TMP_DISK
                 env = dict(os.environ, TMPDIR=tmpdir)
                 log_path = os.path.join(paths.LOG_DIR, f"{p['sid']}-{p['part']}.log")
 

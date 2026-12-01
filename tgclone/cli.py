@@ -11,6 +11,7 @@ from . import (
     bootstrap,
     config,
     deep,
+    deploy,
     install,
     paths,
     repair,
@@ -218,11 +219,17 @@ def cmd_tui(_args):
 
 
 def cmd_install(args):
-    return install.run(args.start, args.force, args.dry_run, args.unit_name)
+    return install.run(
+        args.start, args.force, args.dry_run, args.unit_name, args.tmp_mode
+    )
 
 
 def cmd_bootstrap(args):
     return _with_pause(lambda: bootstrap.run(args.force, args.skip_export))
+
+
+def cmd_deploy(args):
+    return deploy.run(args.runtime, args.tmp_mode, args.yes, args.dry_run)
 
 
 def cmd_worker(args):
@@ -426,12 +433,26 @@ def main(argv=None):
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--unit-name", default="tgclone.service")
+    p.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"], default="auto")
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("bootstrap")
     p.add_argument("--force", action="store_true")
     p.add_argument("--skip-export", action="store_true")
     p.set_defaults(func=cmd_bootstrap)
+
+    p = sub.add_parser("deploy")
+    p.add_argument(
+        "--runtime",
+        choices=[key for key, _ in deploy.RUNTIMES],
+    )
+    p.add_argument(
+        "--tmp-mode",
+        choices=[key for key, _ in deploy.MODES],
+    )
+    p.add_argument("-y", "--yes", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=cmd_deploy)
 
     p = sub.add_parser("tui")
     p.set_defaults(func=cmd_tui)
