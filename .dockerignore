@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+tests
+docs
+scripts
+tools
+*.json
+*.log
+parts2
+parts
+tmp
+forward-logs
+deep-verify-*.json

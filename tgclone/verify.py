@@ -44,7 +44,7 @@ def collect(sid):
         if f"{sid}:{p['name']}" not in done:
             pending += 1
             continue
-        for m in _load(p["path"])["messages"]:
+        for m in _load(paths.part_path(p["sid"], p["name"]))["messages"]:
             s = sigs.get(str(m["id"]))
             if s is None:
                 unknown += 1

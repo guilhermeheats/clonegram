@@ -174,7 +174,7 @@ def run(argv=None):
 
                 t0 = time.time()
                 rc, timed_out = forward(
-                    p["path"],
+                    paths.part_path(p["sid"], p["name"]),
                     dest,
                     p["thread_id"],
                     env,

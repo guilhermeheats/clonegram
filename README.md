@@ -151,6 +151,7 @@ CI em `.github/workflows/ci.yml`: `bash -n`, `py_compile`, shellcheck e pytest.
 
 - [Arquitetura e estado](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
+- [Container (Docker/Podman)](docs/container.md)
 
 ## Limitações
 

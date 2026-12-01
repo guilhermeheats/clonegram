@@ -22,3 +22,7 @@ TMP_RAM = os.environ.get("TGCLONE_TMP_RAM") or "/dev/shm/tgclone"
 BOT_TOKEN = os.environ.get("TGCLONE_BOT_TOKEN_FILE") or os.path.join(
     HOME, ".config/tgclone/bot.token"
 )
+
+
+def part_path(sid, name):
+    return os.path.join(BASE, "parts2", str(sid), name)
