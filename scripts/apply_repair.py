@@ -10,11 +10,13 @@ import urllib.request
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TGCLONE_DIR") or os.path.join(HOME, "Projects", "tg-clone")
 
-from config import CHAT_ID as CFG_CHAT_ID, SOURCE_ID, require
+from config import CHAT_ID as CFG_CHAT_ID, DEST_ID, SOURCE_ID, require
 from pairing import pair
+from repair_payload import forward_payload, peer
 from signatures import signature
 
-RAW_CHAT = str(require("TGCLONE_SOURCE_ID", SOURCE_ID))
+SOURCE_CHAT = str(require("TGCLONE_SOURCE_ID", SOURCE_ID))
+DEST_CHAT = str(require("TGCLONE_DEST_ID", DEST_ID))
 CHAT_ID = str(require("TGCLONE_CHAT_ID", CFG_CHAT_ID))
 SIGS = os.path.join(BASE, "signatures.json")
 TOKEN_FILE = os.path.join(HOME, ".config/tgclone/bot.token")
@@ -123,10 +125,7 @@ if missing:
         path = os.path.join(BASE, "tmp", f"repair-{sid}-{n}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(
-                {
-                    "id": int(RAW_CHAT),
-                    "messages": [{"id": x, "type": "message"} for x in chunk],
-                },
+                forward_payload(SOURCE_CHAT, chunk),
                 f,
                 separators=(",", ":"),
             )
@@ -137,7 +136,7 @@ if missing:
             "--from",
             path,
             "--to",
-            f'{{Peer:"{RAW_CHAT}",Thread:{thread}}}',
+            peer(DEST_CHAT, thread),
             "--mode",
             "clone",
             "--delay",
