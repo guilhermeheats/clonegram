@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from . import config, deep, paths, repair, service, verify, worker
+from . import config, deep, paths, repair, reset, service, verify, worker
 from .state import load as load_state
 from .telegram.bot import Bot
 
@@ -186,6 +186,10 @@ def cmd_repair(args):
 
 def cmd_deep(args):
     return _with_pause(lambda: deep.run(args.sid, args.max_mb, args.limit, args.all))
+
+
+def cmd_reset(args):
+    return _with_pause(lambda: reset.run(args.sid, args.yes))
 
 
 def cmd_start(_args):
@@ -407,6 +411,11 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--all", action="store_true")
     p.set_defaults(func=cmd_deep)
+
+    p = sub.add_parser("reset-topic")
+    p.add_argument("sid", type=int)
+    p.add_argument("-y", "--yes", action="store_true")
+    p.set_defaults(func=cmd_reset)
 
     args = parser.parse_args(argv)
     return args.func(args)
