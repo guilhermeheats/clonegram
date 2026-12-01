@@ -44,6 +44,19 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
   bloco real em tópico de teste **100/100**, `exit=0`, 158s; scratch apagado e
   produção retomada.
 
+## Runtime e modo de temp
+
+- `TGCLONE_TMP_MODE=auto|tmpfs|disk`:
+  - `auto`: híbrido (RAM quando o maior arquivo ≤100 MiB, RAM ≥1,5 GiB e espaço);
+  - `tmpfs`: sempre RAM; bloco falha com `exit=126` se não couber;
+  - `disk`: sempre disco.
+- `tgclone deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
+  Docker/Podman executam build+run; LXC exibe o guia; `--dry-run` mostra os comandos.
+- Docker validado nos três modos (`auto`→disco com RAM baixa, `tmpfs`→RAM,
+  `disk`→disco) e e2e `tmpfs` **100/100** (`tmp=ram`, 147s).
+- **Podman e LXC ainda não estão instalados/validados** (dependem de
+  `apt install podman lxc` com sudo).
+
 ## Testes
 
 ```bash
@@ -51,9 +64,9 @@ cd ~/Projects/tg-clone-refactor
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ```
 
-50 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
-deep select, reset, service pause, state, lock, parts, signatures, pairing,
-config, CLI status, partition (scan/álbuns/max_bytes) e topics.
+51 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
+deep select, reset, service pause, state, lock, paths, parts, signatures,
+pairing, config, CLI status, partition (scan/álbuns/max_bytes) e topics.
 TUI/doctor: render em tmux e doctor do pacote validados manualmente.
 
 Validação isolada (2026-11-30):
@@ -76,6 +89,7 @@ Validação isolada (2026-11-30):
 - [x] wrapper e template do unit apontando para o pacote
 - [x] dry-run na cópia do estado, sem gravar
 - [x] bloco real em tópico de teste (100/100)
+- [x] container Docker validado (build, status, doctor, dry-run e e2e)
 - [ ] aprovação para merge
 
 ## Segurança
