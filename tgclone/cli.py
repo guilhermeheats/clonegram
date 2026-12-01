@@ -211,6 +211,12 @@ def cmd_stop(_args):
     return service.stop()
 
 
+def cmd_tui(_args):
+    from . import tui
+
+    return tui.run()
+
+
 def cmd_install(args):
     return install.run(args.start, args.force, args.dry_run, args.unit_name)
 
@@ -426,6 +432,9 @@ def main(argv=None):
     p.add_argument("--force", action="store_true")
     p.add_argument("--skip-export", action="store_true")
     p.set_defaults(func=cmd_bootstrap)
+
+    p = sub.add_parser("tui")
+    p.set_defaults(func=cmd_tui)
 
     p = sub.add_parser("verify-topic")
     p.add_argument("sid", type=int)

@@ -10,7 +10,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=TGCLONE_DIR=%h/Projects/tg-clone
 EnvironmentFile=-%h/.config/tgclone/env
-ExecStart=/usr/bin/python3 -u scripts/forward_blocks.py
+ExecStart=/usr/bin/python3 -u -m tgclone worker
 Restart=always
 RestartSec=30
 KillMode=mixed

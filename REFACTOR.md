@@ -19,15 +19,17 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
 - `tgclone/install.py`: env/token 600, validação do bot, unit, enable e linger.
 - `tgclone/bootstrap.py`: export, source-topics, assinaturas, blocos, max_bytes,
   manifesto de tópicos e criação no destino.
+- `tgclone/tui.py`: TUI curses sobre o status/CLI do pacote.
+- `tgclone.sh`: wrapper fino (`python -m tgclone`) e template do unit com
+  `ExecStart=python -u -m tgclone worker`.
 - `tgclone/cli.py`: `status [--json]`, `doctor`, `worker`, `start`, `stop`,
   `pause`, `resume`, `verify-topic`, `repair-topic`, `deep-verify`,
-  `reset-topic`, `install`, `bootstrap`.
+  `reset-topic`, `install`, `bootstrap`, `tui`.
 
 ## Ainda não portado
 
-- TUI.
-- Troca do `ExecStart` para `python -m tgclone worker` e wrapper `tgclone.sh`.
-- Validação com cópia do estado (dry-run + bloco em tópico de teste).
+- Bloco real em tópico de teste (status/paridade e dry-run já validados).
+- Troca do unit instalado e remoção dos scripts antigos após aprovação.
 - O `start`/`stop` do pacote gerencia o unit atual (que ainda roda o worker
   antigo `scripts/forward_blocks.py`).
 
@@ -41,17 +43,26 @@ cd ~/Projects/tg-clone-refactor
 50 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
 deep select, reset, service pause, state, lock, parts, signatures, pairing,
 config, CLI status, partition (scan/álbuns/max_bytes) e topics.
+TUI/doctor: render em tmux e doctor do pacote validados manualmente.
+
+Validação isolada (2026-11-30):
+- produção pausada em 169/5814 (2,31%);
+- status do pacote sobre a cópia: `done_parts=169`, `percent=2.31`, 0 falhas;
+- `worker --dry-run` na cópia: simulou `sid=43812 part=2`, sem gravar estado;
+- produção retomada no mesmo bloco.
 
 ## Critérios para merge (não atendidos ainda)
 
 - [ ] paridade total de comandos e exit codes
-- [x] `status --json` com os mesmos campos
-- [ ] worker real processando bloco sem duplicar
+- [x] `status --json` com os mesmos campos (paridade na cópia)
+- [ ] worker real processando bloco em tópico de teste
 - [x] 50 testes passando
 - [x] install/bootstrap portados
-- [ ] TUI portada
-- [ ] `ExecStart`/wrapper apontando para o pacote
-- [ ] validação com cópia do estado + `--dry-run` + um bloco real
+- [x] TUI portada (render validado)
+- [x] wrapper e template do unit apontando para o pacote
+- [x] dry-run na cópia do estado, sem gravar
+- [ ] bloco real em tópico de teste
+- [ ] aprovação para merge
 
 ## Segurança
 

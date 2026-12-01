@@ -75,7 +75,7 @@ def _unit_text(unit_name):
         f"Environment=TGCLONE_DIR={paths.BASE}",
     )
     text = text.replace(
-        "/usr/bin/python3 -u scripts/forward_blocks.py",
+        "/usr/bin/python3 -u -m tgclone worker",
         f"{sys.executable} -u -m tgclone worker",
     )
     return text
