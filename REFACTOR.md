@@ -28,10 +28,21 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
 
 ## Ainda não portado
 
-- Bloco real em tópico de teste (status/paridade e dry-run já validados).
-- Troca do unit instalado e remoção dos scripts antigos após aprovação.
+- Merge para a `main` (aguardando aprovação).
+- Cutover do unit instalado para `python -m tgclone worker`.
+- Remoção dos scripts antigos após o fallback.
 - O `start`/`stop` do pacote gerencia o unit atual (que ainda roda o worker
   antigo `scripts/forward_blocks.py`).
+
+## Container (validado)
+
+- `Dockerfile` multi-stage (tdl v0.20.4 com checksum), `docker-compose.yml`,
+  `.dockerignore` e `docs/container.md`.
+- Partes resolvidas a partir de `TGCLONE_DIR` (`paths.part_path`), permitindo
+  montar o estado em `/data` sem depender dos caminhos absolutos do manifesto.
+- Validação: build ok; `status`/`doctor` ok; `worker --dry-run` ok (estado vazio);
+  bloco real em tópico de teste **100/100**, `exit=0`, 158s; scratch apagado e
+  produção retomada.
 
 ## Testes
 
