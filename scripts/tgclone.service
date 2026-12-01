@@ -13,7 +13,9 @@ EnvironmentFile=-%h/.config/tgclone/env
 ExecStart=/usr/bin/python3 -u scripts/forward_blocks.py
 Restart=always
 RestartSec=30
-KillMode=control-group
+KillMode=mixed
+TimeoutStopSec=7200
+RestartPreventExitStatus=75
 StandardOutput=append:%h/Projects/tg-clone/forward-run.log
 StandardError=append:%h/Projects/tg-clone/forward-run.log
 

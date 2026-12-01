@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 import atexit
+import fcntl
 import json
 import os
+import signal
 import subprocess
+import sys
 import time
 
 HOME = os.path.expanduser("~")
@@ -12,9 +15,35 @@ from config import DEST_ID, require
 DEST = str(require("TGCLONE_DEST_ID", DEST_ID))
 STATE_PATH = os.path.join(BASE, "forward-state.json")
 PID_PATH = os.path.join(BASE, "worker.pid")
+LOCK_PATH = os.path.join(BASE, "worker.lock")
 LOG_DIR = os.path.join(BASE, "forward-logs")
 MAX_ATTEMPTS = 10
 RETRY_SLEEP = 300
+PART_TIMEOUT = int(os.environ.get("TGCLONE_PART_TIMEOUT", 3 * 3600))
+STOP = False
+
+
+def _lock_instance():
+    fp = open(LOCK_PATH, "w", encoding="utf-8")
+    try:
+        fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("erro: outro worker já está rodando (worker.lock)", flush=True)
+        sys.exit(75)
+    return fp
+
+
+_LOCK_FP = _lock_instance()
+
+
+def _on_stop(_signum, _frame):
+    global STOP
+    STOP = True
+
+
+signal.signal(signal.SIGTERM, _on_stop)
+signal.signal(signal.SIGINT, _on_stop)
+
 os.makedirs(LOG_DIR, exist_ok=True)
 
 with open(PID_PATH, "w", encoding="utf-8") as f:
@@ -77,16 +106,19 @@ def load_topics():
 
 
 def wait_if_paused():
+    if STOP:
+        return False
     if not os.path.exists(PAUSE_FILE):
-        return
+        return True
     with open(PAUSED_FILE, "w", encoding="utf-8") as f:
         f.write(str(os.getpid()))
-    while os.path.exists(PAUSE_FILE):
+    while os.path.exists(PAUSE_FILE) and not STOP:
         time.sleep(2)
     try:
         os.remove(PAUSED_FILE)
     except OSError:
         pass
+    return not STOP
 
 
 topic_bytes = {}
@@ -134,7 +166,9 @@ def build_queue(state):
 
 pass_no = 0
 while True:
-    wait_if_paused()
+    if not wait_if_paused():
+        print("parada solicitada; encerrando", flush=True)
+        break
     pass_no += 1
     state = load_state()
     queue = build_queue(state)
@@ -152,7 +186,8 @@ while True:
     done_bytes = 0
 
     for n, p in enumerate(queue, start=1):
-        wait_if_paused()
+        if not wait_if_paused():
+            break
         info = load_topics().get(str(p["sid"]))
         if not info or not info.get("thread_id"):
             print(f"SKIP {p['key']}: sem thread no destino", flush=True)
@@ -184,8 +219,20 @@ while True:
         ]
         log_path = os.path.join(LOG_DIR, f"{p['sid']}-{p['part']}.log")
         t0 = time.time()
-        with open(log_path, "w", encoding="utf-8") as log:
-            proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+        timed_out = False
+        try:
+            with open(log_path, "w", encoding="utf-8") as log:
+                proc = subprocess.run(
+                    cmd,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    env=env,
+                    timeout=PART_TIMEOUT,
+                )
+            rc = proc.returncode
+        except subprocess.TimeoutExpired:
+            rc = 124
+            timed_out = True
         elapsed = time.time() - t0
 
         with open(log_path, encoding="utf-8", errors="replace") as log:
@@ -194,9 +241,10 @@ while True:
 
         state = load_state()
         state[p["key"]] = {
-            "status": "done" if proc.returncode == 0 else "failed",
-            "exit": proc.returncode,
+            "status": "done" if rc == 0 else "failed",
+            "exit": rc,
             "errors": errors,
+            "timeout": timed_out,
             "attempts": p["attempts"] + 1,
             "sid": p["sid"],
             "part": p["part"],
@@ -208,6 +256,9 @@ while True:
             "ts": int(time.time()),
         }
         save_state(state)
+        if STOP:
+            print("parada solicitada; encerrando após o bloco", flush=True)
+            break
 
         done_bytes += p["bytes"]
         rate = done_bytes / (time.time() - started) if time.time() > started else 0
@@ -216,10 +267,14 @@ while True:
 
         print(
             f"{n}/{len(queue)} sid={p['sid']} part={p['part']} msgs={p['count']} "
-            f"{p['bytes'] / 1024**2:.0f}MiB tmp={p['tmp']} exit={proc.returncode} err={errors} "
-            f"{elapsed:.0f}s | {done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
+            f"{p['bytes'] / 1024**2:.0f}MiB tmp={p['tmp']} exit={rc} err={errors} "
+            f"{'timeout ' if timed_out else ''}{elapsed:.0f}s | "
+            f"{done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
             flush=True,
         )
+
+    if STOP:
+        break
 
     state = load_state()
     pending = len(build_queue(state))

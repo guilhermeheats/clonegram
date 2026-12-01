@@ -24,6 +24,7 @@ topics/
 tmp/
 forward-logs/
 worker.pid
+worker.lock
 pause
 paused
 

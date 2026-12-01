@@ -179,11 +179,12 @@ stop_worker() {
     fi
 
     if have_systemd && unit_active; then
+        echo "parando; aguardando o bloco atual terminar (até 2h)..."
         systemctl --user stop "$UNIT"
         sleep 1
         tmux kill-session -t "$SESSION" 2>/dev/null || true
         rm -f "$PID_FILE" "$BASE/pause" "$BASE/paused"
-        echo "parado (systemd $UNIT); a parte em andamento será refeita na retomada"
+        echo "parado (systemd $UNIT)"
         return 0
     fi
 
@@ -633,9 +634,158 @@ reset_topic() {
     fi
 }
 
+doctor() {
+    local fails=0 warns=0
+    _ok() { printf '[ok]   %s\n' "$1"; }
+    _warn() { printf '[warn] %s\n' "$1"; warns=$((warns + 1)); }
+    _fail() { printf '[fail] %s\n' "$1"; fails=$((fails + 1)); }
+
+    echo "== dependências =="
+    if command -v tdl >/dev/null 2>&1; then
+        _ok "tdl: $(tdl version 2>/dev/null | head -1)"
+    else
+        _fail "tdl não encontrado no PATH"
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        _ok "python3: $(python3 -V 2>&1)"
+    else
+        _fail "python3 ausente"
+    fi
+    local bin
+    for bin in jq curl; do
+        command -v "$bin" >/dev/null 2>&1 && _ok "$bin ok" || _fail "$bin ausente"
+    done
+
+    echo "== configuração =="
+    if [ -f "$ENV_FILE" ]; then
+        local mode
+        mode=$(stat -c %a "$ENV_FILE" 2>/dev/null)
+        [ "$mode" = "600" ] && _ok "env modo 600" || _warn "env modo $mode (recomendado 600)"
+        if [ -n "$CHAT_ID" ] && [ -n "$RAW_CHAT_ID" ]; then
+            _ok "ids do destino configurados"
+        else
+            _fail "TGCLONE_CHAT_ID/TGCLONE_RAW_CHAT_ID vazios em $ENV_FILE"
+        fi
+    else
+        _fail "env ausente: $ENV_FILE"
+    fi
+    if [ -s "$TOKEN_FILE" ]; then
+        local tmode
+        tmode=$(stat -c %a "$TOKEN_FILE" 2>/dev/null)
+        [ "$tmode" = "600" ] && _ok "token modo 600" || _warn "token modo $tmode (recomendado 600)"
+    else
+        _fail "token do bot ausente: $TOKEN_FILE"
+    fi
+
+    if [ -s "$TOKEN_FILE" ]; then
+        local me
+        me=$(api getMe 2>/dev/null)
+        if jq -e '.ok == true' <<<"$me" >/dev/null 2>&1; then
+            _ok "bot: @$(jq -r '.result.username' <<<"$me")"
+            if [ -n "$CHAT_ID" ]; then
+                local chat
+                chat=$(api getChat --data-urlencode "chat_id=$CHAT_ID" 2>/dev/null)
+                if jq -e '.ok == true and .result.is_forum == true' <<<"$chat" >/dev/null 2>&1; then
+                    _ok "destino: $(jq -r '.result.title' <<<"$chat") (fórum)"
+                else
+                    _fail "getChat do destino falhou ou não é fórum"
+                fi
+                local member status
+                member=$(api getChatMember \
+                    --data-urlencode "chat_id=$CHAT_ID" \
+                    --data-urlencode "user_id=$(jq -r '.result.id' <<<"$me")" 2>/dev/null)
+                status=$(jq -r '.result.status // ""' <<<"$member" 2>/dev/null)
+                if [ "$status" = "creator" ]; then
+                    _ok "bot é criador do destino"
+                elif [ "$status" = "administrator" ]; then
+                    if jq -e '.result.can_manage_topics == true' <<<"$member" >/dev/null 2>&1; then
+                        _ok "bot pode gerenciar tópicos"
+                    else
+                        _fail "bot sem can_manage_topics"
+                    fi
+                    if jq -e '.result.can_delete_messages == true' <<<"$member" >/dev/null 2>&1; then
+                        _ok "bot pode apagar mensagens"
+                    else
+                        _warn "bot sem can_delete_messages (repair não apaga duplicadas)"
+                    fi
+                else
+                    _fail "bot não é administrador do destino"
+                fi
+            fi
+        else
+            _fail "getMe falhou (token inválido?)"
+        fi
+    fi
+
+    echo "== dados =="
+    local f
+    for f in parts2-manifest.json dest-topics.json forward-state.json signatures.json; do
+        [ -f "$BASE/$f" ] && _ok "$f" || _warn "$f ausente"
+    done
+    if [ -f "$BASE/parts2-manifest.json" ]; then
+        local total done failed semmax
+        total=$(jq 'length' "$BASE/parts2-manifest.json" 2>/dev/null || echo 0)
+        done=$(jq '[.[] | select(.status == "done")] | length' "$BASE/forward-state.json" 2>/dev/null || echo 0)
+        failed=$(jq '[.[] | select(.status == "failed")] | length' "$BASE/forward-state.json" 2>/dev/null || echo 0)
+        semmax=$(jq '[.[] | select(.max_bytes == null)] | length' "$BASE/parts2-manifest.json" 2>/dev/null || echo 0)
+        _ok "blocos: $done/$total concluídos, $failed falhas"
+        [ "${semmax:-0}" -gt 0 ] && _warn "manifesto sem max_bytes; rode scripts/add_max_bytes.py"
+    fi
+    if [ -e "$HOME/.tdl/data/default" ]; then
+        _ok "sessão tdl presente"
+    else
+        _warn "sessão tdl ausente (rode tdl login -T qr)"
+    fi
+
+    echo "== recursos =="
+    local avail shm mem
+    avail=$(df -Pk "$BASE" | awk 'NR==2 {print $4}')
+    if [ "${avail:-0}" -gt 5242880 ]; then
+        _ok "disco: $(( ${avail:-0} / 1024 / 1024 )) GiB livres"
+    else
+        _warn "disco: $(( ${avail:-0} / 1024 / 1024 )) GiB livres"
+    fi
+    shm=$(df -Pk /dev/shm | awk 'NR==2 {print $4}')
+    [ "${shm:-0}" -gt 204800 ] && _ok "shm: $(( ${shm:-0} / 1024 )) MiB livres" || _warn "shm baixo"
+    mem=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+    [ "${mem:-0}" -gt 1536 ] && _ok "RAM: ${mem} MiB disponíveis" || _warn "RAM: ${mem} MiB"
+
+    echo "== execução =="
+    if have_systemd; then
+        local en act ling
+        en=$(systemctl --user is-enabled "$UNIT" 2>/dev/null || true)
+        act=$(systemctl --user is-active "$UNIT" 2>/dev/null || true)
+        ling=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || true)
+        [ "$en" = "enabled" ] && _ok "systemd habilitado" || _warn "systemd não habilitado"
+        [ "$act" = "active" ] && _ok "worker ativo (systemd)" || _warn "worker parado"
+        [ "$ling" = "yes" ] && _ok "linger habilitado (boot)" || _warn "linger desabilitado"
+    else
+        _warn "unit systemd não instalada (modo tmux)"
+    fi
+    if (flock -n 9) 9>"$BASE/worker.lock" 2>/dev/null; then
+        _ok "lock livre"
+    else
+        _ok "lock em uso (worker ativo)"
+    fi
+    if pgrep -x tdl >/dev/null 2>&1; then
+        _warn "há tdl em execução; checagens de login não foram feitas"
+    fi
+
+    echo
+    if [ "$fails" -gt 0 ]; then
+        echo "resultado: $fails falha(s), $warns aviso(s)"
+        return 1
+    fi
+    echo "resultado: ok ($warns aviso(s))"
+    return 0
+}
+
 case "${1:-}" in
 status)
     status
+    ;;
+doctor)
+    doctor
     ;;
 start)
     start_worker
@@ -677,9 +827,10 @@ logs)
     ;;
 *)
     cat <<EOF
-uso: $0 {status|start|stop|restart|pause|resume|reset-topic|verify-topic|repair-topic|deep-verify|tui|logs [n]}
+uso: $0 {status|doctor|start|stop|restart|pause|resume|reset-topic|verify-topic|repair-topic|deep-verify|tui|logs [n]}
 
   status    mostra se o worker está rodando, parte atual e progresso
+  doctor    valida dependências, config, bot, arquivos, disco e systemd
   start     inicia o worker em tmux (idempotente)
   stop      encerra o worker e o tdl em andamento
   restart   stop + start
