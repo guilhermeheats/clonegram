@@ -14,8 +14,10 @@ TOKEN_FILE="${TGCLONE_BOT_TOKEN_FILE:-$HOME/.config/tgclone/bot.token}"
 ENV_FILE="${TGCLONE_ENV_FILE:-$HOME/.config/tgclone/env}"
 
 if [ -f "$ENV_FILE" ]; then
+    set -a
     # shellcheck disable=SC1090
     . "$ENV_FILE"
+    set +a
     CHAT_ID="${TGCLONE_CHAT_ID:-}"
     RAW_CHAT_ID="${TGCLONE_RAW_CHAT_ID:-}"
 fi
@@ -64,8 +66,11 @@ uptime_str() {
 }
 
 status() {
+    local json=0
+    [ "${1:-}" = "--json" ] && json=1
+
     local total_parts=0 total_bytes=0 done_parts=0 done_bytes=0 failed_parts=0
-    local running=0
+    local running=0 manager="none" pid="" uptime="" tmp=""
 
     if [ -f "$BASE/parts2-manifest.json" ]; then
         total_parts=$(jq 'length' "$BASE/parts2-manifest.json" 2>/dev/null || echo 0)
@@ -80,33 +85,89 @@ status() {
 
     if have_systemd && unit_active; then
         running=1
-        printf "worker:   RODANDO (systemd %s)\n" "$UNIT"
+        manager="systemd"
     elif session_running; then
         running=1
-        printf "worker:   RODANDO (tmux %s, há %s)\n" "$SESSION" "$(uptime_str)"
+        manager="tmux"
     elif [ -n "$(worker_pids)" ]; then
         running=1
-        printf "worker:   RODANDO (sem tmux, PID %s)\n" "$(worker_pids | tr '\n' ' ')"
-    else
-        printf "worker:   PARADO\n"
+        manager="process"
     fi
 
-    local cur
+    pid=$(worker_pids | head -1)
+    if [ -n "$pid" ]; then
+        uptime=$(ps -o etimes= -p "$pid" 2>/dev/null | awk '{printf "%dh%02dmin", $1 / 3600, ($1 % 3600) / 60}')
+    fi
+
+    local cur="" tdl_pid="" sid="" part_no=""
     cur=$(current_part)
+    tdl_pid=$(pgrep -x tdl | head -1)
     if [ -n "$cur" ]; then
-        printf "parte:    sid %s parte %s (tdl PID %s)\n" "${cur%%:*}" "${cur##*:}" "$(pgrep -x tdl | head -1)"
+        sid="${cur%%:*}"
+        part_no="${cur##*:}"
+        part_no=$((10#$part_no))
+    fi
+    if [ -n "$tdl_pid" ]; then
+        case "$(tr '\0' '\n' < "/proc/$tdl_pid/environ" 2>/dev/null | grep '^TMPDIR=' || true)" in
+        *"/dev/shm"*) tmp="ram" ;;
+        *TMPDIR=*) tmp="disk" ;;
+        esac
     fi
 
     local pct=0
     if [ "$total_bytes" -gt 0 ]; then
         pct=$(awk -v d="$done_bytes" -v t="$total_bytes" 'BEGIN { printf "%.2f", d / t * 100 }')
     fi
+
+    local last=""
+    [ -f "$BASE/forward-run.log" ] && last=$(tail -n 1 "$BASE/forward-run.log")
+
+    if [ "$json" -eq 1 ]; then
+        jq -n \
+            --argjson running "$([ "$running" -eq 1 ] && echo true || echo false)" \
+            --arg manager "$manager" \
+            --arg pid "$pid" \
+            --arg uptime "$uptime" \
+            --argjson sid "${sid:-null}" \
+            --argjson part "${part_no:-null}" \
+            --arg tmp "$tmp" \
+            --argjson done_parts "$done_parts" \
+            --argjson total_parts "$total_parts" \
+            --argjson done_bytes "$done_bytes" \
+            --argjson total_bytes "$total_bytes" \
+            --argjson percent "$pct" \
+            --argjson failed_parts "$failed_parts" \
+            --arg last "$last" \
+            '{
+                running: $running, manager: $manager, pid: $pid, uptime: $uptime,
+                sid: $sid, part: $part, tmp: $tmp,
+                done_parts: $done_parts, total_parts: $total_parts,
+                done_bytes: $done_bytes, total_bytes: $total_bytes,
+                percent: $percent, failed_parts: $failed_parts, last: $last
+            }'
+        return $((running == 1 ? 0 : 1))
+    fi
+
+    if [ "$running" -eq 1 ]; then
+        case "$manager" in
+        systemd) printf "worker:   RODANDO (systemd %s)\n" "$UNIT" ;;
+        tmux) printf "worker:   RODANDO (tmux %s, há %s)\n" "$SESSION" "$(uptime_str)" ;;
+        *) printf "worker:   RODANDO (sem tmux, PID %s)\n" "$pid" ;;
+        esac
+    else
+        printf "worker:   PARADO\n"
+    fi
+
+    if [ -n "$cur" ]; then
+        printf "parte:    sid %s parte %s (tdl PID %s)\n" "$sid" "$part_no" "$tdl_pid"
+    fi
+
     printf "progresso: %s/%s partes (%s%%) | %s / %s\n" \
         "$done_parts" "$total_parts" "$pct" "$(human "$done_bytes")" "$(human "$total_bytes")"
     printf "falhas:   %s partes\n" "$failed_parts"
 
-    if [ -f "$BASE/forward-run.log" ]; then
-        printf "ultima:   %s\n" "$(tail -n 1 "$BASE/forward-run.log")"
+    if [ -n "$last" ]; then
+        printf "ultima:   %s\n" "$last"
     fi
 
     return $((running == 1 ? 0 : 1))
@@ -156,7 +217,7 @@ start_worker() {
 
     mkdir -p "$BASE/tmp"
     tmux new-session -d -s "$SESSION" \
-        "cd \"$BASE\" && TMPDIR=\"$BASE/tmp\" exec $PYTHON -u $WORKER >> forward-run.log 2>&1"
+        "cd \"$BASE\" && set -a && . \"$ENV_FILE\" && set +a && TMPDIR=\"$BASE/tmp\" exec $PYTHON -u $WORKER >> forward-run.log 2>&1"
     sleep 2
     if session_running; then
         echo "iniciado (tmux $SESSION)"
@@ -165,6 +226,18 @@ start_worker() {
         tail -n 5 "$BASE/forward-run.log" 2>/dev/null
         return 1
     fi
+}
+
+dry_run() {
+    if have_systemd && unit_active; then
+        echo "erro: pare o worker antes do dry-run (systemd ativo)"
+        return 1
+    fi
+    if session_running || [ -n "$(worker_pids)" ] || pgrep -x tdl >/dev/null 2>&1; then
+        echo "erro: pare o worker antes do dry-run"
+        return 1
+    fi
+    python3 "$BASE/scripts/forward_blocks.py" --dry-run
 }
 
 stop_worker() {
@@ -780,15 +853,253 @@ doctor() {
     return 0
 }
 
+install_worker() {
+    local start_it=0 force=0 dry=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --start) start_it=1 ;;
+        --force) force=1 ;;
+        --dry-run) dry=1 ;;
+        -h | --help)
+            echo "uso: $0 install [--start] [--force] [--dry-run]"
+            return 0
+            ;;
+        *)
+            echo "argumento inválido: $1"
+            return 1
+            ;;
+        esac
+        shift
+    done
+
+    local bin
+    for bin in tdl python3 jq curl; do
+        command -v "$bin" >/dev/null 2>&1 || { echo "erro: $bin ausente no PATH"; return 1; }
+    done
+
+    mkdir -p "$HOME/.config/tgclone"
+    chmod 700 "$HOME/.config/tgclone"
+
+    if [ ! -f "$ENV_FILE" ] || [ "$force" -eq 1 ]; then
+        if [ "$dry" -eq 1 ]; then
+            echo "[dry] criaria $ENV_FILE (source, dest, chat, raw)"
+        else
+            local src dest chat
+            read -r -p "TGCLONE_SOURCE_ID (origem, sem -100): " src
+            read -r -p "TGCLONE_DEST_ID (destino, sem -100): " dest
+            read -r -p "TGCLONE_CHAT_ID (destino, -100...): " chat
+            [[ "$src" =~ ^[0-9]+$ ]] || { echo "erro: source inválido"; return 1; }
+            [[ "$dest" =~ ^[0-9]+$ ]] || { echo "erro: dest inválido"; return 1; }
+            [[ "$chat" =~ ^-100[0-9]+$ ]] || { echo "erro: chat deve começar com -100"; return 1; }
+            cat >"$ENV_FILE" <<EOF
+TGCLONE_SOURCE_ID=$src
+TGCLONE_DEST_ID=$dest
+TGCLONE_CHAT_ID=$chat
+TGCLONE_RAW_CHAT_ID=$dest
+EOF
+            chmod 600 "$ENV_FILE"
+            set -a
+            # shellcheck disable=SC1090
+            . "$ENV_FILE"
+            set +a
+            CHAT_ID="${TGCLONE_CHAT_ID:-}"
+            RAW_CHAT_ID="${TGCLONE_RAW_CHAT_ID:-}"
+            echo "env criado: $ENV_FILE"
+        fi
+    else
+        echo "env existente: $ENV_FILE"
+    fi
+
+    if [ ! -s "$TOKEN_FILE" ] || [ "$force" -eq 1 ]; then
+        if [ "$dry" -eq 1 ]; then
+            echo "[dry] pediria o token do bot e salvaria em $TOKEN_FILE"
+        else
+            local token
+            read -rs -p "Bot token: " token
+            echo
+            [ -n "$token" ] || { echo "erro: token vazio"; return 1; }
+            printf '%s' "$token" >"$TOKEN_FILE"
+            chmod 600 "$TOKEN_FILE"
+            echo "token salvo: $TOKEN_FILE"
+        fi
+    else
+        echo "token existente: $TOKEN_FILE"
+    fi
+
+    if [ "$dry" -eq 1 ]; then
+        echo "[dry] validaria bot/destino e escreveria ~/.config/systemd/user/$UNIT"
+        echo "[dry] daemon-reload, enable e linger"
+        [ "$start_it" -eq 1 ] && echo "[dry] iniciaria o worker"
+        return 0
+    fi
+
+    require_ids || return 1
+
+    local me chat_json member
+    me=$(api getMe 2>/dev/null)
+    if ! jq -e '.ok == true' <<<"$me" >/dev/null 2>&1; then
+        echo "erro: token inválido (getMe)"
+        return 1
+    fi
+    chat_json=$(api getChat --data-urlencode "chat_id=$CHAT_ID" 2>/dev/null)
+    if ! jq -e '.ok == true and .result.is_forum == true' <<<"$chat_json" >/dev/null 2>&1; then
+        echo "erro: destino não é um fórum (tópicos habilitados)"
+        return 1
+    fi
+    member=$(api getChatMember \
+        --data-urlencode "chat_id=$CHAT_ID" \
+        --data-urlencode "user_id=$(jq -r '.result.id' <<<"$me")" 2>/dev/null)
+    if ! jq -e '(.result.status == "creator") or (.result.status == "administrator" and .result.can_manage_topics == true)' <<<"$member" >/dev/null 2>&1; then
+        echo "erro: bot precisa ser admin com can_manage_topics"
+        return 1
+    fi
+
+    local unit_dir="$HOME/.config/systemd/user"
+    mkdir -p "$unit_dir"
+    sed -e "s#%h/Projects/tg-clone#$BASE#g" \
+        -e "s#/usr/bin/python3#$(command -v python3)#g" \
+        "$BASE/scripts/tgclone.service" >"$unit_dir/$UNIT"
+    chmod 644 "$unit_dir/$UNIT"
+
+    systemctl --user daemon-reload
+    systemctl --user enable "$UNIT" >/dev/null 2>&1
+    loginctl enable-linger "$USER" 2>/dev/null || echo "aviso: habilite o linger manualmente"
+    echo "unit instalada: $unit_dir/$UNIT"
+
+    if [ "$start_it" -eq 1 ]; then
+        start_worker
+    fi
+}
+
+bootstrap() {
+    local force=0 start_it=0 skip_export=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --force) force=1 ;;
+        --start) start_it=1 ;;
+        --skip-export) skip_export=1 ;;
+        -h | --help)
+            echo "uso: $0 bootstrap [--start] [--force] [--skip-export]"
+            return 0
+            ;;
+        *)
+            echo "argumento inválido: $1"
+            return 1
+            ;;
+        esac
+        shift
+    done
+
+    if [ ! -f "$ENV_FILE" ]; then
+        echo "erro: rode './tgclone.sh install' antes"
+        return 1
+    fi
+    if [ -z "${TGCLONE_SOURCE_ID:-}" ]; then
+        echo "erro: TGCLONE_SOURCE_ID vazio em $ENV_FILE"
+        return 1
+    fi
+
+    local all_ready=1
+    for f in full-raw.json source-topics.json signatures.json parts2-manifest.json topics-manifest.json dest-topics.json; do
+        [ -f "$BASE/$f" ] || all_ready=0
+    done
+    if [ "$force" -eq 0 ] && [ "$all_ready" -eq 1 ]; then
+        echo "bootstrap: tudo pronto"
+        return 0
+    fi
+
+    local was_running=0
+    if have_systemd && unit_active; then
+        was_running=1
+        stop_worker
+    elif session_running || [ -n "$(worker_pids)" ]; then
+        was_running=1
+        stop_worker
+    fi
+
+    local rc=0
+    if [ ! -f "$BASE/full-raw.json" ] || [ "$force" -eq 1 ]; then
+        if [ "$skip_export" -eq 1 ]; then
+            echo "export: pulado"
+        else
+            echo "export: tdl chat export (pode levar ~10 min)"
+            tdl chat export -c "$TGCLONE_SOURCE_ID" --all --raw -o "$BASE/full-raw.json" || rc=1
+        fi
+    fi
+
+    if [ "$rc" -eq 0 ] && { [ ! -f "$BASE/source-topics.json" ] || [ "$force" -eq 1 ]; }; then
+        echo "tópicos da origem: coletando"
+        tdl chat ls -o json >"$BASE/chats.json" || rc=1
+        if [ "$rc" -eq 0 ]; then
+            jq --argjson sid "$TGCLONE_SOURCE_ID" \
+                '[.[] | select(.id == $sid)][0].topics // []' \
+                "$BASE/chats.json" >"$BASE/source-topics.json"
+            if [ "$(jq 'length' "$BASE/source-topics.json")" -eq 0 ]; then
+                echo "erro: origem sem tópicos (fórum) — não suportado"
+                rc=1
+            fi
+        fi
+    fi
+
+    if [ "$rc" -eq 0 ] && { [ ! -f "$BASE/signatures.json" ] || [ "$force" -eq 1 ]; }; then
+        echo "assinaturas: gerando"
+        python3 "$BASE/scripts/build_signatures.py" || rc=1
+    fi
+
+    if [ "$rc" -eq 0 ] && { [ ! -f "$BASE/parts2-manifest.json" ] || [ "$force" -eq 1 ]; }; then
+        echo "blocos: separando"
+        python3 "$BASE/scripts/build_parts.py" || rc=1
+    fi
+
+    if [ "$rc" -eq 0 ] && [ -f "$BASE/parts2-manifest.json" ]; then
+        if [ "$(jq '[.[] | select(.max_bytes != null)] | length' "$BASE/parts2-manifest.json")" -eq 0 ]; then
+            echo "max_bytes: calculando"
+            python3 "$BASE/scripts/add_max_bytes.py" || rc=1
+        fi
+    fi
+
+    if [ "$rc" -eq 0 ] && { [ ! -f "$BASE/topics-manifest.json" ] || [ "$force" -eq 1 ]; }; then
+        echo "tópicos do destino: montando manifesto"
+        python3 "$BASE/scripts/build_topics_manifest.py" || rc=1
+    fi
+
+    if [ "$rc" -eq 0 ] && { [ ! -f "$BASE/dest-topics.json" ] || [ "$force" -eq 1 ]; }; then
+        echo "tópicos do destino: criando via bot"
+        python3 "$BASE/scripts/create_topics.py" || rc=1
+    fi
+
+    if [ "$was_running" -eq 1 ] || [ "$start_it" -eq 1 ]; then
+        start_worker
+    fi
+
+    if [ "$rc" -ne 0 ]; then
+        echo "bootstrap falhou"
+        return 1
+    fi
+    echo "bootstrap concluído"
+}
+
 case "${1:-}" in
 status)
-    status
+    status "${2:-}"
     ;;
 doctor)
     doctor
     ;;
+install)
+    shift
+    install_worker "$@"
+    ;;
+bootstrap)
+    shift
+    bootstrap "$@"
+    ;;
 start)
-    start_worker
+    if [ "${2:-}" = "--dry-run" ]; then
+        dry_run
+    else
+        start_worker
+    fi
     ;;
 stop)
     stop_worker
@@ -827,11 +1138,13 @@ logs)
     ;;
 *)
     cat <<EOF
-uso: $0 {status|doctor|start|stop|restart|pause|resume|reset-topic|verify-topic|repair-topic|deep-verify|tui|logs [n]}
+uso: $0 {status|doctor|install|bootstrap|start|stop|restart|pause|resume|reset-topic|verify-topic|repair-topic|deep-verify|tui|logs [n]}
 
-  status    mostra se o worker está rodando, parte atual e progresso
+  status [--json] mostra worker, progresso e parte atual
   doctor    valida dependências, config, bot, arquivos, disco e systemd
-  start     inicia o worker em tmux (idempotente)
+  install   valida deps, cria env/token 600, grava o unit e habilita
+  bootstrap prepara export, assinaturas, blocos e tópicos (idempotente)
+  start     inicia o worker (systemd ou tmux); --dry-run simula um bloco
   stop      encerra o worker e o tdl em andamento
   restart   stop + start
   pause     pausa o worker ao fim do bloco atual (sem interromper)

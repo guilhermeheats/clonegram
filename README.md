@@ -31,6 +31,20 @@ transferência e um worker retomável, com verificação e reparo de integridade
 
 ## Configuração
 
+Instalação rápida (recomendada):
+
+```bash
+./tgclone.sh install     # deps, env/token 600, unit systemd, enable, linger
+./tgclone.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
+./tgclone.sh start
+./tgclone.sh doctor      # pré-flight completo
+```
+
+`install --start` já inicia; `install --force` recria env/token.
+`bootstrap --force` refaz o export e os artefatos.
+
+Passo a passo manual:
+
 1. Instale o tdl e faça login:
 
    ```bash
@@ -77,8 +91,11 @@ transferência e um worker retomável, com verificação e reparo de integridade
 ```bash
 ./tgclone.sh tui          # interface completa
 ./tgclone.sh status       # estado resumido
+./tgclone.sh status --json  # para monitoramento
+./tgclone.sh doctor       # valida deps, bot, disco, systemd e lock
 ./tgclone.sh start        # inicia (systemd ou tmux)
-./tgclone.sh stop
+./tgclone.sh start --dry-run  # simula um bloco, sem gravar estado
+./tgclone.sh stop         # gracioso: termina o bloco atual
 ./tgclone.sh pause        # pausa ao fim do bloco atual
 ./tgclone.sh resume
 ```

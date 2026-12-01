@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import atexit
+import argparse
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -43,6 +45,10 @@ def _on_stop(_signum, _frame):
 
 signal.signal(signal.SIGTERM, _on_stop)
 signal.signal(signal.SIGINT, _on_stop)
+
+_parser = argparse.ArgumentParser()
+_parser.add_argument("--dry-run", action="store_true")
+ARGS = _parser.parse_args()
 
 os.makedirs(LOG_DIR, exist_ok=True)
 
@@ -195,7 +201,15 @@ while True:
         p["thread_id"] = info["thread_id"]
         to = f'{{Peer:"{DEST}",Thread:{p["thread_id"]}}}'
         max_bytes = p.get("max_bytes", 0)
-        use_ram = max_bytes <= RAM_LIMIT and mem_available() >= MEM_RESERVE
+        try:
+            shm_free = shutil.disk_usage(TMP_RAM).free
+        except OSError:
+            shm_free = 0
+        use_ram = (
+            max_bytes <= RAM_LIMIT
+            and mem_available() >= MEM_RESERVE
+            and shm_free >= max_bytes + (32 << 20)
+        )
         tmpdir = TMP_RAM if use_ram else TMP_DISK
         env = dict(os.environ, TMPDIR=tmpdir)
         p["tmp"] = "ram" if use_ram else "disk"
@@ -218,6 +232,15 @@ while True:
             "--disable-progress-ps",
         ]
         log_path = os.path.join(LOG_DIR, f"{p['sid']}-{p['part']}.log")
+        if ARGS.dry_run:
+            cmd.append("--dry-run")
+            print(
+                f"dry-run: sid={p['sid']} part={p['part']} tmp={p['tmp']}", flush=True
+            )
+            subprocess.run(cmd, env=env)
+            print("dry-run concluído; nenhum estado gravado", flush=True)
+            sys.exit(0)
+
         t0 = time.time()
         timed_out = False
         try:
