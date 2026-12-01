@@ -225,7 +225,15 @@ def cmd_install(args):
 
 
 def cmd_bootstrap(args):
-    return _with_pause(lambda: bootstrap.run(args.force, args.skip_export))
+    return _with_pause(
+        lambda: bootstrap.run(
+            args.force,
+            args.skip_export,
+            args.split,
+            args.block_gb,
+            args.block_mb,
+        )
+    )
 
 
 def cmd_deploy(args):
@@ -401,6 +409,16 @@ def cmd_doctor(_args):
 
 def main(argv=None):
     config.load_env_file()
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        if not sys.stdin.isatty():
+            print(
+                "uso: tgclone <comando>; o modo interativo exige um TTY",
+                file=sys.stderr,
+            )
+            return 2
+        return deploy.run()
     parser = argparse.ArgumentParser(prog="tgclone")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -439,6 +457,11 @@ def main(argv=None):
     p = sub.add_parser("bootstrap")
     p.add_argument("--force", action="store_true")
     p.add_argument("--skip-export", action="store_true")
+    p.add_argument("--split", dest="split", action="store_true")
+    p.add_argument("--no-split", dest="split", action="store_false")
+    p.set_defaults(split=None)
+    p.add_argument("--block-gb", type=int)
+    p.add_argument("--block-mb", type=int)
     p.set_defaults(func=cmd_bootstrap)
 
     p = sub.add_parser("deploy")

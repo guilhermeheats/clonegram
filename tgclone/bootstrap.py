@@ -1,9 +1,21 @@
 import json
 import os
+import sys
 
 from . import config, partition, paths, signatures, topics
 from .telegram import tdl
 from .telegram.bot import Bot
+
+
+def block_bytes(gb, mb):
+    gb = int(gb or 0)
+    mb = int(mb or 0)
+    if gb < 0 or mb < 0:
+        raise SystemExit("erro: tamanho de bloco negativo")
+    total = (gb << 30) + (mb << 20)
+    if total <= 0:
+        raise SystemExit("erro: tamanho do bloco deve ser > 0")
+    return total
 
 
 def _load(path):
@@ -32,13 +44,44 @@ def _all_ready():
     )
 
 
-def run(force=False, skip_export=False):
+def run(
+    force=False,
+    skip_export=False,
+    split=None,
+    block_gb=None,
+    block_mb=None,
+):
     config.load_env_file()
     source = config.require("TGCLONE_SOURCE_ID", config.source_id())
 
     if not force and _all_ready():
         print("bootstrap: tudo pronto")
         return 0
+
+    if split is None:
+        if sys.stdin.isatty():
+            answer = input("Dividir em blocos? [S/n] ").strip().lower()
+            split = answer not in ("n", "nao", "não")
+        else:
+            split = True
+
+    if split:
+        if block_gb is None and block_mb is None and sys.stdin.isatty():
+            gb = input("Tamanho do bloco em GB [1]: ").strip() or "1"
+            mb = input("Tamanho do bloco em MB [0]: ").strip() or "0"
+            try:
+                block_gb, block_mb = int(gb), int(mb)
+            except ValueError:
+                raise SystemExit("erro: use números inteiros para GB/MB")
+        block_gb = 1 if block_gb is None else int(block_gb)
+        block_mb = 0 if block_mb is None else int(block_mb)
+        max_bytes = block_bytes(block_gb, block_mb)
+        max_msgs = 10**9
+        print(f"blocos: sim, {block_gb} GB + {block_mb} MB")
+    else:
+        max_bytes = 1 << 62
+        max_msgs = 10**9
+        print("blocos: não (um bloco por tópico)")
 
     if not os.path.exists(paths.RAW) or force:
         if skip_export:
@@ -81,7 +124,14 @@ def run(force=False, skip_export=False):
     if not os.path.exists(paths.MANIFEST) or force:
         print("blocos: separando")
         topics_map, excluded_long, excluded_filler = partition.scan(paths.RAW, titles)
-        manifest = partition.write_parts(paths.BASE, topics_map, titles, source)
+        manifest = partition.write_parts(
+            paths.BASE,
+            topics_map,
+            titles,
+            source,
+            max_msgs=max_msgs,
+            max_bytes=max_bytes,
+        )
         partition.add_max_bytes(manifest, sigs)
         partition.save_manifest(paths.MANIFEST, manifest)
         _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)

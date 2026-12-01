@@ -78,8 +78,11 @@ container se o worker sair.
 
 ## Escolha de runtime e de temp
 
+`./tgclone.sh` **sem argumentos** abre o seletor de runtime e de modo de temp.
+Na TUI, use a ação **"Escolher runtime / deploy"**.
+
 ```bash
-python -m tgclone deploy      # ou ./tgclone.sh deploy
+python -m tgclone deploy      # ou ./tgclone.sh
 ```
 
 Pergunta interativa:
@@ -117,3 +120,19 @@ LXC usa o modelo systemd dentro do container.
 - `worker --dry-run` no container: `sid=31698/1`, 100 msgs simuladas, estado vazio.
 - Bloco real em tópico de teste (scratch 3091): 100/100 mensagens, `exit=0`,
   `err=0`, 158s; tópico apagado e produção retomada.
+
+## Podman
+
+Validado com Podman **5.4.2 rootless**:
+- `podman build` ok; `--userns=keep-id` + `--user 1000:1001`.
+- `status`/`doctor` ok; `worker --dry-run` (`tmp=ram`); e2e 100/100, 155s.
+- Use `./tgclone.sh deploy --runtime podman --tmp-mode tmpfs -y`.
+
+## LXC
+
+- Container rootless **criado** (Debian trixie) com idmap em
+  `~/.config/lxc/default.conf`.
+- `lxc-start` bloqueado por AppArmor/permissão do home (`/home` 700) para o
+  root mapeado; a validação completa exige root ou ACL no home.
+- `deploy --runtime lxc` exibe o guia; automatizar/validar em LXC requer
+  privilégios (script com sudo).

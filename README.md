@@ -90,6 +90,7 @@ Passo a passo manual:
 
 ```bash
 ./tgclone.sh tui          # interface completa
+./tgclone.sh              # sem args: escolhe runtime e modo de temp
 ./tgclone.sh status       # estado resumido
 ./tgclone.sh status --json  # para monitoramento
 ./tgclone.sh doctor       # valida deps, bot, disco, systemd e lock
@@ -98,6 +99,13 @@ Passo a passo manual:
 ./tgclone.sh stop         # gracioso: termina o bloco atual
 ./tgclone.sh pause        # pausa ao fim do bloco atual
 ./tgclone.sh resume
+```
+
+Blocos no bootstrap:
+
+```bash
+./tgclone.sh bootstrap --split --block-gb 1 --block-mb 500
+./tgclone.sh bootstrap --no-split   # um bloco por tópico
 ```
 
 Preparação do clone (uma vez):

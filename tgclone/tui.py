@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from . import paths
+from . import deploy, paths
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -26,6 +26,8 @@ ACTIONS = [
     ("Parar worker", "stop"),
     ("Pausar worker", "pause"),
     ("Retomar worker", "resume"),
+    ("Escolher runtime / deploy", "deploy"),
+    ("Bootstrap / blocos", "bootstrap"),
     ("Verificar tópico", "verify"),
     ("Reparar tópico", "repair"),
     ("Deep-verify (SHA-256)", "deep"),
@@ -207,6 +209,40 @@ def confirm(win, msg):
     return prompt_input(win, msg + " [s/N]").lower() in ("s", "sim", "y", "yes")
 
 
+def choose(win, title, options):
+    sel = 0
+    win.timeout(-1)
+    try:
+        while True:
+            win.erase()
+            header(win, title)
+            h, w = win.getmaxyx()
+            for i, (_, label) in enumerate(options):
+                y = 2 + i
+                if y >= h - 1:
+                    break
+                text = f" {label} "[: w - 2].ljust(w - 2)
+                if i == sel:
+                    win.attron(curses.A_REVERSE)
+                    win.addstr(y, 0, text)
+                    win.attroff(curses.A_REVERSE)
+                else:
+                    win.addstr(y, 0, text)
+            win.addstr(h - 1, 0, " ↑↓ Enter   q cancela "[: w - 1], curses.A_REVERSE)
+            win.refresh()
+            ch = win.getch()
+            if ch in (ord("q"), 27):
+                return None
+            if ch in (curses.KEY_UP, ord("k")):
+                sel = (sel - 1) % len(options)
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = (sel + 1) % len(options)
+            elif ch in (curses.KEY_ENTER, 10, 13):
+                return options[sel][0]
+    finally:
+        win.timeout(1000)
+
+
 def run_action(win, title, argv):
     h, w = win.getmaxyx()
     win.timeout(200)
@@ -363,6 +399,47 @@ def run_selected(win, key):
         return True
     if key == "log":
         pager(win)
+        return True
+
+    if key == "deploy":
+        runtime = choose(win, "Runtime", deploy.RUNTIMES)
+        if not runtime:
+            return True
+        mode = choose(win, "Modo de temp", deploy.MODES)
+        if not mode:
+            return True
+        if confirm(
+            win,
+            f"Deploy {runtime} / {mode}? O worker do host pode ser parado.",
+        ):
+            run_action(
+                win,
+                f"deploy {runtime}",
+                ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
+            )
+        return True
+
+    if key == "bootstrap":
+        split = confirm(win, "Dividir em blocos?")
+        if split:
+            gb = prompt_input(win, "Bloco em GB [1]:") or "1"
+            mb = prompt_input(win, "Bloco em MB [0]:") or "0"
+            if not gb.isdigit() or not mb.isdigit():
+                return True
+            run_action(
+                win,
+                "bootstrap",
+                [
+                    "bootstrap",
+                    "--split",
+                    "--block-gb",
+                    gb,
+                    "--block-mb",
+                    mb,
+                ],
+            )
+        else:
+            run_action(win, "bootstrap", ["bootstrap", "--no-split"])
         return True
 
     sid = prompt_input(win, "sid do tópico:")
