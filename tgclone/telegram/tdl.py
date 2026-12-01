@@ -86,3 +86,21 @@ def chat_ls(out_path):
             stdout=f,
             stderr=subprocess.DEVNULL,
         )
+
+
+def export_chat(chat_id, out_path):
+    return subprocess.run(
+        [
+            "tdl",
+            "chat",
+            "export",
+            "-c",
+            str(chat_id),
+            "--all",
+            "--raw",
+            "-o",
+            out_path,
+        ],
+        capture_output=True,
+        text=True,
+    )

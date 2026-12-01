@@ -10,9 +10,15 @@ MANIFEST = os.path.join(BASE, "parts2-manifest.json")
 TOPICS = os.path.join(BASE, "dest-topics.json")
 SIGS = os.path.join(BASE, "signatures.json")
 RAW = os.path.join(BASE, "full-raw.json")
+SOURCE_TOPICS = os.path.join(BASE, "source-topics.json")
+TOPICS_MANIFEST = os.path.join(BASE, "topics-manifest.json")
+CHATS = os.path.join(BASE, "chats.json")
 LOG = os.path.join(BASE, "forward-run.log")
 LOG_DIR = os.path.join(BASE, "forward-logs")
 PAUSE = os.path.join(BASE, "pause")
 PAUSED = os.path.join(BASE, "paused")
 TMP_DISK = os.environ.get("TGCLONE_TMP_DISK") or os.path.join(BASE, "tmp")
 TMP_RAM = os.environ.get("TGCLONE_TMP_RAM") or "/dev/shm/tgclone"
+BOT_TOKEN = os.environ.get("TGCLONE_BOT_TOKEN_FILE") or os.path.join(
+    HOME, ".config/tgclone/bot.token"
+)

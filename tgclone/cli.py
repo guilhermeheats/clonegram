@@ -7,7 +7,18 @@ import shutil
 import subprocess
 import sys
 
-from . import config, deep, paths, repair, reset, service, verify, worker
+from . import (
+    bootstrap,
+    config,
+    deep,
+    install,
+    paths,
+    repair,
+    reset,
+    service,
+    verify,
+    worker,
+)
 from .state import load as load_state
 from .telegram.bot import Bot
 
@@ -198,6 +209,14 @@ def cmd_start(_args):
 
 def cmd_stop(_args):
     return service.stop()
+
+
+def cmd_install(args):
+    return install.run(args.start, args.force, args.dry_run, args.unit_name)
+
+
+def cmd_bootstrap(args):
+    return _with_pause(lambda: bootstrap.run(args.force, args.skip_export))
 
 
 def cmd_worker(args):
@@ -395,6 +414,18 @@ def main(argv=None):
 
     p = sub.add_parser("stop")
     p.set_defaults(func=cmd_stop)
+
+    p = sub.add_parser("install")
+    p.add_argument("--start", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--unit-name", default="tgclone.service")
+    p.set_defaults(func=cmd_install)
+
+    p = sub.add_parser("bootstrap")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--skip-export", action="store_true")
+    p.set_defaults(func=cmd_bootstrap)
 
     p = sub.add_parser("verify-topic")
     p.add_argument("sid", type=int)

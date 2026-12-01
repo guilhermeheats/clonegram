@@ -1,0 +1,102 @@
+import json
+import os
+
+from . import config, partition, paths, signatures, topics
+from .telegram import tdl
+from .telegram.bot import Bot
+
+
+def _load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _write(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _all_ready():
+    return all(
+        os.path.exists(p)
+        for p in (
+            paths.RAW,
+            paths.SOURCE_TOPICS,
+            paths.SIGS,
+            paths.MANIFEST,
+            paths.TOPICS_MANIFEST,
+            paths.TOPICS,
+        )
+    )
+
+
+def run(force=False, skip_export=False):
+    config.load_env_file()
+    source = config.require("TGCLONE_SOURCE_ID", config.source_id())
+
+    if not force and _all_ready():
+        print("bootstrap: tudo pronto")
+        return 0
+
+    if not os.path.exists(paths.RAW) or force:
+        if skip_export:
+            print("export: pulado")
+            if not os.path.exists(paths.RAW):
+                print("erro: full-raw.json ausente")
+                return 1
+        else:
+            print("export: tdl chat export (pode levar ~10 min)")
+            proc = tdl.export_chat(source, paths.RAW)
+            if proc.returncode != 0:
+                print(f"erro: export falhou: {proc.stderr[-200:]}")
+                return 1
+
+    if not os.path.exists(paths.SOURCE_TOPICS) or force:
+        print("tópicos da origem: coletando")
+        proc = tdl.chat_ls(paths.CHATS)
+        if proc.returncode != 0:
+            print("erro: tdl chat ls falhou")
+            return 1
+        data = _load(paths.CHATS)
+        item = next((x for x in data if x.get("id") == source), None)
+        if item is None:
+            print(f"erro: origem {source} não encontrada")
+            return 1
+        source_topics = item.get("topics") or []
+        if not source_topics:
+            print("erro: origem sem tópicos (fórum)")
+            return 1
+        _write(paths.SOURCE_TOPICS, source_topics)
+
+    source_topics = _load(paths.SOURCE_TOPICS)
+    titles = {t["id"]: t["title"] for t in source_topics}
+
+    if not os.path.exists(paths.SIGS) or force:
+        print("assinaturas: gerando")
+        signatures.build(paths.RAW, paths.SIGS)
+    sigs = _load(paths.SIGS)
+
+    if not os.path.exists(paths.MANIFEST) or force:
+        print("blocos: separando")
+        topics_map, excluded_long, excluded_filler = partition.scan(paths.RAW, titles)
+        manifest = partition.write_parts(paths.BASE, topics_map, titles, source)
+        partition.add_max_bytes(manifest, sigs)
+        partition.save_manifest(paths.MANIFEST, manifest)
+        _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
+        _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
+        print(f"blocos: {len(manifest)}")
+
+    if not os.path.exists(paths.TOPICS_MANIFEST) or force:
+        manifest = _load(paths.MANIFEST)
+        _write(paths.TOPICS_MANIFEST, partition.topics_manifest(manifest))
+
+    if not os.path.exists(paths.TOPICS) or force:
+        print("tópicos do destino: criando via bot")
+        manifest_topics = _load(paths.TOPICS_MANIFEST)
+        bot = Bot.from_file(paths.BOT_TOKEN, config.chat_id())
+        topics.create(bot, manifest_topics, paths.TOPICS)
+
+    print("bootstrap concluído")
+    return 0

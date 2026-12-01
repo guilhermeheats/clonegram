@@ -14,15 +14,20 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
 - `tgclone/repair.py`: apaga duplicadas via bot e reenvia faltantes via tdl.
 - `tgclone/deep.py`: download origem+destino e SHA-256.
 - `tgclone/reset.py`: apaga/recria o tópico e zera o estado do sid.
+- `tgclone/partition.py`: scan do export, partição com álbuns, max_bytes e manifesto de tópicos.
+- `tgclone/topics.py`: normalização de título e criação de tópicos com retry 429.
+- `tgclone/install.py`: env/token 600, validação do bot, unit, enable e linger.
+- `tgclone/bootstrap.py`: export, source-topics, assinaturas, blocos, max_bytes,
+  manifesto de tópicos e criação no destino.
 - `tgclone/cli.py`: `status [--json]`, `doctor`, `worker`, `start`, `stop`,
   `pause`, `resume`, `verify-topic`, `repair-topic`, `deep-verify`,
-  `reset-topic`.
+  `reset-topic`, `install`, `bootstrap`.
 
 ## Ainda não portado
 
-- `install` (criação de env/token/unit) e `bootstrap` (export/parts/tópicos).
 - TUI.
 - Troca do `ExecStart` para `python -m tgclone worker` e wrapper `tgclone.sh`.
+- Validação com cópia do estado (dry-run + bloco em tópico de teste).
 - O `start`/`stop` do pacote gerencia o unit atual (que ainda roda o worker
   antigo `scripts/forward_blocks.py`).
 
@@ -33,17 +38,18 @@ cd ~/Projects/tg-clone-refactor
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ```
 
-44 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
+50 testes: worker (done/timeout/dry-run/lock), verify/report, repair payload,
 deep select, reset, service pause, state, lock, parts, signatures, pairing,
-config, CLI status.
+config, CLI status, partition (scan/álbuns/max_bytes) e topics.
 
 ## Critérios para merge (não atendidos ainda)
 
 - [ ] paridade total de comandos e exit codes
 - [x] `status --json` com os mesmos campos
 - [ ] worker real processando bloco sem duplicar
-- [x] 44 testes passando
-- [ ] install/bootstrap/TUI portados
+- [x] 50 testes passando
+- [x] install/bootstrap portados
+- [ ] TUI portada
 - [ ] `ExecStart`/wrapper apontando para o pacote
 - [ ] validação com cópia do estado + `--dry-run` + um bloco real
 
