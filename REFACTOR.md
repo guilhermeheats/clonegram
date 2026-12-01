@@ -49,7 +49,10 @@ Validação isolada (2026-11-30):
 - produção pausada em 169/5814 (2,31%);
 - status do pacote sobre a cópia: `done_parts=169`, `percent=2.31`, 0 falhas;
 - `worker --dry-run` na cópia: simulou `sid=43812 part=2`, sem gravar estado;
-- produção retomada no mesmo bloco.
+- bloco real em tópico de teste (scratch 2772): `sid=31698 part=1`, 100 msgs,
+  worker do pacote `exit=0`, `err=0`, 160s; tópico com **100/100** mensagens;
+  tópico apagado e produção retomada;
+- produção retomada em 170/5814.
 
 ## Critérios para merge (não atendidos ainda)
 
@@ -61,7 +64,7 @@ Validação isolada (2026-11-30):
 - [x] TUI portada (render validado)
 - [x] wrapper e template do unit apontando para o pacote
 - [x] dry-run na cópia do estado, sem gravar
-- [ ] bloco real em tópico de teste
+- [x] bloco real em tópico de teste (100/100)
 - [ ] aprovação para merge
 
 ## Segurança
