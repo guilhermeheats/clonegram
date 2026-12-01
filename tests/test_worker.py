@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "forward_blocks.py"
 
 
 def setup(tmp_path, body="exit 0"):
@@ -57,6 +56,7 @@ def setup(tmp_path, body="exit 0"):
     env.update(
         {
             "TGCLONE_DIR": str(base),
+            "TGCLONE_ENV_FILE": str(base / "env"),
             "TGCLONE_DEST_ID": "999",
             "TGCLONE_TMP_DISK": str(base / "disk"),
             "TGCLONE_TMP_RAM": str(base / "ram"),
@@ -72,7 +72,7 @@ def setup(tmp_path, body="exit 0"):
 
 def run(env, *args, timeout=30):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
+        [sys.executable, "-m", "tgclone", "worker", *args],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
