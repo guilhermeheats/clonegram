@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from . import config, paths, worker
+from . import config, deep, paths, repair, service, verify, worker
 from .state import load as load_state
 from .telegram.bot import Bot
 
@@ -156,19 +156,44 @@ def cmd_status(args):
 
 
 def cmd_pause(_args):
-    open(paths.PAUSE, "w", encoding="utf-8").close()
+    service.request_pause()
     print("pausa solicitada; o worker para após o bloco atual")
     return 0
 
 
 def cmd_resume(_args):
-    for path in (paths.PAUSE, paths.PAUSED):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    service.resume()
     print("retomado")
     return 0
+
+
+def _with_pause(fn):
+    paused = service.pause_and_wait()
+    try:
+        return fn()
+    finally:
+        if paused:
+            service.resume()
+
+
+def cmd_verify(args):
+    return _with_pause(lambda: verify.run(args.sid))
+
+
+def cmd_repair(args):
+    return _with_pause(lambda: repair.run(args.sid, args.yes))
+
+
+def cmd_deep(args):
+    return _with_pause(lambda: deep.run(args.sid, args.max_mb, args.limit, args.all))
+
+
+def cmd_start(_args):
+    return service.start()
+
+
+def cmd_stop(_args):
+    return service.stop()
 
 
 def cmd_worker(args):
@@ -360,6 +385,28 @@ def main(argv=None):
 
     p = sub.add_parser("resume")
     p.set_defaults(func=cmd_resume)
+
+    p = sub.add_parser("start")
+    p.set_defaults(func=cmd_start)
+
+    p = sub.add_parser("stop")
+    p.set_defaults(func=cmd_stop)
+
+    p = sub.add_parser("verify-topic")
+    p.add_argument("sid", type=int)
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("repair-topic")
+    p.add_argument("sid", type=int)
+    p.add_argument("-y", "--yes", action="store_true")
+    p.set_defaults(func=cmd_repair)
+
+    p = sub.add_parser("deep-verify")
+    p.add_argument("sid", type=int)
+    p.add_argument("--max-mb", type=int, default=200)
+    p.add_argument("--limit", type=int, default=5)
+    p.add_argument("--all", action="store_true")
+    p.set_defaults(func=cmd_deep)
 
     args = parser.parse_args(argv)
     return args.func(args)

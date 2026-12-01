@@ -48,3 +48,41 @@ def run(args, env=None, timeout=None):
     return subprocess.run(
         ["tdl", *args], capture_output=True, text=True, env=env, timeout=timeout
     )
+
+
+def export_topic(chat_id, thread, out_path):
+    return subprocess.run(
+        [
+            "tdl",
+            "chat",
+            "export",
+            "-c",
+            str(chat_id),
+            "--topic",
+            str(thread),
+            "--all",
+            "--raw",
+            "-o",
+            out_path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+
+def download(url, outdir):
+    os.makedirs(outdir, exist_ok=True)
+    return subprocess.run(
+        ["tdl", "dl", "-u", url, "-d", outdir],
+        capture_output=True,
+        text=True,
+    )
+
+
+def chat_ls(out_path):
+    with open(out_path, "w", encoding="utf-8") as f:
+        return subprocess.run(
+            ["tdl", "chat", "ls", "-o", "json"],
+            stdout=f,
+            stderr=subprocess.DEVNULL,
+        )
