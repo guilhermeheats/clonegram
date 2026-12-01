@@ -159,3 +159,11 @@ CI em `.github/workflows/ci.yml`: `bash -n`, `py_compile`, shellcheck e pytest.
 - Mensagens reenviadas no reparo vão para o fim do tópico.
 - `deep-verify` valida bytes, mas custa 2x o tamanho do arquivo em tráfego.
 - A conta pode sofrer limitação/flood wait em volumes grandes.
+
+## Licença
+
+MIT — veja [LICENSE](LICENSE).
+
+O [`tdl`](https://github.com/iyear/tdl) é um programa separado, distribuído sob
+AGPL-3.0, e **não** é incluído neste repositório. Se você distribuir uma imagem
+ou pacote que inclua o tdl, cumpra a licença dele separadamente.
