@@ -2,27 +2,81 @@ name: ci
 
 on:
   push:
+    branches:
+      - main
+      - refactor/python
+      - "fix/**"
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+          cache: pip
       - name: deps
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
-          sudo apt-get update -qq
-          sudo apt-get install -y shellcheck
+      - name: python syntax
+        run: python -m compileall -q tgclone tests scripts
       - name: bash syntax
         run: bash -n tgclone.sh
-      - name: python syntax
-        run: python -m py_compile scripts/*.py tests/*.py
       - name: shellcheck
-        run: shellcheck --severity=error tgclone.sh
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=error tgclone.sh
+      - name: ruff
+        run: python -m ruff check tgclone tests
       - name: pytest
-        run: python -m pytest -q
+        run: |
+          python -m pytest -q \
+            --cov=tgclone \
+            --cov-report=term-missing \
+            --cov-report=xml \
+            --cov-fail-under=35
+      - name: smoke
+        run: |
+          python -m tgclone --help >/dev/null
+          python -m tgclone start --help >/dev/null
+          python -m tgclone deep-verify --help >/dev/null
+      - name: upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.python-version }}
+          path: coverage.xml
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: build image
+        run: docker build -t tgclone:ci .
+      - name: image smoke
+        run: docker run --rm tgclone:ci --help >/dev/null
+
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest
