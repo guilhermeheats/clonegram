@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tgclone.worker import _env_int, build_queue, part_matches
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -109,6 +111,115 @@ def test_worker_dry_run_does_not_write_state(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
     assert "--dry-run" in marker.read_text()
+
+
+def test_part_matches_rejects_new_content():
+    rec = {"status": "done", "count": 1, "bytes": 10, "sha256": "old"}
+    assert part_matches(rec, {"count": 1, "bytes": 10, "sha256": "old"})
+    assert not part_matches(rec, {"count": 1, "bytes": 10, "sha256": "new"})
+    assert not part_matches(rec, {"count": 2, "bytes": 10, "sha256": "old"})
+
+
+def test_part_matches_legacy_without_sha():
+    rec = {"status": "done", "count": 1, "bytes": 0}
+    assert part_matches(rec, {"count": 1, "bytes": 10, "sha256": "new"})
+
+
+def test_build_queue_reprocesses_stale_done():
+    parts = [
+        {
+            "sid": 100,
+            "part": 1,
+            "name": "001.json",
+            "count": 1,
+            "bytes": 10,
+            "sha256": "new",
+        }
+    ]
+    state = {
+        "100:001.json": {
+            "status": "done",
+            "count": 1,
+            "bytes": 10,
+            "sha256": "old",
+            "attempts": 1,
+        }
+    }
+    queue = build_queue(parts, {"100": {"thread_id": 7}}, state, {})
+    assert len(queue) == 1
+    assert queue[0]["attempts"] == 1
+
+
+def test_env_int_invalid_uses_default(monkeypatch):
+    monkeypatch.setenv("TGCLONE_TEST_INT", "abc")
+    assert _env_int("TGCLONE_TEST_INT", 7) == 7
+    monkeypatch.setenv("TGCLONE_TEST_INT", "9")
+    assert _env_int("TGCLONE_TEST_INT", 7) == 9
+
+
+def test_worker_marks_failed_when_tdl_missing(tmp_path):
+    env, _ = setup(tmp_path)
+    (tmp_path / "bin" / "tdl").unlink()
+    env["PATH"] = str(tmp_path / "bin")
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["status"] == "failed"
+    assert state["100:001.json"]["exit"] == 127
+
+
+def test_worker_corrupt_state_fails_cleanly(tmp_path):
+    env, _ = setup(tmp_path)
+    (tmp_path / "forward-state.json").write_text("{invalido", encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 1
+    assert "JSON inválido" in (res.stdout + res.stderr)
+
+
+def test_worker_fails_with_missing_thread(tmp_path):
+    env, _ = setup(tmp_path)
+    (tmp_path / "dest-topics.json").write_text("{}", encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 1
+    assert "sem thread" in res.stdout
+
+
+def test_worker_env_file_tmp_mode(tmp_path):
+    env, _ = setup(tmp_path)
+    env.pop("TGCLONE_TMP_MODE", None)
+    (tmp_path / "env").write_text("TGCLONE_TMP_MODE=disk\n", encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["tmp"] == "disk"
+
+
+def test_worker_env_file_part_timeout(tmp_path):
+    env, _ = setup(tmp_path, body="exec sleep 5")
+    env.pop("TGCLONE_PART_TIMEOUT", None)
+    (tmp_path / "env").write_text("TGCLONE_PART_TIMEOUT=1\n", encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["timeout"] is True
+    assert state["100:001.json"]["exit"] == 124
+
+
+def test_worker_dry_run_fails_when_tdl_fails(tmp_path):
+    env, _ = setup(tmp_path, body="exit 3")
+    res = run(env, "--dry-run")
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "dry-run: tdl falhou (exit=3)" in res.stdout
+    assert "dry-run concluído" not in res.stdout
+
+
+def test_worker_dry_run_timeout(tmp_path):
+    env, _ = setup(tmp_path, body="exec sleep 5")
+    env["TGCLONE_PART_TIMEOUT"] = "1"
+    res = run(env, "--dry-run")
+    assert res.returncode == 124, res.stdout + res.stderr
+    assert "dry-run: tdl timeout" in res.stdout
+    assert "dry-run concluído" not in res.stdout
 
 
 def test_worker_lock_conflict(tmp_path):

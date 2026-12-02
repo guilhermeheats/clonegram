@@ -13,6 +13,17 @@ def test_tmpfs_insufficient():
     assert choose_tmp("tmpfs", 10**9, 10**6, 10**9) == (True, True)
 
 
+def test_tmpfs_uses_block_total():
+    assert choose_tmp("tmpfs", 10, 10**6, 10**9, block_bytes=2 * 10**6) == (
+        True,
+        True,
+    )
+    assert choose_tmp("tmpfs", 10, 10**8, 10**9, block_bytes=1000) == (
+        True,
+        False,
+    )
+
+
 def test_auto_ok():
     assert choose_tmp("auto", 10, 10**9, 2 << 30) == (True, False)
 

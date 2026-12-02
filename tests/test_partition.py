@@ -3,6 +3,7 @@ import json
 from tgclone.partition import (
     add_max_bytes,
     is_filler,
+    media_size,
     scan,
     topics_manifest,
     write_parts,
@@ -12,6 +13,16 @@ from tgclone.partition import (
 def test_is_filler():
     assert is_filler("\u3164\u200b")
     assert not is_filler("oi")
+
+
+def test_media_size_photo_uses_largest_size():
+    media = {"Photo": {"Sizes": [{"Size": 10}, {"Size": 20}, {"Size": None}]}}
+    assert media_size(media) == 20
+
+
+def test_media_size_document():
+    assert media_size({"Document": {"Size": 42}}) == 42
+    assert media_size(None) == 0
 
 
 def test_scan(tmp_path):
@@ -60,6 +71,11 @@ def test_write_parts_and_max_bytes(tmp_path):
 
     sigs = {"1": ["", "", 10], "2": ["", "", 5], "3": ["", "", 0]}
     manifest = add_max_bytes(manifest, sigs)
+    assert [p["max_bytes"] for p in manifest] == [10, 0]
+
+    manifest = write_parts(str(tmp_path), topics, titles, 999, max_msgs=100)
+    sizes = {"1": 10, "2": 5, "3": 0}
+    manifest = add_max_bytes(manifest, sizes)
     assert [p["max_bytes"] for p in manifest] == [10, 0]
 
 

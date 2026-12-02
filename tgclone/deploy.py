@@ -37,6 +37,16 @@ def container_args(runtime, tmp_mode):
         "tgclone",
         "--restart",
         "unless-stopped",
+        "--stop-timeout",
+        "7200",
+        "--health-cmd",
+        "python -m tgclone status --json",
+        "--health-interval",
+        "60s",
+        "--health-timeout",
+        "20s",
+        "--health-retries",
+        "3",
         "--user",
         f"{os.getuid()}:{os.getgid()}",
         "-e",
@@ -74,6 +84,32 @@ def _run(cmd, dry_run):
     return subprocess.run(cmd).returncode
 
 
+def _preflight():
+    required = (
+        ("diretório de dados", paths.BASE),
+        ("env file", config.env_file_path()),
+        ("token do bot", paths.BOT_TOKEN),
+        ("repositório", install.REPO),
+    )
+    missing = [label for label, path in required if not os.path.exists(path)]
+    if missing:
+        print("erro: ausente(s): " + ", ".join(missing))
+        return False
+    return True
+
+
+def _container_exists(runtime):
+    try:
+        proc = subprocess.run(
+            [runtime, "container", "inspect", "tgclone"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0
+
+
 def run(runtime=None, tmp_mode=None, yes=False, dry_run=False):
     config.load_env_file()
     if runtime is None:
@@ -99,18 +135,34 @@ def run(runtime=None, tmp_mode=None, yes=False, dry_run=False):
             return 1
         print(f"[dry] {runtime} não instalado; mostrando o comando")
 
-    if service.running():
-        if not yes:
-            answer = input(
-                "worker do host está ativo; parar para subir o container? [s/N] "
-            )
-            if answer.strip().lower() not in ("s", "sim", "y", "yes"):
-                print("cancelado")
-                return 0
-        if not dry_run:
-            service.stop()
+    if not _preflight():
+        return 1
+    if not dry_run and _container_exists(runtime):
+        print(
+            "erro: container 'tgclone' já existe; remova com "
+            f"'{runtime} rm -f tgclone' ou use outro nome"
+        )
+        return 1
 
     build = [runtime, "build", "-t", "tgclone:local", install.REPO]
     if _run(build, dry_run) != 0:
         return 1
-    return _run(container_args(runtime, tmp_mode), dry_run)
+
+    was_running = service.running()
+    if was_running and not yes:
+        answer = input(
+            "worker do host está ativo; parar para subir o container? [s/N] "
+        )
+        if answer.strip().lower() not in ("s", "sim", "y", "yes"):
+            print("cancelado")
+            return 0
+    if was_running and not dry_run:
+        if service.stop() != 0:
+            print("erro: não foi possível parar o worker do host")
+            return 1
+
+    rc = _run(container_args(runtime, tmp_mode), dry_run)
+    if rc != 0 and was_running and not dry_run:
+        print("erro: container falhou; retomando worker do host")
+        service.start()
+    return rc

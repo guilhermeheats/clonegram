@@ -18,6 +18,7 @@ def normalize(title, fallback):
 
 def create(bot, manifest, dest_path, delay=0.4):
     state = load(dest_path)
+    failures = []
     for idx, item in enumerate(manifest.get("topics", []), start=1):
         sid = item["source_topic"]
         if sid == 1:
@@ -49,10 +50,9 @@ def create(bot, manifest, dest_path, delay=0.4):
             break
 
         if not resp or not resp.get("ok"):
-            print(
-                f"FAIL {sid}: {resp.get('description') if resp else 'erro'}",
-                flush=True,
-            )
+            error = resp.get("description") if resp else "erro"
+            failures.append({"sid": sid, "title": title, "error": error})
+            print(f"FAIL {sid}: {error}", flush=True)
             continue
 
         state[str(sid)] = {
@@ -65,4 +65,4 @@ def create(bot, manifest, dest_path, delay=0.4):
         print(f"ok [{state[str(sid)]['thread_id']}] {title[:60]}", flush=True)
         time.sleep(delay)
 
-    return state
+    return state, failures

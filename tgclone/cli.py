@@ -43,12 +43,53 @@ def _json(path, default):
         return default
 
 
+def _valid_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            json.load(f)
+        return True
+    except Exception:
+        return False
+
+
 def _pid():
     try:
         pid = int(open(paths.PID).read().strip())
-        return pid if os.path.exists(f"/proc/{pid}") else None
+        if not os.path.exists(f"/proc/{pid}"):
+            return None
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            cmdline = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        if "tgclone" not in cmdline and "forward_blocks.py" not in cmdline:
+            return None
+        return pid
     except Exception:
         return None
+
+
+def _tail_line(path):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 4096))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+            return lines[-1] if lines else ""
+    except OSError:
+        return ""
+
+
+def _latest_log():
+    if os.path.exists(paths.LOG):
+        return paths.LOG
+    try:
+        logs = [
+            os.path.join(paths.LOG_DIR, name)
+            for name in os.listdir(paths.LOG_DIR)
+            if name.endswith(".log")
+        ]
+    except OSError:
+        return None
+    return max(logs, key=os.path.getmtime) if logs else None
 
 
 def _systemd_active():
@@ -89,10 +130,17 @@ def collect_status():
 
     total_parts = len(manifest)
     total_bytes = sum(p.get("bytes", 0) for p in manifest)
-    done = [v for v in state.values() if v.get("status") == "done"]
+    manifest_by_key = {f"{p['sid']}:{p['name']}": p for p in manifest}
+    done = [
+        p
+        for key, p in manifest_by_key.items()
+        if state.get(key, {}).get("status") == "done"
+    ]
     done_parts = len(done)
-    done_bytes = sum(v.get("bytes", 0) for v in done)
-    failed = sum(1 for v in state.values() if v.get("status") == "failed")
+    done_bytes = sum(p.get("bytes", 0) for p in done)
+    failed = sum(
+        1 for key in manifest_by_key if state.get(key, {}).get("status") == "failed"
+    )
 
     pid = _pid()
     manager = "none"
@@ -112,20 +160,14 @@ def collect_status():
             secs = int(r.stdout.strip())
             uptime = f"{secs // 3600}h{(secs % 3600) // 60:02d}min"
 
-    last = ""
-    try:
-        with open(paths.LOG, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            f.seek(max(0, size - 4096))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-            last = lines[-1] if lines else ""
-    except OSError:
-        pass
+    log_path = _latest_log()
+    last = _tail_line(log_path) if log_path else ""
+    paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
 
     percent = (done_bytes / total_bytes * 100) if total_bytes else 0
     return {
         "running": running,
+        "paused": paused,
         "manager": manager,
         "pid": pid or "",
         "uptime": uptime,
@@ -149,7 +191,8 @@ def cmd_status(args):
     else:
         if st["running"]:
             extra = f", há {st['uptime']}" if st["uptime"] else ""
-            print(f"worker:   RODANDO ({st['manager']}{extra})")
+            state = "PAUSADO" if st["paused"] else "RODANDO"
+            print(f"worker:   {state} ({st['manager']}{extra})")
         else:
             print("worker:   PARADO")
         if st["sid"] is not None:
@@ -167,7 +210,18 @@ def cmd_status(args):
     return 0 if st["running"] else 1
 
 
-def cmd_pause(_args):
+def cmd_pause(args):
+    if getattr(args, "wait", False):
+        try:
+            paused = service.pause_and_wait()
+        except TimeoutError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 1
+        if paused:
+            print("worker pausado")
+        else:
+            print("worker não está rodando")
+        return 0
     service.request_pause()
     print("pausa solicitada; o worker para após o bloco atual")
     return 0
@@ -193,7 +247,9 @@ def cmd_verify(args):
 
 
 def cmd_repair(args):
-    return _with_pause(lambda: repair.run(args.sid, args.yes))
+    return _with_pause(
+        lambda: repair.run(args.sid, args.yes, getattr(args, "force_extras", False))
+    )
 
 
 def cmd_deep(args):
@@ -201,15 +257,48 @@ def cmd_deep(args):
 
 
 def cmd_reset(args):
-    return _with_pause(lambda: reset.run(args.sid, args.yes))
+    try:
+        paused = service.pause_and_wait()
+    except TimeoutError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
+    try:
+        return reset.run(args.sid, args.yes, getattr(args, "force", False))
+    finally:
+        if paused and not getattr(args, "no_restart", False):
+            service.resume()
 
 
-def cmd_start(_args):
+def cmd_start(args):
+    if getattr(args, "dry_run", False):
+        return worker.run(["--dry-run"])
     return service.start()
 
 
 def cmd_stop(_args):
     return service.stop()
+
+
+def cmd_restart(_args):
+    rc = service.stop()
+    if rc != 0:
+        return rc
+    return service.start()
+
+
+def cmd_logs(args):
+    if not os.path.exists(paths.LOG):
+        print(f"erro: {paths.LOG} ausente", file=sys.stderr)
+        return 1
+    cmd = ["tail", "-n", str(args.n)]
+    if args.follow:
+        cmd.append("-f")
+    cmd.append(paths.LOG)
+    try:
+        return subprocess.call(cmd)
+    except OSError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
 
 
 def cmd_tui(_args):
@@ -280,7 +369,7 @@ def cmd_doctor(_args):
         if shutil.which(binary):
             ok(f"{binary} ok")
         else:
-            fail(f"{binary} ausente")
+            warn(f"{binary} ausente (opcional)")
 
     print("== configuração ==")
     env_file = config.env_file_path()
@@ -340,11 +429,13 @@ def cmd_doctor(_args):
         ("forward-state.json", paths.STATE),
         ("signatures.json", paths.SIGS),
     ):
-        if os.path.exists(path):
+        if not os.path.exists(path):
+            warn(f"{name} ausente")
+        elif _valid_json(path):
             ok(name)
         else:
-            warn(f"{name} ausente")
-    if os.path.exists(paths.MANIFEST):
+            fail(f"{name} inválido")
+    if os.path.exists(paths.MANIFEST) and _valid_json(paths.MANIFEST):
         manifest = _json(paths.MANIFEST, [])
         if isinstance(manifest, list):
             semmax = sum(1 for p in manifest if p.get("max_bytes") is None)
@@ -358,10 +449,16 @@ def cmd_doctor(_args):
         warn("sessão tdl ausente (rode tdl login -T qr)")
 
     print("== recursos ==")
-    free = shutil.disk_usage(paths.BASE).free // (1024**3)
-    ok(f"disco: {free} GiB livres") if free > 5 else warn(f"disco: {free} GiB")
-    shm = shutil.disk_usage("/dev/shm").free // (1024**2)
-    ok(f"shm: {shm} MiB livres") if shm > 200 else warn(f"shm: {shm} MiB")
+    try:
+        free = shutil.disk_usage(paths.BASE).free // (1024**3)
+        ok(f"disco: {free} GiB livres") if free > 5 else warn(f"disco: {free} GiB")
+    except OSError as exc:
+        fail(f"disco: {exc}")
+    try:
+        shm = shutil.disk_usage("/dev/shm").free // (1024**2)
+        ok(f"shm: {shm} MiB livres") if shm > 200 else warn(f"shm: {shm} MiB")
+    except OSError as exc:
+        warn(f"shm: {exc}")
     try:
         with open("/proc/meminfo", encoding="utf-8") as f:
             mem = 0
@@ -435,16 +532,26 @@ def main(argv=None):
     p.set_defaults(func=cmd_worker)
 
     p = sub.add_parser("pause")
+    p.add_argument("--wait", action="store_true")
     p.set_defaults(func=cmd_pause)
 
     p = sub.add_parser("resume")
     p.set_defaults(func=cmd_resume)
 
     p = sub.add_parser("start")
+    p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_start)
 
     p = sub.add_parser("stop")
     p.set_defaults(func=cmd_stop)
+
+    p = sub.add_parser("restart")
+    p.set_defaults(func=cmd_restart)
+
+    p = sub.add_parser("logs")
+    p.add_argument("n", nargs="?", type=int, default=20)
+    p.add_argument("-f", "--follow", action="store_true")
+    p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("install")
     p.add_argument("--start", action="store_true")
@@ -487,6 +594,7 @@ def main(argv=None):
     p = sub.add_parser("repair-topic")
     p.add_argument("sid", type=int)
     p.add_argument("-y", "--yes", action="store_true")
+    p.add_argument("--force-extras", action="store_true")
     p.set_defaults(func=cmd_repair)
 
     p = sub.add_parser("deep-verify")
@@ -494,11 +602,14 @@ def main(argv=None):
     p.add_argument("--max-mb", type=int, default=200)
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--all", action="store_true")
+    p.add_argument("-y", "--yes", action="store_true")
     p.set_defaults(func=cmd_deep)
 
     p = sub.add_parser("reset-topic")
     p.add_argument("sid", type=int)
     p.add_argument("-y", "--yes", action="store_true")
+    p.add_argument("--no-restart", action="store_true")
+    p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_reset)
 
     args = parser.parse_args(argv)

@@ -14,9 +14,25 @@ HOME = os.path.expanduser("~")
 
 
 def _deps():
-    missing = [b for b in ("tdl", "python3", "jq", "curl") if not shutil.which(b)]
+    missing = [b for b in ("tdl", "python3") if not shutil.which(b)]
     if missing:
         raise SystemExit("erro: ausente(s) no PATH: " + ", ".join(missing))
+
+
+def _systemctl(*args):
+    try:
+        return subprocess.run(["systemctl", *args], capture_output=True, text=True)
+    except FileNotFoundError as exc:
+        raise SystemExit("erro: systemctl não encontrado") from exc
+
+
+def _set_unit(unit_name):
+    service.UNIT = unit_name
+    try:
+        from . import cli
+    except ImportError:
+        return
+    cli.UNIT = unit_name
 
 
 def _write_env(source, dest, chat):
@@ -83,6 +99,14 @@ def _unit_text(unit_name, tmp_mode):
         "/usr/bin/python3 -u -m tgclone worker",
         f"{sys.executable} -u -m tgclone worker",
     )
+    text = text.replace(
+        "StandardOutput=append:%h/Projects/tg-clone",
+        f"StandardOutput=append:{paths.BASE}",
+    )
+    text = text.replace(
+        "StandardError=append:%h/Projects/tg-clone",
+        f"StandardError=append:{paths.BASE}",
+    )
     return text
 
 
@@ -138,16 +162,31 @@ def run(
     unit_path.write_text(_unit_text(unit_name, tmp_mode), encoding="utf-8")
     os.chmod(unit_path, 0o644)
 
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    subprocess.run(["systemctl", "--user", "enable", unit_name], check=False)
+    reload = _systemctl("--user", "daemon-reload")
+    if reload.returncode != 0:
+        print(f"erro: daemon-reload: {reload.stderr.strip()}")
+        return 1
+    enable = _systemctl("--user", "enable", unit_name)
+    if enable.returncode != 0:
+        print(f"erro: enable: {enable.stderr.strip()}")
+        return 1
     user = os.environ.get("USER", "")
     if user:
-        subprocess.run(["loginctl", "enable-linger", user], check=False)
+        try:
+            linger = subprocess.run(
+                ["loginctl", "enable-linger", user],
+                capture_output=True,
+                text=True,
+            )
+            if linger.returncode != 0:
+                print(f"aviso: linger: {linger.stderr.strip()}")
+        except FileNotFoundError:
+            print("aviso: loginctl não encontrado; linger não habilitado")
 
+    _set_unit(unit_name)
     print(f"unit instalada: {unit_path}")
     print(f"bot: @{me['result'].get('username')}")
 
     if start:
-        service.UNIT = unit_name
         return service.start()
     return 0

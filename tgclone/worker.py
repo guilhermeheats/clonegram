@@ -12,16 +12,24 @@ from .state import load as load_state
 from .state import save as save_state
 from .telegram.tdl import forward
 
+
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
 STOP = False
-MAX_ATTEMPTS = int(os.environ.get("TGCLONE_MAX_ATTEMPTS", 10))
-RETRY_SLEEP = int(os.environ.get("TGCLONE_RETRY_SLEEP", 300))
-PART_TIMEOUT = int(os.environ.get("TGCLONE_PART_TIMEOUT", 3 * 3600))
+MAX_ATTEMPTS = _env_int("TGCLONE_MAX_ATTEMPTS", 10)
+RETRY_SLEEP = _env_int("TGCLONE_RETRY_SLEEP", 300)
+PART_TIMEOUT = _env_int("TGCLONE_PART_TIMEOUT", 3 * 3600)
 RAM_LIMIT = 100 << 20
 MEM_RESERVE = 1536 << 20
 TMP_MARGIN = 32 << 20
 
 
-def choose_tmp(mode, max_bytes, shm_free, mem_available):
+def choose_tmp(mode, max_bytes, shm_free, mem_available, block_bytes=None):
     """Decide entre RAM e disco e sinaliza tmpfs insuficiente.
 
     Retorna (use_ram, insufficient).
@@ -30,7 +38,8 @@ def choose_tmp(mode, max_bytes, shm_free, mem_available):
     if mode == "disk":
         return False, False
     if mode in ("tmpfs", "ram"):
-        return True, shm_free < max_bytes + TMP_MARGIN
+        required = max(max_bytes, block_bytes or 0)
+        return True, shm_free < required + TMP_MARGIN
     use = (
         max_bytes <= RAM_LIMIT
         and mem_available >= MEM_RESERVE
@@ -61,7 +70,11 @@ def clean_tmp():
             os.makedirs(d, exist_ok=True)
         except OSError:
             continue
-        for name in os.listdir(d):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for name in names:
             if name.startswith("tdl_"):
                 try:
                     os.remove(os.path.join(d, name))
@@ -86,8 +99,34 @@ def wait_if_paused():
 
 
 def load_json(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+
+
+def part_matches(rec, part):
+    """True quando o estado done ainda corresponde ao bloco do manifesto."""
+    if (
+        rec.get("count") is not None
+        and part.get("count") is not None
+        and rec["count"] != part["count"]
+    ):
+        return False
+    if rec.get("bytes") and part.get("bytes") and rec["bytes"] != part["bytes"]:
+        return False
+    rec_sha = rec.get("sha256")
+    part_sha = part.get("sha256")
+    if rec_sha and part_sha:
+        return rec_sha == part_sha
+    return True
+
+
+def missing_sids(parts, topics):
+    return sorted(
+        {p["sid"] for p in parts if not topics.get(str(p["sid"]), {}).get("thread_id")}
+    )
 
 
 def build_queue(parts, topics, state, topic_bytes):
@@ -98,7 +137,7 @@ def build_queue(parts, topics, state, topic_bytes):
             continue
         key = f"{p['sid']}:{p['name']}"
         rec = state.get(key, {})
-        if rec.get("status") == "done":
+        if rec.get("status") == "done" and part_matches(rec, p):
             continue
         if rec.get("status") == "failed" and rec.get("attempts", 0) >= MAX_ATTEMPTS:
             continue
@@ -118,11 +157,11 @@ def run(argv=None):
     parser.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"])
     args = parser.parse_args(argv)
 
+    config.load_env_file()
     if args.tmp_mode:
         os.environ["TGCLONE_TMP_MODE"] = args.tmp_mode
     tmp_mode = os.environ.get("TGCLONE_TMP_MODE", "auto")
 
-    config.load_env_file()
     dest = str(config.require("TGCLONE_DEST_ID", config.dest_id()))
 
     if not os.path.exists(paths.MANIFEST):
@@ -152,14 +191,30 @@ def run(argv=None):
             topic_bytes[p["sid"]] = topic_bytes.get(p["sid"], 0) + p["bytes"]
 
         pass_no = 0
+        missing = []
         while True:
             if not wait_if_paused():
                 print("parada solicitada; encerrando", flush=True)
                 break
             pass_no += 1
+            topics_data = load_json(paths.TOPICS)
+            missing = missing_sids(parts, topics_data)
+            if missing:
+                print(
+                    f"aviso: {len(missing)} tópico(s) sem thread no destino: "
+                    f"{missing[:10]}",
+                    flush=True,
+                )
             state = load_state(paths.STATE)
-            queue = build_queue(parts, load_json(paths.TOPICS), state, topic_bytes)
+            queue = build_queue(parts, topics_data, state, topic_bytes)
             if not queue:
+                if missing:
+                    print(
+                        "erro: há partes sem thread; rode bootstrap/revise "
+                        "dest-topics.json",
+                        flush=True,
+                    )
+                    return 1
                 print("nada pendente; encerrando", flush=True)
                 break
 
@@ -187,13 +242,18 @@ def run(argv=None):
                 except OSError:
                     shm_free = 0
                 use_ram, insufficient = choose_tmp(
-                    tmp_mode, max_bytes, shm_free, mem_available()
+                    tmp_mode,
+                    max_bytes,
+                    shm_free,
+                    mem_available(),
+                    p.get("bytes", 0),
                 )
                 p["tmp"] = "ram" if use_ram else "disk"
                 if insufficient:
+                    required = max(max_bytes, p.get("bytes", 0)) + TMP_MARGIN
                     message = (
                         f"sid={p['sid']} part={p['part']}: tmpfs insuficiente "
-                        f"(precisa {max_bytes + TMP_MARGIN}, livre {shm_free})"
+                        f"(precisa {required}, livre {shm_free})"
                     )
                     if args.dry_run:
                         print(f"dry-run: {message}", flush=True)
@@ -223,18 +283,33 @@ def run(argv=None):
                 log_path = os.path.join(paths.LOG_DIR, f"{p['sid']}-{p['part']}.log")
 
                 t0 = time.time()
-                rc, timed_out = forward(
-                    paths.part_path(p["sid"], p["name"]),
-                    dest,
-                    p["thread_id"],
-                    env,
-                    PART_TIMEOUT,
-                    log_path,
-                    dry_run=args.dry_run,
-                )
+                try:
+                    rc, timed_out = forward(
+                        paths.part_path(p["sid"], p["name"]),
+                        dest,
+                        p["thread_id"],
+                        env,
+                        PART_TIMEOUT,
+                        log_path,
+                        dry_run=args.dry_run,
+                    )
+                except OSError as exc:
+                    rc, timed_out = 127, False
+                    try:
+                        os.makedirs(paths.LOG_DIR, exist_ok=True)
+                        with open(log_path, "w", encoding="utf-8") as log:
+                            log.write(f"tdl error: {exc}\n")
+                    except OSError:
+                        pass
                 elapsed = time.time() - t0
 
                 if args.dry_run:
+                    if timed_out:
+                        print(f"dry-run: tdl timeout após {elapsed:.0f}s", flush=True)
+                        return 124
+                    if rc != 0:
+                        print(f"dry-run: tdl falhou (exit={rc})", flush=True)
+                        return rc
                     print(
                         f"dry-run: sid={p['sid']} part={p['part']} tmp={p['tmp']}",
                         flush=True,
@@ -251,7 +326,7 @@ def run(argv=None):
                     pass
 
                 state = load_state(paths.STATE)
-                state[p["key"]] = {
+                record = {
                     "status": "done" if rc == 0 else "failed",
                     "exit": rc,
                     "errors": errors,
@@ -266,6 +341,9 @@ def run(argv=None):
                     "seconds": round(elapsed, 1),
                     "ts": int(time.time()),
                 }
+                if p.get("sha256"):
+                    record["sha256"] = p["sha256"]
+                state[p["key"]] = record
                 save_state(paths.STATE, state)
                 if STOP:
                     print("parada solicitada; encerrando após o bloco", flush=True)
@@ -303,4 +381,4 @@ def run(argv=None):
                 )
                 time.sleep(RETRY_SLEEP)
 
-    return 0
+    return 1 if missing else 0

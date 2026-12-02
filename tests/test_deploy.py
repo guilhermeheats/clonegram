@@ -22,3 +22,52 @@ def test_modes_and_runtimes():
         "podman",
         "lxc",
     }
+
+
+def _wire(monkeypatch, running=True):
+    monkeypatch.setattr(deploy, "_preflight", lambda: True)
+    monkeypatch.setattr(deploy, "_container_exists", lambda runtime: False)
+    monkeypatch.setattr(deploy.shutil, "which", lambda runtime: "/usr/bin/" + runtime)
+    monkeypatch.setattr(deploy.service, "running", lambda: running)
+    calls = {"stop": 0, "start": 0}
+    monkeypatch.setattr(
+        deploy.service,
+        "stop",
+        lambda: calls.__setitem__("stop", calls["stop"] + 1) or 0,
+    )
+    monkeypatch.setattr(
+        deploy.service,
+        "start",
+        lambda: calls.__setitem__("start", calls["start"] + 1) or 0,
+    )
+    return calls
+
+
+def test_deploy_build_failure_keeps_worker(monkeypatch):
+    calls = _wire(monkeypatch)
+    monkeypatch.setattr(deploy, "_run", lambda cmd, dry: 1)
+    assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
+    assert calls == {"stop": 0, "start": 0}
+
+
+def test_deploy_run_failure_restarts_worker(monkeypatch):
+    calls = _wire(monkeypatch)
+
+    def fake_run(cmd, dry):
+        return 0 if cmd[1] == "build" else 1
+
+    monkeypatch.setattr(deploy, "_run", fake_run)
+    assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
+    assert calls == {"stop": 1, "start": 1}
+
+
+def test_deploy_stop_failure_aborts(monkeypatch):
+    calls = _wire(monkeypatch)
+    monkeypatch.setattr(
+        deploy.service, "stop", lambda: calls.__setitem__("stop", 1) or 1
+    )
+    ran = []
+    monkeypatch.setattr(deploy, "_run", lambda cmd, dry: ran.append(cmd) or 0)
+    assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
+    assert calls["stop"] == 1
+    assert len(ran) == 1 and ran[0][1] == "build"

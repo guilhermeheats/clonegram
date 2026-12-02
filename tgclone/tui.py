@@ -68,6 +68,7 @@ def get_status():
     part = f"sid {st['sid']} parte {st['part']}" if st["sid"] else ""
     return {
         "running": st["running"],
+        "paused": st.get("paused", False),
         "pid": st["pid"],
         "uptime": st["uptime"],
         "part": part,
@@ -118,8 +119,15 @@ def draw_main(win, st, sel):
     sy, sh_ = 2, 8
     box(win, sy, 1, sh_, w - 2, "Status")
 
-    status = "RODANDO" if st["running"] else "PARADO"
-    attr = (cp(1) if st["running"] else cp(2)) | curses.A_BOLD
+    if st["running"] and st["paused"]:
+        status = "PAUSADO"
+        attr = cp(3) | curses.A_BOLD
+    elif st["running"]:
+        status = "RODANDO"
+        attr = cp(1) | curses.A_BOLD
+    else:
+        status = "PARADO"
+        attr = cp(2) | curses.A_BOLD
     uptime = f"  ({st['uptime']})" if st["uptime"] else ""
     win.addstr(sy + 1, 3, f"Worker: {status}{uptime}"[: w - 4], attr)
 
@@ -131,9 +139,10 @@ def draw_main(win, st, sel):
     win.addstr(
         sy + 3,
         3,
-        f"{st['done']}/{TOTAL_PARTS} blocos | {human(st['done_bytes'])} / {human(TOTAL_BYTES)}"[
-            : w - 4
-        ],
+        (
+            f"{st['done']}/{TOTAL_PARTS} blocos | "
+            f"{human(st['done_bytes'])} / {human(TOTAL_BYTES)}"
+        )[: w - 4],
     )
 
     part = st["part"] or "-"
@@ -143,7 +152,9 @@ def draw_main(win, st, sel):
     fail_attr = cp(2) if st["failed"] else cp(1)
     win.addstr(sy + 5, 3, f"Falhas: {st['failed']}"[: w - 4], fail_attr)
 
-    if st["running"]:
+    if st["paused"]:
+        win.addstr(sy + 6, 3, "worker pausado"[: w - 4], cp(3))
+    elif st["running"]:
         win.addstr(
             sy + 6,
             3,
@@ -349,9 +360,24 @@ def run_action(win, title, argv):
     win.timeout(1000)
 
 
-def pager(win):
+def current_log():
+    if os.path.exists(LOG):
+        return LOG
     try:
-        with open(LOG, encoding="utf-8", errors="replace") as f:
+        logs = [
+            os.path.join(paths.LOG_DIR, name)
+            for name in os.listdir(paths.LOG_DIR)
+            if name.endswith(".log")
+        ]
+    except OSError:
+        return None
+    return max(logs, key=os.path.getmtime) if logs else None
+
+
+def pager(win):
+    path = current_log()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()[-3000:]
     except Exception:
         lines = ["sem log"]
@@ -449,8 +475,15 @@ def run_selected(win, key):
     if key == "verify":
         run_action(win, f"verificar {sid}", ["verify-topic", sid])
     elif key == "repair":
-        if confirm(win, f"apagar duplicadas e reenviar faltantes do sid {sid}?"):
-            run_action(win, f"reparar {sid}", ["repair-topic", sid, "-y"])
+        if confirm(win, f"reenviar faltantes do sid {sid}?"):
+            force = confirm(
+                win,
+                "apagar também extras? isso pode apagar mensagens de usuários",
+            )
+            argv = ["repair-topic", sid, "-y"]
+            if force:
+                argv.append("--force-extras")
+            run_action(win, f"reparar {sid}", argv)
     elif key == "deep":
         if confirm(win, f"deep-verify {sid} (5 arquivos até 200 MB)?"):
             run_action(win, f"deep-verify {sid}", ["deep-verify", sid, "-y"])
@@ -496,6 +529,8 @@ def main(win):
                 break
         elif ch == curses.KEY_RESIZE:
             pass
+        elif ch == ord("r"):
+            load_totals()
 
 
 def run():

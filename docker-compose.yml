@@ -3,7 +3,8 @@ services:
     build: .
     image: tgclone:local
     restart: unless-stopped
-    user: "${TGCLONE_UID:-1000}:${TGCLONE_GID:-1001}"
+    stop_grace_period: 2h
+    user: "${TGCLONE_UID:-1000}:${TGCLONE_GID:-1000}"
     environment:
       TGCLONE_DIR: /data
       TGCLONE_ENV_FILE: /config/env

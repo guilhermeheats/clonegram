@@ -61,25 +61,61 @@ def resume():
             pass
 
 
+def _paused_matches(worker_pid):
+    try:
+        with open(paths.PAUSED, encoding="utf-8") as f:
+            paused_pid = int(f.read().strip())
+    except (OSError, ValueError):
+        return False
+    return worker_pid is None or paused_pid == worker_pid
+
+
 def pause_and_wait(timeout=7200):
     """Pausa ao fim do bloco; devolve True se estava rodando."""
     if not running():
         return False
+    worker_pid = pid()
+    if (
+        os.path.exists(paths.PAUSED)
+        and not tdl_running()
+        and _paused_matches(worker_pid)
+    ):
+        return True
+    try:
+        os.remove(paths.PAUSED)
+    except OSError:
+        pass
     request_pause()
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if os.path.exists(paths.PAUSED) and not tdl_running():
+        if (
+            os.path.exists(paths.PAUSED)
+            and not tdl_running()
+            and _paused_matches(worker_pid)
+        ):
             return True
         time.sleep(2)
     raise TimeoutError("timeout aguardando a pausa")
 
 
 def start():
-    if systemd_installed():
-        r = _run(["systemctl", "--user", "start", UNIT])
-        return 0 if r and r.returncode == 0 else 1
-    print("erro: unit systemd não instalada; use ./tgclone.sh start", file=sys.stderr)
-    return 1
+    if not systemd_installed():
+        print(
+            "erro: unit systemd não instalada; use ./tgclone.sh install",
+            file=sys.stderr,
+        )
+        return 1
+    if tdl_running():
+        print("erro: já existe um tdl ativo; pare antes de iniciar", file=sys.stderr)
+        return 1
+    r = _run(["systemctl", "--user", "start", UNIT])
+    if not r or r.returncode != 0:
+        return 1
+    time.sleep(1)
+    if not systemd_active():
+        print("erro: serviço não ficou ativo após start", file=sys.stderr)
+        return 1
+    return 0
 
 
 def stop():
@@ -98,5 +134,10 @@ def stop():
             time.sleep(1)
     if tmux_active():
         _run(["tmux", "kill-session", "-t", SESSION])
+    if tdl_running():
+        _run(["pkill", "-TERM", "-x", "tdl"])
+        time.sleep(1)
+        if tdl_running():
+            _run(["pkill", "-KILL", "-x", "tdl"])
     resume()
     return 0

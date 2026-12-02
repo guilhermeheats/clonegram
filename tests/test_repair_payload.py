@@ -1,7 +1,7 @@
-from tgclone.repair import forward_payload, peer
-
 from repair_payload import forward_payload as legacy_forward_payload
 from repair_payload import peer as legacy_peer
+
+from tgclone.repair import forward_payload, peer
 
 
 def test_payload_uses_source():

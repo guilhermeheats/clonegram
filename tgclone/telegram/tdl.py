@@ -50,57 +50,66 @@ def run(args, env=None, timeout=None):
     )
 
 
-def export_topic(chat_id, thread, out_path):
-    return subprocess.run(
-        [
-            "tdl",
-            "chat",
-            "export",
-            "-c",
-            str(chat_id),
-            "--topic",
-            str(thread),
-            "--all",
-            "--raw",
-            "-o",
-            out_path,
-        ],
-        capture_output=True,
-        text=True,
-    )
+def _timeout_result(cmd, exc):
+    return subprocess.CompletedProcess(cmd, 124, "", f"timeout após {exc.timeout}s")
 
 
-def download(url, outdir):
+def export_topic(chat_id, thread, out_path, timeout=600):
+    cmd = [
+        "tdl",
+        "chat",
+        "export",
+        "-c",
+        str(chat_id),
+        "--topic",
+        str(thread),
+        "--all",
+        "--raw",
+        "-o",
+        out_path,
+    ]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        return _timeout_result(cmd, exc)
+
+
+def download(url, outdir, timeout=3 * 3600):
     os.makedirs(outdir, exist_ok=True)
-    return subprocess.run(
-        ["tdl", "dl", "-u", url, "-d", outdir],
-        capture_output=True,
-        text=True,
-    )
+    cmd = ["tdl", "dl", "-u", url, "-d", outdir]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        return _timeout_result(cmd, exc)
 
 
-def chat_ls(out_path):
+def chat_ls(out_path, timeout=600):
+    cmd = ["tdl", "chat", "ls", "-o", "json"]
     with open(out_path, "w", encoding="utf-8") as f:
-        return subprocess.run(
-            ["tdl", "chat", "ls", "-o", "json"],
-            stdout=f,
-            stderr=subprocess.DEVNULL,
-        )
+        try:
+            return subprocess.run(
+                cmd,
+                stdout=f,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return _timeout_result(cmd, exc)
 
 
-def export_chat(chat_id, out_path):
-    return subprocess.run(
-        [
-            "tdl",
-            "chat",
-            "export",
-            "-c",
-            str(chat_id),
-            "--all",
-            "--raw",
-            "-o",
-            out_path,
-        ],
-        capture_output=True,
-        text=True,
-    )
+def export_chat(chat_id, out_path, timeout=3 * 3600):
+    cmd = [
+        "tdl",
+        "chat",
+        "export",
+        "-c",
+        str(chat_id),
+        "--all",
+        "--raw",
+        "-o",
+        out_path,
+    ]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        return _timeout_result(cmd, exc)

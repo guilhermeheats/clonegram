@@ -17,7 +17,7 @@ def _token_file():
     )
 
 
-def run(sid, assume_yes=False):
+def run(sid, assume_yes=False, force=False):
     config.load_env_file()
     topics = load_state(paths.TOPICS)
     info = topics.get(str(sid))
@@ -41,19 +41,34 @@ def run(sid, assume_yes=False):
     deleted = bot.delete_topic(thread)
     if not deleted.get("ok"):
         print(f"aviso: delete falhou ({deleted.get('description')})")
+        if not force:
+            print("erro: abortando; use --force para recriar mesmo assim")
+            return 1
 
     created = bot.create_topic(title)
     if not created.get("ok"):
         print(f"erro: create falhou ({created.get('description')})")
+        if deleted.get("ok"):
+            topics.pop(str(sid), None)
+            save_state(paths.TOPICS, topics)
+            state = load_state(paths.STATE)
+            save_state(paths.STATE, remove_sid(state, sid))
+            print("mapping/estado removidos; rode bootstrap para recriar o tópico")
         return 1
 
     new_thread = created["result"]["message_thread_id"]
+    old_topics = load_state(paths.TOPICS)
     topics[str(sid)]["thread_id"] = new_thread
     save_state(paths.TOPICS, topics)
 
     state = load_state(paths.STATE)
-    removed = len(state) - len(remove_sid(state, sid))
-    save_state(paths.STATE, remove_sid(state, sid))
+    new_state = remove_sid(state, sid)
+    removed = len(state) - len(new_state)
+    try:
+        save_state(paths.STATE, new_state)
+    except OSError:
+        save_state(paths.TOPICS, old_topics)
+        raise
 
     print(f"tópico novo: {new_thread}")
     print(f"estado removido: {removed} bloco(s)")

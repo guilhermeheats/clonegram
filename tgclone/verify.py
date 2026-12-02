@@ -7,8 +7,11 @@ from .telegram import tdl
 
 
 def _load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
 
 
 def _raw_chat():

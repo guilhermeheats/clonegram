@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import unicodedata
@@ -12,6 +13,18 @@ def is_filler(text):
     return bool(text) and all(
         ch in FILLERS or unicodedata.category(ch) == "Cf" for ch in text
     )
+
+
+def media_size(media):
+    media = media or {}
+    photo = media.get("Photo") or {}
+    if photo:
+        return max(
+            (item.get("Size") or 0 for item in photo.get("Sizes") or []),
+            default=0,
+        )
+    doc = media.get("Document") or {}
+    return doc.get("Size") or 0
 
 
 def scan(raw_path, titles):
@@ -54,8 +67,7 @@ def scan(raw_path, titles):
             if topic not in titles:
                 topic = 1
 
-        doc = (media or {}).get("Document") or {}
-        size = doc.get("Size") or 0
+        size = media_size(media)
 
         if media and len(text) > CAPTION_LIMIT:
             excluded_long.append(
@@ -91,17 +103,15 @@ def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 
             os.makedirs(out_dir, exist_ok=True)
             name = f"{idx:03d}.json"
             path = os.path.join(out_dir, name)
+            payload = json.dumps(
+                {
+                    "id": peer_id,
+                    "messages": [{"id": mid, "type": "message"} for mid, _ in chunk],
+                },
+                separators=(",", ":"),
+            )
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(
-                    {
-                        "id": peer_id,
-                        "messages": [
-                            {"id": mid, "type": "message"} for mid, _ in chunk
-                        ],
-                    },
-                    f,
-                    separators=(",", ":"),
-                )
+                f.write(payload)
             manifest.append(
                 {
                     "sid": sid,
@@ -110,6 +120,7 @@ def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 
                     "path": path,
                     "count": len(chunk),
                     "bytes": nbytes,
+                    "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
                     "title": titles.get(sid, f"UNKNOWN-{sid}"),
                     "max_bytes": 0,
                 }
@@ -128,15 +139,18 @@ def save_manifest(path, manifest):
     os.replace(tmp, path)
 
 
-def add_max_bytes(manifest, sigs):
+def add_max_bytes(manifest, sizes):
     for p in manifest:
         with open(p["path"], encoding="utf-8") as f:
             ids = [m["id"] for m in json.load(f)["messages"]]
         maximum = 0
         for mid in ids:
-            sig = sigs.get(str(mid))
-            if sig and sig[2] > maximum:
-                maximum = sig[2]
+            value = sizes.get(str(mid))
+            if isinstance(value, (list, tuple)):
+                value = value[2] if len(value) > 2 else 0
+            value = value or 0
+            if value > maximum:
+                maximum = value
         p["max_bytes"] = maximum
     return manifest
 

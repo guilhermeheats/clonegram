@@ -23,7 +23,7 @@ def _token_file():
     )
 
 
-def run(sid, assume_yes=False):
+def run(sid, assume_yes=False, force_extras=False):
     source = config.require("TGCLONE_SOURCE_ID", config.source_id())
     dest = config.require("TGCLONE_DEST_ID", config.dest_id())
     data = verify.collect(sid)
@@ -40,16 +40,20 @@ def run(sid, assume_yes=False):
         print("nada a reparar")
         return 0
 
-    if not assume_yes:
-        answer = input(
-            f"apagar {len(extra)} duplicada(s) e reenviar "
-            f"{len(missing)} faltante(s)? [s/N] "
-        )
+    if extra:
+        print("extras (não serão apagadas sem --force-extras):")
+        for did in extra[:20]:
+            print(f"  id={did}")
+        if len(extra) > 20:
+            print(f"  ... e mais {len(extra) - 20}")
+
+    if not assume_yes and missing:
+        answer = input(f"reenviar {len(missing)} faltante(s)? [s/N] ")
         if answer.strip().lower() not in ("s", "sim", "y", "yes"):
             print("cancelado")
             return 0
 
-    if extra:
+    if extra and force_extras:
         bot = Bot.from_file(_token_file(), config.chat_id())
         deleted = 0
         for i in range(0, len(extra), 100):
@@ -60,6 +64,8 @@ def run(sid, assume_yes=False):
             else:
                 print(f"erro delete: {resp.get('description')}")
         print(f"apagadas={deleted}/{len(extra)}")
+    elif extra:
+        print("extras mantidas; use --force-extras para apagar")
 
     if missing:
         env = dict(os.environ, TMPDIR=paths.TMP_DISK)

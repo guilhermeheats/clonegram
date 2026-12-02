@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from tgclone import paths, service
 
 
@@ -14,3 +16,60 @@ def test_pause_resume_files(tmp_path, monkeypatch):
 def test_pause_and_wait_not_running(monkeypatch):
     monkeypatch.setattr(service, "running", lambda: False)
     assert service.pause_and_wait() is False
+
+
+def test_paused_matches_pid(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    (tmp_path / "paused").write_text("123", encoding="utf-8")
+    assert service._paused_matches(123) is True
+    assert service._paused_matches(456) is False
+    (tmp_path / "paused").write_text("invalido", encoding="utf-8")
+    assert service._paused_matches(123) is False
+
+
+def test_pause_and_wait_already_paused(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    (tmp_path / "paused").write_text("123", encoding="utf-8")
+    monkeypatch.setattr(service, "running", lambda: True)
+    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    assert service.pause_and_wait(timeout=1) is True
+
+
+def test_stop_kills_tdl(monkeypatch):
+    calls = []
+    states = iter([True, False])
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
+    monkeypatch.setattr(service, "pid", lambda: None)
+    monkeypatch.setattr(service, "tmux_active", lambda: False)
+    monkeypatch.setattr(service, "tdl_running", lambda: next(states, False))
+    monkeypatch.setattr(
+        service,
+        "_run",
+        lambda args, timeout=10: calls.append(args) or None,
+    )
+    monkeypatch.setattr(service.time, "sleep", lambda _: None)
+    monkeypatch.setattr(service, "resume", lambda: None)
+    assert service.stop() == 0
+    assert ["pkill", "-TERM", "-x", "tdl"] in calls
+
+
+def test_start_rejects_active_tdl(monkeypatch):
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "tdl_running", lambda: True)
+    assert service.start() == 1
+
+
+def test_start_requires_active_service(monkeypatch):
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    monkeypatch.setattr(
+        service,
+        "_run",
+        lambda args, timeout=10: SimpleNamespace(returncode=0),
+    )
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
+    monkeypatch.setattr(service.time, "sleep", lambda _: None)
+    assert service.start() == 1
