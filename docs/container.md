@@ -191,6 +191,11 @@ Validação executada:
 - e2e em tópico scratch: **100/100**, `exit=0`, `err=0`, 156s;
 - tópico apagado, dados restaurados e produção retomada.
 
+Pós-correções P0/P1 (2026-12-02): `status`, `doctor`, `dry-run` e e2e
+**100/100** (`exit=0`, `err=0`, 944s) no LXC. O e2e usou 100 mensagens
+text-only; stickers/media-only retornam `MESSAGE_EMPTY` no `tdl` e ficam como
+limitação da conta, não do runtime.
+
 A validação usou CPython standalone 3.13.18 em `/data/python313` porque o
 container base não tinha `python3` e o `apt` ainda não tinha rede; em produção,
 instale `python3` normalmente.

@@ -50,8 +50,8 @@ depois do merge e da aprovação.
 
 - [x] Docker: build, status, doctor, dry-run, e2e 100/100 (pós-correções)
 - [x] Podman rootless: build, doctor, e2e 100/100 (pós-correções)
-- [ ] LXC privilegiado: status/doctor/dry-run/e2e 100/100 (script `lxc-run-all.sh` pronto)
-- [ ] `docs/container.md` com evidências atualizadas
+- [x] LXC privilegiado: status/doctor/dry-run/e2e 100/100 (pós-correções, text-only)
+- [x] `docs/container.md` com evidências atualizadas
 
 ## Merge
 
