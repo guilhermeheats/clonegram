@@ -134,6 +134,7 @@ LXC usa o modelo systemd dentro do container.
 Validado com Podman **5.4.2 rootless**:
 - `podman build` ok; `--userns=keep-id` + `--user 1000:1001`.
 - `status`/`doctor` ok; `worker --dry-run` (`tmp=ram`); e2e 100/100, 155s.
+- Pós-correções P0/P1 (2026-12-02): build novo, doctor ok, e2e **100/100**, 167s.
 - Use `./tgclone.sh deploy --runtime podman --tmp-mode tmpfs -y`.
 
 ## LXC
