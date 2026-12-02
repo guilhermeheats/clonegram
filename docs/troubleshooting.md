@@ -5,7 +5,7 @@ Comece sempre por:
 ```bash
 ./tgclone.sh doctor
 ./tgclone.sh status
-./tgclone.sh status --json | jq .
+./tgclone.sh status --json | jq .   # exit 1 quando parado
 ```
 
 ## O worker não sobe
@@ -59,10 +59,11 @@ sozinho depois (systemd `Restart=always`).
 ```
 
 - `faltando=0 extra=0` → íntegro.
-- `faltando=N` → `./tgclone.sh repair-topic <sid>`.
+- `faltando=N` → `./tgclone.sh repair-topic <sid> -y`.
 - `blocos_pendentes=N` → o tópico ainda não terminou; espere.
-- `extra=N` → duplicatas; `repair-topic` apaga via bot (precisa
-  `can_delete_messages`).
+- `extra=N` → `repair-topic` lista os IDs e **não apaga** por padrão. Use
+  `--force-extras` só se tiver certeza de que são mensagens do clone; extras
+  podem ser respostas de usuários.
 
 ## Queda de energia
 
@@ -74,7 +75,8 @@ sozinho depois (systemd `Restart=always`).
 ## Stop demora
 
 `./tgclone.sh stop` espera o bloco atual terminar (até 2h). É intencional para
-não duplicar. Para inspecionar sem parar, use `pause`.
+não duplicar. Para inspecionar sem parar, use `pause` (assíncrono) ou
+`pause --wait`.
 
 ## Disco / RAM
 
@@ -100,3 +102,24 @@ demais para o repair.
 
 Baixa origem e destino e compara SHA-256. Custa 2x o tamanho dos arquivos
 analisados. Relatório em `deep-verify-<sid>.json`.
+
+## Logs
+
+```bash
+./tgclone.sh logs 100
+./tgclone.sh logs -f
+journalctl --user -u tgclone.service -f   # systemd
+docker logs -f tgclone                    # container
+```
+
+## Status pausado
+
+`status --json` expõe `paused`. O serviço systemd continua `active` durante a
+pausa; use `paused`/`pause` para saber se o worker está parado no bloco.
+
+## Reset com falha de delete
+
+`reset-topic` aborta se o delete falhar. Use `--force` somente se aceitar
+recriar mesmo com o tópico antigo possivelmente presente. Se o create falhar
+após um delete, o mapping/estado do sid é removido; rode `bootstrap` para
+recriar e reprocessar.

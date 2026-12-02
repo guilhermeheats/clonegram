@@ -1,4 +1,4 @@
-# Container (Docker/Podman)
+# Container (Docker/Podman/LXC)
 
 A imagem roda o worker do pacote (`python -m tgclone worker`) sem systemd.
 Estado, sessão do tdl e segredos ficam **fora** da imagem, por bind mount.
@@ -26,6 +26,9 @@ Montagens necessárias:
 ```bash
 docker run -d --name tgclone \
   --restart unless-stopped \
+  --stop-timeout 7200 \
+  --health-cmd "python -m tgclone status --json" \
+  --health-interval 60s --health-timeout 20s --health-retries 3 \
   --user "$(id -u):$(id -g)" \
   -e TGCLONE_DIR=/data \
   -e TGCLONE_ENV_FILE=/config/env \
@@ -41,7 +44,9 @@ docker run -d --name tgclone \
 
 O `--user` evita que os arquivos criados em `/data` virem root no host.
 `/dev/shm` de 512 MB mantém o híbrido RAM/disco funcional (o default do Docker é
-64 MB; sem ele o worker cai para disco).
+64 MB; sem ele o worker cai para disco). `--stop-timeout 7200` alinha o stop do
+container com o timeout do bloco; sem isso o Docker mata o worker em 10s.
+O healthcheck usa `status --json` (exit 1 quando parado).
 
 ## Compose
 
@@ -52,7 +57,8 @@ docker compose exec tgclone python -m tgclone status --json
 ```
 
 O compose usa `${HOME}` e os grupos do host; ajuste `TGCLONE_UID`/`TGCLONE_GID`
-se necessário.
+se necessário (padrão 1000/1000). Ele também define `stop_grace_period: 2h` e o
+healthcheck de 60s.
 
 ## Comandos avulsos
 
@@ -120,6 +126,8 @@ LXC usa o modelo systemd dentro do container.
 - `worker --dry-run` no container: `sid=31698/1`, 100 msgs simuladas, estado vazio.
 - Bloco real em tópico de teste (scratch 3091): 100/100 mensagens, `exit=0`,
   `err=0`, 158s; tópico apagado e produção retomada.
+- Pós-correções P0/P1 (2026-12-02): build novo + e2e 100/100 (`exit=0`, 155s),
+  tópico apagado e produção retomada.
 
 ## Podman
 
@@ -130,9 +138,58 @@ Validado com Podman **5.4.2 rootless**:
 
 ## LXC
 
-- Container rootless **criado** (Debian trixie) com idmap em
-  `~/.config/lxc/default.conf`.
-- `lxc-start` bloqueado por AppArmor/permissão do home (`/home` 700) para o
-  root mapeado; a validação completa exige root ou ACL no home.
-- `deploy --runtime lxc` exibe o guia; automatizar/validar em LXC requer
-  privilégios (script com sudo).
+Validado com container **privilegiado** Debian trixie. O rootless não sobe
+neste host: o kernel bloqueia `sysfs`/netns e o AppArmor do home `700` para o
+root mapeado. Para produção, use LXC privilegiado ou prepare o host (idmap,
+ACL no home e AppArmor).
+
+Criação:
+
+```bash
+sudo lxc-create -n tgclone-lxc -t download -- -d debian -r trixie -a amd64
+sudo lxc-start -n tgclone-lxc -d
+```
+
+No `/var/lib/lxc/tgclone-lxc/config`, monte repo, `tdl`, dados, sessão e config:
+
+```
+lxc.mount.entry = /home/guilherme-heats/Projects/tg-clone-refactor opt/tgclone none bind,ro,create=dir 0 0
+lxc.mount.entry = /home/guilherme-heats/.local/bin/tdl usr/local/bin/tdl none bind,ro,create=file 0 0
+lxc.mount.entry = /caminho/para/dados data none bind,create=dir 0 0
+lxc.mount.entry = /home/guilherme-heats/.tdl home/tgclone/.tdl none bind,create=dir 0 0
+lxc.mount.entry = /home/guilherme-heats/.config/tgclone config none bind,ro,create=dir 0 0
+```
+
+O Docker deixa a política `FORWARD` em `DROP`. Além do NAT padrão do `lxc-net`,
+libere o bridge:
+
+```bash
+sudo iptables -t nat -A POSTROUTING -s 10.0.3.0/24 ! -d 10.0.3.0/24 -j MASQUERADE
+sudo iptables -I FORWARD -i lxcbr0 -j ACCEPT
+sudo iptables -I FORWARD -o lxcbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+```
+
+Essas regras não persistem no reboot; salve com `iptables-persistent`, regras
+do ufw ou uma unit própria.
+
+Dentro do container, instale `python3`; `jq`/`curl` são opcionais. O `tdl` vem
+por bind mount. Rode o worker como uid 1000 para não criar arquivos root no
+host:
+
+```bash
+sudo lxc-attach -n tgclone-lxc -u 1000 -g 1000 -- env \
+  HOME=/home/tgclone TGCLONE_DIR=/data TGCLONE_ENV_FILE=/config/env \
+  TGCLONE_BOT_TOKEN_FILE=/config/bot.token PYTHONPATH=/opt/tgclone \
+  python3 -m tgclone status --json
+```
+
+Validação executada:
+- `status --json` ok (1 parte de teste);
+- `doctor` ok (avisos esperados de systemd/linger/worker);
+- `worker --dry-run` ok, `tmp=disk`;
+- e2e em tópico scratch: **100/100**, `exit=0`, `err=0`, 156s;
+- tópico apagado, dados restaurados e produção retomada.
+
+A validação usou CPython standalone 3.13.18 em `/data/python313` porque o
+container base não tinha `python3` e o `apt` ainda não tinha rede; em produção,
+instale `python3` normalmente.
