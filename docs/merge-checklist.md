@@ -3,48 +3,48 @@
 Épico: https://github.com/guilhermeheats/tg-clone/issues/15
 Milestone: Pre-merge hardening
 
-Não mergear na `main` com P0 aberto. O cutover do systemd é um passo separado,
-depois do merge e da aprovação.
+**Status:** merge concluído em 2026-12-02 no commit `2a8955f`; CI da `main`
+verde no run `46995882488`. Cutover do systemd permanece pendente.
 
 ## P0 — bloqueadores
 
-- [ ] #1 env file carregado antes dos imports; `TMP_MODE` após o load
-- [ ] #2 re-split não reutiliza estado `done` incompatível
-- [ ] #3 paridade CLI/TUI (`deep -y`, `start --dry-run`, `restart`, `logs`, `--no-restart`)
-- [ ] #4 bootstrap explícito sem `--force`; falha de tópico != 0
-- [ ] #5 deploy build-first + rollback
+- [x] #1 env file carregado antes dos imports; `TMP_MODE` após o load
+- [x] #2 re-split não reutiliza estado `done` incompatível
+- [x] #3 paridade CLI/TUI (`deep -y`, `start --dry-run`, `restart`, `logs`, `--no-restart`)
+- [x] #4 bootstrap explícito sem `--force`; falha de tópico != 0
+- [x] #5 deploy build-first + rollback
 
 ## P1 — alta prioridade
 
-- [ ] #6 repair não apaga extras sem `--force-extras`
-- [ ] #7 reset atômico (delete/create/mapping)
-- [ ] #8 fotos no sizing/tmpfs
-- [ ] #9 status filtra manifesto, expõe `paused`, log no container
-- [ ] #10 pause/stop/start robustos
-- [ ] #11 timeouts/erros de tdl e JSON
-- [ ] #12 install unit-name/systemctl/deps
-- [ ] #13 docs alinhadas
-- [ ] #14 CI/CD e testes
+- [x] #6 repair não apaga extras sem `--force-extras`
+- [x] #7 reset atômico (delete/create/mapping)
+- [x] #8 fotos no sizing/tmpfs
+- [x] #9 status filtra manifesto, expõe `paused`, log no container
+- [x] #10 pause/stop/start robustos
+- [x] #11 timeouts/erros de tdl e JSON
+- [x] #12 install unit-name/systemctl/deps
+- [x] #13 docs alinhadas
+- [x] #14 CI/CD e testes
 
 ## Código
 
-- [ ] `git diff main...refactor/python` revisado
-- [ ] sem segredos, tokens, `full-raw.json`, `parts2/`, logs ou estado
-- [ ] commits pequenos e Conventional Commits
-- [ ] sem mudanças não relacionadas
-- [ ] versão/licença/README coerentes
-- [ ] decidir fallback tmux e `worker --tmp-mode` (paridade restante)
+- [x] `git diff main...refactor/python` revisado
+- [x] sem segredos, tokens, `full-raw.json`, `parts2/`, logs ou estado
+- [x] commits pequenos e Conventional Commits
+- [x] sem mudanças não relacionadas
+- [x] versão/licença/README coerentes
+- [ ] fallback tmux e `worker --tmp-mode` (paridade restante; não bloqueante)
 
 ## Testes
 
-- [ ] `python -m pytest -q` verde (118+)
-- [ ] `python -m compileall -q tgclone tests scripts`
-- [ ] `python -m ruff check tgclone tests`
-- [ ] `bash -n tgclone.sh` e shellcheck
-- [ ] smoke `python -m tgclone --help`, `start --help`, `deep-verify --help`
-- [ ] testes de env file, re-split, bootstrap, deploy, TUI args, status, tdl timeout, repair/reset
-- [ ] CI matrix 3.10–3.13 verde
-- [ ] Docker build no CI verde
+- [x] `python -m pytest -q` verde (118+)
+- [x] `python -m compileall -q tgclone tests scripts`
+- [x] `python -m ruff check tgclone tests`
+- [x] `bash -n tgclone.sh` e shellcheck
+- [x] smoke `python -m tgclone --help`, `start --help`, `deep-verify --help`
+- [x] testes de env file, re-split, bootstrap, deploy, TUI args, status, tdl timeout, repair/reset
+- [x] CI matrix 3.10–3.13 verde
+- [x] Docker build no CI verde
 
 ## Runtimes
 
@@ -55,10 +55,10 @@ depois do merge e da aprovação.
 
 ## Merge
 
-- [ ] aprovação explícita do usuário
-- [ ] merge `refactor/python` -> `main` sem force
-- [ ] push da `main`
-- [ ] tag/release se aplicável (CI publica GHCR)
+- [x] aprovação explícita do usuário
+- [x] merge `refactor/python` -> `main` sem force (`2a8955f`)
+- [x] push da `main`
+- [ ] tag/release opcional (CI publica GHCR)
 
 ## Cutover (pós-merge)
 
@@ -72,7 +72,7 @@ depois do merge e da aprovação.
 ## Validação rápida
 
 ```bash
-cd ~/Projects/tg-clone-refactor
+cd ~/Projects/tg-clone
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ~/Projects/tg-clone/.venv/bin/python -m ruff check tgclone tests
 python3 -m compileall -q tgclone tests scripts

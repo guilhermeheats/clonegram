@@ -1,6 +1,7 @@
 # Refactor Python — branch `refactor/python`
 
-Status: **em andamento**. `main` intacta; sem merge para a principal.
+Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
+`46995882488` verde. Cutover do systemd pendente.
 
 ## Portado para o pacote
 
@@ -26,13 +27,13 @@ Status: **em andamento**. `main` intacta; sem merge para a principal.
   `pause`, `resume`, `verify-topic`, `repair-topic`, `deep-verify`,
   `reset-topic`, `install`, `bootstrap`, `tui`.
 
-## Ainda não portado
+## Pós-merge
 
-- Merge para a `main` (aguardando aprovação).
 - Cutover do unit instalado para `python -m tgclone worker`.
 - Remoção dos scripts antigos após o fallback.
 - O `start`/`stop` do pacote gerencia o unit atual (que ainda roda o worker
   antigo `scripts/forward_blocks.py`).
+- Tag/release opcional; CI publica imagem no GHCR.
 
 ## Container (validado)
 
