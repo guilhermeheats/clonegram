@@ -10,48 +10,49 @@ transferência e um worker retomável, com verificação e reparo de integridade
 ## O que faz
 
 - Exporta o histórico da origem (mensagens, mídia, tópicos) para JSON.
-- Divide em blocos de até 100 mensagens / 1 GiB.
-- Copia em modo `clone` (sem cabeçalho de encaminhamento), preservando álbuns.
+- Divide em blocos configuráveis (padrão: 100 mensagens / 1 GiB), preservando álbuns.
+- Copia em modo `clone` (sem cabeçalho de encaminhamento).
 - Cria os tópicos no destino via Bot API e roteia cada bloco para o tópico certo.
-- Usa disco ou tmpfs (`/dev/shm`) por bloco, conforme o tamanho do maior arquivo
-  e a RAM disponível.
+- Usa disco ou tmpfs (`/dev/shm`) por bloco, conforme o tamanho e a RAM disponível.
 - Verifica integridade por texto + nome + tamanho do documento.
-- Repara sem refazer o tópico: apaga duplicadas e reenvia apenas as faltantes.
+- Repara faltantes e, com `--force-extras`, remove duplicadas.
 - `deep-verify` opcional: baixa origem e destino e compara SHA-256.
-- Worker retomável, com pausa segura, systemd e auto-start no boot.
+- Worker retomável, com pausa, lock, timeout, systemd e auto-start no boot.
 - TUI com status ao vivo e menu de ações.
+- Deploy em systemd, Docker, Podman e LXC.
 
 ## Requisitos
 
-- Linux (testado em Debian 13), Python 3.10+, systemd (opcional, mas recomendado).
+- Linux (testado em Debian 13), Python 3.10+.
 - [`tdl`](https://github.com/iyear/tdl) no `PATH` (`~/.local/bin/tdl`).
 - Conta do Telegram (sessão do `tdl` via QR/código).
 - Um bot do Telegram com permissão de **Gerenciar tópicos** e **Apagar mensagens**
-  no grupo de destino (necessário para criar tópicos e reparar duplicadas).
+  no grupo de destino.
+- systemd de usuário para o modo serviço; sem systemd, rode
+  `python -m tgclone worker` manualmente.
+- `jq`/`curl` são opcionais (apenas conveniência de diagnóstico).
 
-## Configuração
-
-Instalação rápida (recomendada):
+## Instalação
 
 ```bash
-./tgclone.sh install     # deps, env/token 600, unit systemd, enable, linger
+./tgclone.sh install     # tdl/python, env/token 600, unit systemd, enable, linger
 ./tgclone.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
 ./tgclone.sh start
-./tgclone.sh doctor      # pré-flight completo
+./tgclone.sh doctor      # pré-flight
 ```
 
-`install --start` já inicia; `install --force` recria env/token.
-`bootstrap --force` refaz o export e os artefatos.
+`install --start` já inicia. `install --force` recria env/token.
+`bootstrap --force` refaz o export e todos os artefatos.
 
-Passo a passo manual:
+### Configuração manual
 
-1. Instale o tdl e faça login:
+1. Faça login no tdl:
 
    ```bash
    tdl login -T qr
    ```
 
-2. Crie o arquivo de ambiente fora do repositório:
+2. Crie o env fora do repositório:
 
    ```bash
    mkdir -p ~/.config/tgclone
@@ -64,10 +65,10 @@ Passo a passo manual:
    chmod 600 ~/.config/tgclone/env
    ```
 
-   - `SOURCE_ID`: id numérico do grupo/canal de origem (sem `-100`).
-   - `DEST_ID`: id numérico do grupo de destino (sem `-100`).
-   - `RAW_CHAT_ID`/`CHAT_ID`: id do destino nos formatos usado pelo tdl e pelo
-     Bot API (`-100...`).
+   - `SOURCE_ID`: id numérico da origem (sem `-100`).
+   - `DEST_ID`: id numérico do destino (sem `-100`).
+   - `RAW_CHAT_ID`: id do destino para o tdl (sem `-100`).
+   - `CHAT_ID`: id do destino para o Bot API (`-100...`).
 
 3. Token do bot:
 
@@ -76,66 +77,81 @@ Passo a passo manual:
    chmod 600 ~/.config/tgclone/bot.token
    ```
 
-4. (Opcional) Instale o serviço systemd de usuário para auto-start no boot:
+4. Unit systemd (o `install` faz isto automaticamente):
 
    ```bash
-   mkdir -p ~/.config/systemd/user
-   cp scripts/tgclone.service ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now tgclone.service
+   ./tgclone.sh install
    loginctl enable-linger "$USER"
    ```
+
+O unit usa `EnvironmentFile=-~/.config/tgclone/env` e
+`ExecStart=python -u -m tgclone worker`.
 
 ## Uso
 
 ```bash
-./tgclone.sh tui          # interface completa
-./tgclone.sh status       # estado resumido
-./tgclone.sh status --json  # para monitoramento
-./tgclone.sh doctor       # valida deps, bot, disco, systemd e lock
-./tgclone.sh start        # inicia (systemd ou tmux)
+./tgclone.sh tui              # interface completa
+./tgclone.sh                  # sem args: escolhe runtime e modo de temp
+./tgclone.sh status           # estado resumido
+./tgclone.sh status --json    # monitoramento (exit 1 quando parado)
+./tgclone.sh doctor           # deps, bot, disco, systemd e lock
+./tgclone.sh start            # inicia o unit systemd
 ./tgclone.sh start --dry-run  # simula um bloco, sem gravar estado
-./tgclone.sh stop         # gracioso: termina o bloco atual
-./tgclone.sh pause        # pausa ao fim do bloco atual
+./tgclone.sh stop             # gracioso: termina o bloco atual
+./tgclone.sh restart          # stop + start
+./tgclone.sh pause            # pausa assíncrona ao fim do bloco
+./tgclone.sh pause --wait     # espera o worker pausar
 ./tgclone.sh resume
+./tgclone.sh logs 100         # últimas linhas de forward-run.log
+./tgclone.sh logs -f          # acompanha
 ```
 
-Preparação do clone (uma vez):
+### Bootstrap e blocos
 
 ```bash
-# 1) exporta a origem com conteúdo bruto (necessário para separar tópicos)
-tdl chat export -c "$TGCLONE_SOURCE_ID" --all --raw -o full-raw.json
-
-# 2) gera as assinaturas (texto + nome + tamanho)
-./tgclone.sh verify-topic <sid>   # gera signatures.json na primeira vez
-
-# 3) divide em blocos e adiciona max_bytes
-python3 scripts/build_parts.py
-python3 scripts/add_max_bytes.py
-
-# 4) começa
-./tgclone.sh start
+./tgclone.sh bootstrap --split --block-gb 1 --block-mb 500
+./tgclone.sh bootstrap --no-split   # um bloco por tópico
 ```
 
-Manutenção:
+Sem flags, o bootstrap pergunta. Com flags explícitas, o manifesto é
+reconstruído a partir do `full-raw.json` existente; `--force` refaz também o
+export. Um novo split invalida o estado `done` dos tópicos cujos blocos mudaram.
+
+### Manutenção
 
 ```bash
-./tgclone.sh verify-topic <sid>     # faltando/duplicadas
-./tgclone.sh repair-topic <sid> -y  # apaga duplicadas e reenvia faltantes
-./tgclone.sh deep-verify <sid> -y   # SHA-256 de 5 arquivos até 200 MB
-./tgclone.sh reset-topic <sid>      # recria o tópico do zero
+./tgclone.sh verify-topic <sid>              # faltando/duplicadas
+./tgclone.sh repair-topic <sid> -y           # reenvia faltantes
+./tgclone.sh repair-topic <sid> -y --force-extras  # apaga extras também
+./tgclone.sh deep-verify <sid> -y            # SHA-256 de 5 arquivos até 200 MB
+./tgclone.sh deep-verify <sid> --max-mb 100 --limit 10 --all
+./tgclone.sh reset-topic <sid>               # recria o tópico e zera o estado
+./tgclone.sh reset-topic <sid> --force --no-restart
 ```
+
+`repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
+mensagens. Use `--force-extras` apenas quando tiver certeza de que as extras são
+do clone e não conversas de usuários.
 
 ## Funcionamento
 
-- `scripts/forward_blocks.py`: worker; lê `dest-topics.json` a cada bloco,
-  pausa por arquivo `pause`, grava estado de forma atômica.
-- `scripts/build_parts.py`: separa o export em blocos, sem quebrar álbuns.
-- `scripts/create_topics.py`: cria os tópicos no destino via Bot API.
-- `scripts/verify_topic.py` / `apply_repair.py`: comparação e reparo.
-- `scripts/deep_verify.py`: download + SHA-256.
-- `scripts/tui.py`: interface curses.
-- `tgclone.sh`: orquestra tudo (systemd/tmux, pause, reset, reparo).
+- `tgclone/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
+  retry, `--once` e `--dry-run`.
+- `tgclone/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
+  blocos e `max_bytes`.
+- `tgclone/topics.py`: normaliza títulos e cria tópicos com retry 429.
+- `tgclone/verify.py` / `pairing.py`: comparação por assinatura.
+- `tgclone/repair.py`: reenvia faltantes e, com flag, apaga extras.
+- `tgclone/deep.py`: download origem+destino e SHA-256.
+- `tgclone/reset.py`: recria tópico e limpa estado do sid.
+- `tgclone/tui.py`: interface curses.
+- `tgclone/cli.py`: comandos, status e doctor.
+- `tgclone/service.py`: systemd, pause/stop/start.
+- `tgclone/deploy.py`: systemd/Docker/Podman/LXC.
+- `tgclone.sh`: wrapper fino (`python -m tgclone`).
+
+Os scripts em `scripts/` são legado da versão shell anterior; o fluxo atual usa
+o pacote. O template do unit fica em `scripts/tgclone.service`.
 
 ## Desenvolvimento
 
@@ -143,21 +159,31 @@ Manutenção:
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
+.venv/bin/python -m ruff check tgclone tests
+.venv/bin/python -m compileall -q tgclone tests scripts
 ```
 
-CI em `.github/workflows/ci.yml`: `bash -n`, `py_compile`, shellcheck e pytest.
+CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
+shellcheck, ruff, pytest com coverage e build da imagem Docker.
+Release em tag `v*` publica a imagem no GHCR e cria a release.
 
 ## Documentação
 
 - [Arquitetura e estado](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
+- [Container (Docker/Podman/LXC)](docs/container.md)
+- [Checklist de merge](docs/merge-checklist.md)
 
 ## Limitações
 
+- O tópico **General** (sid 1) não é clonado; mensagens sem tópico são ignoradas.
 - Enquetes, invoices e localizações não são copiados.
 - Views, reações, comentários e forwards não são copiados.
 - Mensagens reenviadas no reparo vão para o fim do tópico.
 - `deep-verify` valida bytes, mas custa 2x o tamanho do arquivo em tráfego.
+- Um bloco interrompido pode duplicar até o tamanho do bloco; use verify/repair.
+- Fotos usam o maior tamanho conhecido para dimensionar o bloco, mas a
+  verificação ignora tamanho (Telegram recomprime).
 - A conta pode sofrer limitação/flood wait em volumes grandes.
 
 ## Licença

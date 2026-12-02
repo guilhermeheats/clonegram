@@ -8,8 +8,8 @@
                     └───────────┬──────────────────┘
                                 │ export / forward / download
 ┌───────────────────────────────▼───────────────────────────────┐
-│ worker (scripts/forward_blocks.py)                            │
-│  lock → fila de blocos → tdl forward → estado atômico         │
+│ worker (tgclone/worker.py)                                    │
+│ lock → fila → tdl forward → estado atômico                    │
 └───────────────┬───────────────────────────────┬───────────────┘
                 │                               │
      forward-state.json                 Bot API (tópicos/delete)
@@ -23,30 +23,39 @@
 
 | Arquivo | Papel |
 |---|---|
-| `tgclone.sh` | CLI/orquestração: install, bootstrap, start/stop, doctor, verify/repair, deep, reset, TUI |
-| `scripts/forward_blocks.py` | worker: fila, lock, timeout, SIGTERM, híbrido RAM/disco, estado |
-| `scripts/build_parts.py` | separa o export em blocos sem quebrar álbuns |
-| `scripts/parts.py` | funções puras de agrupamento/empacotamento |
-| `scripts/build_signatures.py` | gera `signatures.json` (texto + nome + tamanho) |
-| `scripts/signatures.py` | assinatura de mensagem (foto vs documento) |
-| `scripts/pairing.py` | pareia origem/destino e devolve faltantes/extras |
-| `scripts/create_topics.py` | cria tópicos no destino via Bot API |
-| `scripts/verify_topic.py` | compara bloco concluído do destino com a origem |
-| `scripts/apply_repair.py` | apaga duplicadas (bot) e reenvia faltantes (tdl) |
-| `scripts/deep_verify.py` | baixa origem+destino e compara SHA-256 |
-| `scripts/tui.py` | interface curses |
+| `tgclone.sh` | wrapper fino: `python -m tgclone` |
+| `tgclone/cli.py` | comandos, status, doctor, parser |
+| `tgclone/worker.py` | fila, lock, pause, SIGTERM, timeout, tmpfs/disco, retry |
+| `tgclone/partition.py` | scan do export, álbuns, fotos/documentos, blocos, `max_bytes` |
+| `tgclone/topics.py` | normalização e criação de tópicos com retry 429 |
+| `tgclone/signatures.py` | assinatura (texto, nome, tamanho) para verificação |
+| `tgclone/pairing.py` | pareia origem/destino; faltantes/extras |
+| `tgclone/verify.py` | export do destino e relatório de integridade |
+| `tgclone/repair.py` | reenvia faltantes; extras só com `--force-extras` |
+| `tgclone/deep.py` | download origem+destino e SHA-256 |
+| `tgclone/reset.py` | apaga/recria tópico e limpa estado do sid |
+| `tgclone/deploy.py` | systemd/Docker/Podman/LXC |
+| `tgclone/install.py` | env/token 600, unit, enable, linger |
+| `tgclone/service.py` | systemd, pause/stop/start |
+| `tgclone/tui.py` | interface curses |
 | `scripts/tgclone.service` | template do unit systemd |
+
+Os demais `scripts/*.py` são legado da versão shell; o fluxo novo usa o pacote.
 
 ## Fluxo de preparação (bootstrap)
 
-1. `tdl chat export --all --raw` → `full-raw.json`.
-2. `tdl chat ls -o json` → `source-topics.json` (lista de tópicos).
-3. `build_signatures.py` → `signatures.json`.
-4. `build_parts.py` → `parts2/` + `parts2-manifest.json`.
-5. `add_max_bytes.py` → adiciona `max_bytes` por bloco.
-6. `build_topics_manifest.py` → `topics-manifest.json`.
-7. `create_topics.py` → `dest-topics.json` (thread_id por tópico).
-8. `start`.
+1. `tdl chat export --all --raw` → `full-raw.json` (ou reaproveita existente).
+2. `tdl chat ls -o json` → `chats.json` → `source-topics.json`.
+3. `signatures.build` → `signatures.json`.
+4. `partition.scan` + `write_parts` → `parts2/` + `parts2-manifest.json`.
+5. `partition.add_max_bytes` → `max_bytes` por bloco (maior arquivo/foto).
+6. `partition.topics_manifest` → `topics-manifest.json`.
+7. `topics.create` → `dest-topics.json` (thread_id por tópico).
+8. `worker` inicia.
+
+Com `--split`, o manifesto é reconstruído a partir do `full-raw.json` existente
+e o estado `done` dos sids cujos blocos mudaram é invalidado. `--force` refaz
+também o export.
 
 ## Estado
 
@@ -67,44 +76,58 @@
     "bytes": 594303843,
     "tmp": "ram",
     "seconds": 593.4,
-    "ts": 1796058799
+    "ts": 1796058799,
+    "sha256": "..."
   }
 }
 ```
 
 - `status`: `done` ou `failed`.
-- `attempts`: tentativas; falhas são reprocessadas até `TGCLONE_MAX_ATTEMPTS` (10).
+- `attempts`: tentativas; falhas são reprocessadas até `TGCLONE_MAX_ATTEMPTS`.
 - `tmp`: `ram` (`/dev/shm`) ou `disk`.
+- `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
+  é reutilizado.
 - Gravação atômica: `.tmp` + `fsync` + `rename`.
 
 `parts2-manifest.json` — array de blocos:
 
 ```json
 {"sid": 16347, "part": 1, "name": "001.json", "path": "...",
- "count": 6, "bytes": 594303843, "max_bytes": 283775994, "title": "..."}
+ "count": 6, "bytes": 594303843, "max_bytes": 283775994,
+ "sha256": "...", "title": "..."}
 ```
+
+- `bytes`: soma dos tamanhos dos arquivos do bloco.
+- `max_bytes`: maior arquivo do bloco (usado no modo `auto`).
+- `sha256`: identidade do conteúdo do bloco.
 
 `dest-topics.json` — mapa `sid` → `{source_topic, title, thread_id, count}`.
 
 `signatures.json` — mapa `message_id` → `[texto, nome, tamanho]`.
-Fotos: nome/tamanho vazios (Telegram recomprime).
+Fotos ficam com nome/tamanho vazios na assinatura (Telegram recomprime), mas o
+tamanho conhecido é usado no packing do bloco.
 
 ## Worker
 
+- **Env**: o entrypoint `tgclone/__main__.py` carrega o env file antes de
+  importar os módulos; `TGCLONE_TMP_MODE` é lido depois do load.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
-- **Pausa**: arquivo `pause`; o worker termina o bloco e para antes do próximo.
-- **Stop gracioso**: SIGTERM marca `STOP`; o bloco atual termina, o estado é salvo
-  e o worker sai. `KillMode=mixed` + `TimeoutStopSec=2h`.
+- **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
+  `paused`. `pause --wait` espera; o default é assíncrono.
+- **Stop gracioso**: SIGTERM marca `STOP`; o bloco atual termina, o estado é
+  salvo e o worker sai. `KillMode=mixed` + `TimeoutStopSec=2h`.
 - **Timeout**: `subprocess.run(timeout=TGCLONE_PART_TIMEOUT)` (3h); `exit=124`.
 - **Retry**: `failed` com `attempts < MAX` volta na próxima passada, após 5 min.
 - **Híbrido**: bloco com `max_bytes <= 100 MiB`, `MemAvailable >= 1,5 GiB` e
-  espaço livre em `/dev/shm` → tmpfs; senão disco.
+  espaço em `/dev/shm` → tmpfs; senão disco. `tmpfs` estrito considera também
+  `bytes` total do bloco.
 - **Limpeza**: `tdl_*` órfãos no startup.
 
 ## systemd
 
 `tgclone.service` (usuário), `Restart=always`, `RestartPreventExitStatus=75`,
-`KillMode=mixed`, `TimeoutStopSec=7200`, `EnvironmentFile=~/.config/tgclone/env`.
+`KillMode=mixed`, `TimeoutStopSec=7200`,
+`EnvironmentFile=-~/.config/tgclone/env`.
 `loginctl enable-linger` garante start no boot.
 
 ## Segurança
@@ -112,4 +135,13 @@ Fotos: nome/tamanho vazios (Telegram recomprime).
 - IDs e token ficam fora do repo (`~/.config/tgclone`, modo 600).
 - O repo contém apenas código.
 - A conta precisa apenas de acesso de membro à origem e admin no destino.
-- O bot precisa de `can_manage_topics` e `can_delete_messages`.
+- O bot precisa de `can_manage_topics`; `can_delete_messages` para reparo.
+- `repair` só apaga extras com `--force-extras`.
+
+## Observabilidade
+
+- `status --json` inclui `running`, `paused`, `manager`, `sid/part`, progresso,
+  `failed_parts` e `last`.
+- Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
+  log mais recente de `forward-logs/`.
+- `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.

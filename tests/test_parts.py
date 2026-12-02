@@ -1,4 +1,4 @@
-from parts import build_units, pack_units
+from tgclone.parts import build_units, pack_units
 
 
 def test_album_stays_together():
