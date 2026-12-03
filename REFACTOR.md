@@ -1,7 +1,10 @@
 # Refactor Python — branch `refactor/python`
 
 Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
-`46995882488` verde. Cutover do systemd pendente.
+`46995882488` verde. Cutover do systemd concluído em 2026-12-02: unit
+`ExecStart=/usr/bin/python3 -u -m tgclone worker`; primeiro bloco novo
+(`sid=2447/1`) concluído com `exit=0`, `errors=0`. Backup do unit antigo em
+`~/.config/systemd/user/tgclone.service.bak-20261202-214025`.
 
 ## Portado para o pacote
 
@@ -29,10 +32,10 @@ Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
 
 ## Pós-merge
 
-- Cutover do unit instalado para `python -m tgclone worker`.
-- Remoção dos scripts antigos após o fallback.
-- O `start`/`stop` do pacote gerencia o unit atual (que ainda roda o worker
-  antigo `scripts/forward_blocks.py`).
+- Cutover concluído para `python -m tgclone worker`; rollback disponível pelo
+  backup do unit antigo.
+- Remoção dos scripts antigos após a janela de rollback.
+- `start`/`stop` do pacote já gerenciam o unit novo.
 - Tag/release opcional; CI publica imagem no GHCR.
 
 ## Container (validado)

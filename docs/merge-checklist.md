@@ -4,7 +4,9 @@
 Milestone: Pre-merge hardening
 
 **Status:** merge concluído em 2026-12-02 no commit `2a8955f`; CI da `main`
-verde no run `46995882488`. Cutover do systemd permanece pendente.
+verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
+`ExecStart=/usr/bin/python3 -u -m tgclone worker`, primeiro bloco novo
+(`sid=2447/1`) com `exit=0`/`errors=0`; backup do unit antigo disponível.
 
 ## P0 — bloqueadores
 
@@ -62,12 +64,12 @@ verde no run `46995882488`. Cutover do systemd permanece pendente.
 
 ## Cutover (pós-merge)
 
-- [ ] instalar/atualizar unit novo (`./tgclone.sh install --force`)
-- [ ] parar worker antigo com segurança
-- [ ] iniciar worker novo e confirmar `status`
-- [ ] `doctor` no host
-- [ ] acompanhar primeiro bloco real
-- [ ] manter rollback (unit/scripts antigos) por uma janela
+- [x] instalar/atualizar unit novo (`./tgclone.sh install`)
+- [x] parar worker antigo com segurança
+- [x] iniciar worker novo e confirmar `status`
+- [x] `doctor` no host
+- [x] acompanhar primeiro bloco real (`sid=2447/1`, exit=0, errors=0)
+- [x] manter rollback (`tgclone.service.bak-20261202-214025`) por uma janela
 
 ## Validação rápida
 
