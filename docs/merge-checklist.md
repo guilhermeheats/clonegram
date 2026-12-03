@@ -1,4 +1,4 @@
-# Checklist de merge — refactor/python -> main
+# Checklist de merge — refactor -> main (histórico)
 
 Épico: https://github.com/guilhermeheats/tg-clone/issues/15
 Milestone: Pre-merge hardening
@@ -31,7 +31,7 @@ rollback encerrada.
 
 ## Código
 
-- [x] `git diff main...refactor/python` revisado
+- [x] diff do merge revisado
 - [x] sem segredos, tokens, `full-raw.json`, `parts2/`, logs ou estado
 - [x] commits pequenos e Conventional Commits
 - [x] sem mudanças não relacionadas
@@ -61,7 +61,7 @@ rollback encerrada.
 - [x] aprovação explícita do usuário
 - [x] merge `refactor/python` -> `main` sem force (`2a8955f`)
 - [x] push da `main`
-- [x] tag/release `v1.0.0` (CI publica GHCR)
+- [x] tag/release `v1.0.0` e `v1.0.1` (CI publica GHCR)
 
 ## Cutover (pós-merge)
 

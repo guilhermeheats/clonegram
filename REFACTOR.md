@@ -1,7 +1,8 @@
-# Refactor Python — branch `refactor/python`
+# Refactor Python — main
 
 Status: **merge e cutover concluídos** na `main`. O retry patch entrou em
 `fdd24f0` (`patch/retry`), CI verde; o primeiro retry real fechou com 0 falhas.
+Release atual: `v1.0.1`.
 Unit em `ExecStart=/usr/bin/python3 -u -m tgclone worker`. A janela de rollback
 foi encerrada e os artefatos antigos removidos; recuperação histórica fica no
 git/tag `v1.0.0`.

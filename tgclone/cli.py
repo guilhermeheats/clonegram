@@ -59,7 +59,7 @@ def _pid():
             return None
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             cmdline = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
-        if "tgclone" not in cmdline and "forward_blocks.py" not in cmdline:
+        if "tgclone" not in cmdline:
             return None
         return pid
     except Exception:
