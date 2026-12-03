@@ -440,7 +440,7 @@ def cmd_doctor(_args):
         if isinstance(manifest, list):
             semmax = sum(1 for p in manifest if p.get("max_bytes") is None)
             if semmax:
-                warn("manifesto sem max_bytes; rode scripts/add_max_bytes.py")
+                warn("manifesto sem max_bytes; rode bootstrap para regerar")
             else:
                 ok("max_bytes presente")
     if os.path.exists(os.path.join(HOME, ".tdl", "data", "default")):

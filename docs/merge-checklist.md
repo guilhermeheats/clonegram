@@ -39,7 +39,7 @@ verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 
 ## Testes
 
-- [x] `python -m pytest -q` verde (118+)
+- [x] `python -m pytest -q` verde (116+)
 - [x] `python -m compileall -q tgclone tests scripts`
 - [x] `python -m ruff check tgclone tests`
 - [x] `bash -n tgclone.sh` e shellcheck
@@ -69,7 +69,8 @@ verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 - [x] iniciar worker novo e confirmar `status`
 - [x] `doctor` no host
 - [x] acompanhar primeiro bloco real (`sid=2447/1`, exit=0, errors=0)
-- [x] manter rollback (`tgclone.service.bak-20261202-214025`) por uma janela
+- [x] manter rollback (`tgclone-rollback.service` + `~/.config/tgclone/rollback/`) por uma janela
+- [x] remover os scripts Python legados do repo (mantido apenas `scripts/tgclone.service`)
 
 ## Validação rápida
 

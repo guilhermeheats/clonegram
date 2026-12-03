@@ -150,7 +150,7 @@ do clone e não conversas de usuários.
 - `tgclone/deploy.py`: systemd/Docker/Podman/LXC.
 - `tgclone.sh`: wrapper fino (`python -m tgclone`).
 
-Os scripts em `scripts/` são legado da versão shell anterior; o fluxo atual usa
+Os scripts Python da versão shell anterior foram removidos; o fluxo atual usa
 o pacote. O template do unit fica em `scripts/tgclone.service`.
 
 ## Desenvolvimento

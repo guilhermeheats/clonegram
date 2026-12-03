@@ -34,7 +34,8 @@ Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
 
 - Cutover concluído para `python -m tgclone worker`; rollback disponível pelo
   backup do unit antigo.
-- Remoção dos scripts antigos após a janela de rollback.
+- Scripts Python antigos removidos do repo; rollback preservado em
+  `~/.config/tgclone/rollback/` e no unit `tgclone-rollback.service`.
 - `start`/`stop` do pacote já gerenciam o unit novo.
 - Tag/release opcional; CI publica imagem no GHCR.
 
@@ -77,7 +78,7 @@ cd ~/Projects/tg-clone-refactor
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ```
 
-118 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,
+116 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,
 env file, estado obsoleto, missing thread), verify/report, repair payload e
 extras, reset atômico, service (PAUSED/PID, stop/kill, start active), state,
 lock, paths, parts, signatures, pairing, config, CLI (status, pause, logs,
@@ -101,7 +102,7 @@ Validação isolada (2026-11-30):
   (resta decidir fallback tmux e `worker --tmp-mode`)
 - [x] `status --json` com os mesmos campos + `paused`
 - [x] worker real processando bloco em tópico de teste
-- [x] 118 testes passando
+- [x] 116 testes passando
 - [x] install/bootstrap portados
 - [x] TUI portada (render validado)
 - [x] wrapper e template do unit apontando para o pacote

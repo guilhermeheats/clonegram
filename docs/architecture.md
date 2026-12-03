@@ -40,7 +40,8 @@
 | `tgclone/tui.py` | interface curses |
 | `scripts/tgclone.service` | template do unit systemd |
 
-Os demais `scripts/*.py` são legado da versão shell; o fluxo novo usa o pacote.
+Os scripts Python da versão shell foram removidos; o fluxo novo usa o pacote.
+Resta apenas o template do unit em `scripts/tgclone.service`.
 
 ## Fluxo de preparação (bootstrap)
 
