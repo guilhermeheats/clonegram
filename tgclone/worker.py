@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import time
+from collections import deque
 
 from . import config, paths
 from .lock import WorkerLock
@@ -227,9 +228,31 @@ def run(argv=None):
             started = time.time()
             done_bytes = 0
 
-            for n, p in enumerate(queue, start=1):
+            pending_queue = deque(queue)
+            retries = []
+            n = 0
+            while pending_queue or retries:
                 if not wait_if_paused():
                     break
+                now = time.time()
+                retry_index = next(
+                    (
+                        index
+                        for index, item in enumerate(retries)
+                        if item["not_before"] <= now
+                    ),
+                    None,
+                )
+                if retry_index is not None:
+                    p = retries.pop(retry_index)
+                elif pending_queue:
+                    p = pending_queue.popleft()
+                else:
+                    wait = min(item["not_before"] for item in retries) - now
+                    if wait > 0 and not STOP:
+                        time.sleep(min(wait, 5))
+                    continue
+                n += 1
                 info = load_json(paths.TOPICS).get(str(p["sid"]))
                 if not info or not info.get("thread_id"):
                     print(f"SKIP {p['key']}: sem thread no destino", flush=True)
@@ -363,6 +386,25 @@ def run(argv=None):
                     f"{done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
                     flush=True,
                 )
+
+                if rc != 0:
+                    attempts = p["attempts"] + 1
+                    if attempts < MAX_ATTEMPTS:
+                        retry_item = dict(p)
+                        retry_item["attempts"] = attempts
+                        retry_item["not_before"] = time.time() + RETRY_SLEEP
+                        retries.append(retry_item)
+                        print(
+                            f"retry agendado: {p['key']} em {RETRY_SLEEP}s "
+                            f"(tentativa {attempts + 1}/{MAX_ATTEMPTS})",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"{p['key']}: tentativas esgotadas "
+                            f"({attempts}/{MAX_ATTEMPTS})",
+                            flush=True,
+                        )
 
             if STOP:
                 break

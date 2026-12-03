@@ -184,6 +184,37 @@ def test_worker_fails_with_missing_thread(tmp_path):
     assert "sem thread" in res.stdout
 
 
+def test_worker_retries_failed_part_within_pass(tmp_path):
+    body = """count=$(cat "$TGCLONE_TEST_COUNT" 2>/dev/null || echo 0)
+count=$((count + 1))
+echo "$count" > "$TGCLONE_TEST_COUNT"
+if [ "$count" -lt 2 ]; then exit 1; fi
+exit 0"""
+    env, marker = setup(tmp_path, body=body)
+    env["TGCLONE_MAX_ATTEMPTS"] = "3"
+    env["TGCLONE_RETRY_SLEEP"] = "1"
+    env["TGCLONE_TEST_COUNT"] = str(tmp_path / "attempts.txt")
+    res = run(env, "--once", timeout=15)
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["status"] == "done"
+    assert state["100:001.json"]["attempts"] == 2
+    assert (tmp_path / "attempts.txt").read_text().strip() == "2"
+    assert len(marker.read_text().splitlines()) == 2
+
+
+def test_worker_retry_exhausts_max_attempts(tmp_path):
+    env, marker = setup(tmp_path, body="exit 1")
+    env["TGCLONE_MAX_ATTEMPTS"] = "2"
+    env["TGCLONE_RETRY_SLEEP"] = "1"
+    res = run(env, "--once", timeout=15)
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["status"] == "failed"
+    assert state["100:001.json"]["attempts"] == 2
+    assert len(marker.read_text().splitlines()) == 2
+
+
 def test_worker_env_file_tmp_mode(tmp_path):
     env, _ = setup(tmp_path)
     env.pop("TGCLONE_TMP_MODE", None)
