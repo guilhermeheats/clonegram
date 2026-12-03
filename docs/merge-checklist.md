@@ -6,7 +6,8 @@ Milestone: Pre-merge hardening
 **Status:** merge concluído em 2026-12-02 no commit `2a8955f`; CI da `main`
 verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 `ExecStart=/usr/bin/python3 -u -m tgclone worker`, primeiro bloco novo
-(`sid=2447/1`) com `exit=0`/`errors=0`; backup do unit antigo disponível.
+(`sid=2447/1`) com `exit=0`/`errors=0`; retry validado com 0 falhas e janela de
+rollback encerrada.
 
 ## P0 — bloqueadores
 
@@ -39,7 +40,7 @@ verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 
 ## Testes
 
-- [x] `python -m pytest -q` verde (116+)
+- [x] `python -m pytest -q` verde (118+)
 - [x] `python -m compileall -q tgclone tests scripts`
 - [x] `python -m ruff check tgclone tests`
 - [x] `bash -n tgclone.sh` e shellcheck
@@ -60,7 +61,7 @@ verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 - [x] aprovação explícita do usuário
 - [x] merge `refactor/python` -> `main` sem force (`2a8955f`)
 - [x] push da `main`
-- [ ] tag/release opcional (CI publica GHCR)
+- [x] tag/release `v1.0.0` (CI publica GHCR)
 
 ## Cutover (pós-merge)
 
@@ -69,7 +70,7 @@ verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
 - [x] iniciar worker novo e confirmar `status`
 - [x] `doctor` no host
 - [x] acompanhar primeiro bloco real (`sid=2447/1`, exit=0, errors=0)
-- [x] manter rollback (`tgclone-rollback.service` + `~/.config/tgclone/rollback/`) por uma janela
+- [x] rollback testado, mantido por uma janela e removido após retry com 0 falhas
 - [x] remover os scripts Python legados do repo (mantido apenas `scripts/tgclone.service`)
 
 ## Validação rápida

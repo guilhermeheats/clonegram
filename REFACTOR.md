@@ -1,10 +1,10 @@
 # Refactor Python — branch `refactor/python`
 
-Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
-`46995882488` verde. Cutover do systemd concluído em 2026-12-02: unit
-`ExecStart=/usr/bin/python3 -u -m tgclone worker`; primeiro bloco novo
-(`sid=2447/1`) concluído com `exit=0`, `errors=0`. Backup do unit antigo em
-`~/.config/systemd/user/tgclone.service.bak-20261202-214025`.
+Status: **merge e cutover concluídos** na `main`. O retry patch entrou em
+`fdd24f0` (`patch/retry`), CI verde; o primeiro retry real fechou com 0 falhas.
+Unit em `ExecStart=/usr/bin/python3 -u -m tgclone worker`. A janela de rollback
+foi encerrada e os artefatos antigos removidos; recuperação histórica fica no
+git/tag `v1.0.0`.
 
 ## Portado para o pacote
 
@@ -32,12 +32,12 @@ Status: **merge concluído** na `main` em `2a8955f` (2026-12-02), CI
 
 ## Pós-merge
 
-- Cutover concluído para `python -m tgclone worker`; rollback disponível pelo
-  backup do unit antigo.
-- Scripts Python antigos removidos do repo; rollback preservado em
-  `~/.config/tgclone/rollback/` e no unit `tgclone-rollback.service`.
+- Cutover concluído para `python -m tgclone worker`; rollback testado e
+  removido após o retry fechar com 0 falhas.
+- Scripts Python antigos removidos do repo; recuperação histórica pelo git/tag
+  `v1.0.0`.
 - `start`/`stop` do pacote já gerenciam o unit novo.
-- Tag/release opcional; CI publica imagem no GHCR.
+- Tag/release `v1.0.0` publicada; CI publica imagem no GHCR.
 
 ## Container (validado)
 
@@ -78,7 +78,7 @@ cd ~/Projects/tg-clone-refactor
 ~/Projects/tg-clone/.venv/bin/python -m pytest -q
 ```
 
-116 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,
+118 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,
 env file, estado obsoleto, missing thread), verify/report, repair payload e
 extras, reset atômico, service (PAUSED/PID, stop/kill, start active), state,
 lock, paths, parts, signatures, pairing, config, CLI (status, pause, logs,
@@ -102,7 +102,7 @@ Validação isolada (2026-11-30):
   (resta decidir fallback tmux e `worker --tmp-mode`)
 - [x] `status --json` com os mesmos campos + `paused`
 - [x] worker real processando bloco em tópico de teste
-- [x] 116 testes passando
+- [x] 118 testes passando
 - [x] install/bootstrap portados
 - [x] TUI portada (render validado)
 - [x] wrapper e template do unit apontando para o pacote
