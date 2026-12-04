@@ -388,3 +388,48 @@ def test_run_wraps_curses(monkeypatch):
     monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
     monkeypatch.setattr(tui.curses, "wrapper", lambda fn: fn(FakeWin([ord("q")])))
     assert tui.run() == 0
+
+
+def test_actions_include_perf():
+    assert ("Performance (upload)", "perf") in tui.ACTIONS
+
+
+def test_perf_rows():
+    rows = tui.perf_rows({"threads": 16, "pool": 16, "delay": "200ms", "limit": 2})
+    assert rows == [
+        ("threads", "16", "1..16"),
+        ("pool", "16", "1..64"),
+        ("delay", "200ms", "0/200ms/1s"),
+        ("limit", "2", "1..8"),
+    ]
+
+
+def test_run_selected_perf(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tui, "perf_screen", lambda win: seen.append(True))
+    assert tui.run_selected(None, "perf") is True
+    assert seen == [True]
+
+
+def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    for name in (
+        "TGCLONE_TDL_THREADS",
+        "TGCLONE_TDL_POOL",
+        "TGCLONE_TDL_DELAY",
+        "TGCLONE_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    saved = {}
+    restarted = []
+    monkeypatch.setattr(tui.tuning, "write_file", lambda values: saved.update(values))
+    monkeypatch.setattr(
+        tui.service, "request_restart", lambda: restarted.append(True) or True
+    )
+    _no_curses(monkeypatch)
+    win = FakeWin(keys=[curses.KEY_ENTER, ord("s"), ord("q")], getstr_value=b"8")
+    tui.perf_screen(win)
+    assert saved["threads"] == 8
+    assert saved["pool"] == 16
+    assert restarted == [True]
+    assert win.timeouts[-1] == 1000
