@@ -140,12 +140,15 @@ def stop():
             if not os.path.exists(f"/proc/{value}"):
                 break
             time.sleep(1)
-    if tmux_active():
+    had_tmux = tmux_active()
+    if had_tmux:
         _run(["tmux", "kill-session", "-t", SESSION])
-    if tdl_running():
-        _run(["pkill", "-TERM", "-x", "tdl"])
-        time.sleep(1)
+    if value or had_tmux:
+        # só mata tdl quando há um worker nosso identificado; evita pkill global
         if tdl_running():
-            _run(["pkill", "-KILL", "-x", "tdl"])
+            _run(["pkill", "-TERM", "-x", "tdl"])
+            time.sleep(1)
+            if tdl_running():
+                _run(["pkill", "-KILL", "-x", "tdl"])
     resume()
     return 0
