@@ -53,6 +53,14 @@ def request_pause():
     open(paths.PAUSE, "w", encoding="utf-8").close()
 
 
+def request_restart():
+    """Agenda restart sem bloquear. None quando a unit não existe."""
+    if not systemd_installed():
+        return None
+    r = _run(["systemctl", "--user", "--no-block", "restart", UNIT])
+    return bool(r and r.returncode == 0)
+
+
 def resume():
     for path in (paths.PAUSE, paths.PAUSED):
         try:
