@@ -23,3 +23,48 @@ def test_chat_ls_timeout(monkeypatch, tmp_path):
     monkeypatch.setattr(tdl.subprocess, "run", _timeout)
     result = tdl.chat_ls(str(tmp_path / "chats.json"), timeout=1)
     assert result.returncode == 124
+
+
+def _capture(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(tdl.subprocess, "run", fake_run)
+    return seen
+
+
+def test_forward_default_options(monkeypatch, tmp_path):
+    seen = _capture(monkeypatch)
+    rc, timed_out = tdl.forward(
+        "part.json", "999", 7, {}, 10, str(tmp_path / "log"), dry_run=True
+    )
+    assert (rc, timed_out) == (0, False)
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--threads") + 1] == "16"
+    assert cmd[cmd.index("--pool") + 1] == "16"
+    assert cmd[cmd.index("--limit") + 1] == "2"
+    assert cmd[cmd.index("--delay") + 1] == "200ms"
+    assert cmd[-1] == "--dry-run"
+
+
+def test_forward_custom_options(monkeypatch, tmp_path):
+    seen = _capture(monkeypatch)
+    options = {"threads": 4, "pool": 8, "delay": "1s", "limit": 3}
+    tdl.forward(
+        "part.json",
+        "999",
+        7,
+        {},
+        10,
+        str(tmp_path / "log"),
+        dry_run=True,
+        options=options,
+    )
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--threads") + 1] == "4"
+    assert cmd[cmd.index("--pool") + 1] == "8"
+    assert cmd[cmd.index("--limit") + 1] == "3"
+    assert cmd[cmd.index("--delay") + 1] == "1s"

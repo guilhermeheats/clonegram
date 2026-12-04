@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from . import deploy, paths
+from . import deploy, paths, service, tuning
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -32,6 +32,7 @@ ACTIONS = [
     ("Reparar tópico", "repair"),
     ("Deep-verify (SHA-256)", "deep"),
     ("Resetar tópico", "reset"),
+    ("Performance (upload)", "perf"),
     ("Ver log completo", "log"),
     ("Sair", "quit"),
 ]
@@ -76,6 +77,8 @@ def get_status():
         "done": st["done_parts"],
         "done_bytes": st["done_bytes"],
         "failed": st["failed_parts"],
+        "tune": st.get("tune", ""),
+        "tune_running": st.get("tune_running", ""),
         "tail": [st["last"]] if st["last"] else [],
     }
 
@@ -116,7 +119,7 @@ def draw_main(win, st, sel):
     h, w = win.getmaxyx()
     header(win, "tgclone — gerenciador do clone do Telegram")
 
-    sy, sh_ = 2, 8
+    sy, sh_ = 2, 9
     box(win, sy, 1, sh_, w - 2, "Status")
 
     if st["running"] and st["paused"]:
@@ -163,6 +166,11 @@ def draw_main(win, st, sel):
         )
     else:
         win.addstr(sy + 6, 3, "worker parado"[: w - 4], cp(3))
+
+    if st.get("tune"):
+        running = st.get("tune_running")
+        extra = f" (rodando {running})" if running and running != st["tune"] else ""
+        win.addstr(sy + 7, 3, f"Upload: {st['tune']}{extra}"[: w - 4], curses.A_DIM)
 
     my = sy + sh_
     mh = len(ACTIONS) + 2
@@ -426,6 +434,9 @@ def run_selected(win, key):
     if key == "log":
         pager(win)
         return True
+    if key == "perf":
+        perf_screen(win)
+        return True
 
     if key == "deploy":
         runtime = choose(win, "Runtime", deploy.RUNTIMES)
@@ -491,6 +502,84 @@ def run_selected(win, key):
         if confirm(win, f"APAGAR e recriar o tópico {sid}?"):
             run_action(win, f"reset {sid}", ["reset-topic", sid, "-y"])
     return True
+
+
+def perf_rows(values):
+    rows = []
+    for key in ("threads", "pool", "delay", "limit"):
+        low, high = tuning.LIMITS.get(key, (0, 0))
+        limits = f"{low}..{high}" if key in tuning.LIMITS else "0/200ms/1s"
+        rows.append((key, str(values[key]), limits))
+    return rows
+
+
+def perf_screen(win):
+    values, _ = tuning.effective({**tuning.file_values(), **os.environ})
+    keys = [key for key, _, _ in perf_rows(values)]
+    sel = 0
+    message = ""
+    win.timeout(-1)
+    try:
+        while True:
+            rows = perf_rows(values)
+            win.erase()
+            h, w = win.getmaxyx()
+            header(win, "Performance do upload (tdl)")
+            win.addstr(2, 2, f"config: {tuning.label(values)}"[: w - 4])
+            win.addstr(
+                3,
+                2,
+                "Enter edita | s salva e reinicia | r restaura defaults | q volta"[
+                    : w - 4
+                ],
+                curses.A_DIM,
+            )
+            for i, (key, value, limits) in enumerate(rows):
+                text = f" {key:<8} {value:<10} {limits:<12} "[: w - 6].ljust(w - 6)
+                if i == sel:
+                    win.attron(curses.A_REVERSE)
+                win.addstr(5 + i, 2, text)
+                if i == sel:
+                    win.attroff(curses.A_REVERSE)
+            if message:
+                win.addstr(6 + len(rows), 2, message[: w - 4], cp(3))
+            win.refresh()
+            win.timeout(-1)
+            ch = win.getch()
+            if ch in (ord("q"), 27):
+                break
+            if ch in (curses.KEY_UP, ord("k")):
+                sel = (sel - 1) % len(keys)
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = (sel + 1) % len(keys)
+            elif ch in (curses.KEY_ENTER, 10, 13):
+                key = keys[sel]
+                raw = prompt_input(win, f"{key} [{values[key]}]:")
+                if raw:
+                    try:
+                        values = tuning.validate({**values, key: raw})
+                        message = "alterado; pressione s para salvar"
+                    except tuning.TuningError as exc:
+                        message = f"erro: {exc}"
+            elif ch == ord("s"):
+                try:
+                    values = tuning.validate(values)
+                except tuning.TuningError as exc:
+                    message = f"erro: {exc}"
+                    continue
+                tuning.write_file(values)
+                result = service.request_restart()
+                if result is None:
+                    message = "salvo; reinicie o worker manualmente"
+                elif result:
+                    message = "salvo; restart agendado (aplica após o bloco atual)"
+                else:
+                    message = "salvo; falha ao agendar o restart"
+            elif ch == ord("r"):
+                values = dict(tuning.DEFAULTS)
+                message = "defaults carregados; s para salvar"
+    finally:
+        win.timeout(1000)
 
 
 def main(win):

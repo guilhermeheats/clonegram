@@ -86,6 +86,8 @@ também o export.
 - `status`: `done` ou `failed`.
 - `attempts`: tentativas; falhas são reprocessadas até `TGCLONE_MAX_ATTEMPTS`.
 - `tmp`: `ram` (`/dev/shm`) ou `disk`.
+- `tune`: `threads/pool/delay/limit` usados no bloco (`16/16/200ms/2`); blocos
+  anteriores a essa telemetria aparecem como `legacy` no `tgclone bench`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
 - Gravação atômica: `.tmp` + `fsync` + `rename`.

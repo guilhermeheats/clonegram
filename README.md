@@ -106,6 +106,23 @@ O unit usa `EnvironmentFile=-~/.config/tgclone/env` e
 ./tgclone.sh logs -f          # acompanha
 ```
 
+### Performance do upload
+
+```bash
+./tgclone.sh tune                        # valores efetivos, origem e limites
+./tgclone.sh tune --threads 8 --pool 16  # grava no env (merge)
+./tgclone.sh tune --threads 8 --restart  # grava e reinicia (aplica após o bloco)
+./tgclone.sh tune --reset                # remove as chaves (volta aos defaults)
+./tgclone.sh bench --last 30             # MB/s, p10/p90 e ETA por configuração
+```
+
+Chaves em `~/.config/tgclone/env`: `TGCLONE_TDL_THREADS` (1..16),
+`TGCLONE_TDL_POOL` (1..64), `TGCLONE_TDL_DELAY` (`0`, `200ms`, `1s`, `2m`) e
+`TGCLONE_TDL_LIMIT` (1..8). O default atual é `16/16/200ms/2`, medido com
+`tdl upload` em um grupo descartável; `tgclone bench` compara os blocos por
+configuração e projeta o ETA. A TUI expõe a mesma tela em
+**Performance (upload)**.
+
 ### Bootstrap e blocos
 
 ```bash

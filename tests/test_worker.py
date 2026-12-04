@@ -91,7 +91,25 @@ def test_worker_marks_done(tmp_path):
     assert state["100:001.json"]["status"] == "done"
     assert state["100:001.json"]["exit"] == 0
     assert state["100:001.json"]["timeout"] is False
-    assert "forward" in marker.read_text()
+    assert state["100:001.json"]["tune"] == "16/16/200ms/2"
+    calls = marker.read_text()
+    assert "forward" in calls
+    assert "--threads 16" in calls
+    assert "--pool 16" in calls
+    assert "--limit 2" in calls
+    assert "--delay 200ms" in calls
+    assert "tune=16/16/200ms/2" in res.stdout
+
+
+def test_worker_invalid_tuning_uses_default(tmp_path):
+    env, marker = setup(tmp_path)
+    env["TGCLONE_TDL_THREADS"] = "99"
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "aviso: tuning" in (res.stdout + res.stderr)
+    assert "--threads 16" in marker.read_text()
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["tune"] == "16/16/200ms/2"
 
 
 def test_worker_timeout(tmp_path):

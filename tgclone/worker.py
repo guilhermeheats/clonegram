@@ -7,7 +7,7 @@ import signal
 import time
 from collections import deque
 
-from . import config, paths
+from . import config, paths, tuning
 from .lock import WorkerLock
 from .state import load as load_state
 from .state import save as save_state
@@ -163,6 +163,16 @@ def run(argv=None):
         os.environ["TGCLONE_TMP_MODE"] = args.tmp_mode
     tmp_mode = os.environ.get("TGCLONE_TMP_MODE", "auto")
 
+    options, problems = tuning.effective()
+    for problem in problems:
+        print(f"aviso: tuning: {problem}; mantido o default", flush=True)
+    print(
+        f"tdl: threads={options['threads']} pool={options['pool']} "
+        f"limit={options['limit']} delay={options['delay']}",
+        flush=True,
+    )
+    tune_label = tuning.label(options)
+
     dest = str(config.require("TGCLONE_DEST_ID", config.dest_id()))
 
     if not os.path.exists(paths.MANIFEST):
@@ -315,6 +325,7 @@ def run(argv=None):
                         PART_TIMEOUT,
                         log_path,
                         dry_run=args.dry_run,
+                        options=options,
                     )
                 except OSError as exc:
                     rc, timed_out = 127, False
@@ -361,6 +372,7 @@ def run(argv=None):
                     "count": p["count"],
                     "bytes": p["bytes"],
                     "tmp": p["tmp"],
+                    "tune": tune_label,
                     "seconds": round(elapsed, 1),
                     "ts": int(time.time()),
                 }
@@ -381,7 +393,7 @@ def run(argv=None):
                 print(
                     f"{n}/{len(queue)} sid={p['sid']} part={p['part']} "
                     f"msgs={p['count']} {p['bytes'] / 1024**2:.0f}MiB "
-                    f"tmp={p['tmp']} exit={rc} err={errors} "
+                    f"tmp={p['tmp']} tune={tune_label} exit={rc} err={errors} "
                     f"{'timeout ' if timed_out else ''}{elapsed:.0f}s | "
                     f"{done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
                     flush=True,

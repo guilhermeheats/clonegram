@@ -36,14 +36,14 @@ def _set_unit(unit_name):
 
 
 def _write_env(source, dest, chat):
-    env_path = config.env_file_path()
-    os.makedirs(os.path.dirname(env_path), exist_ok=True)
-    with open(env_path, "w", encoding="utf-8") as f:
-        f.write(f"TGCLONE_SOURCE_ID={source}\n")
-        f.write(f"TGCLONE_DEST_ID={dest}\n")
-        f.write(f"TGCLONE_CHAT_ID={chat}\n")
-        f.write(f"TGCLONE_RAW_CHAT_ID={dest}\n")
-    os.chmod(env_path, 0o600)
+    config.update_env(
+        {
+            "TGCLONE_SOURCE_ID": source,
+            "TGCLONE_DEST_ID": dest,
+            "TGCLONE_CHAT_ID": chat,
+            "TGCLONE_RAW_CHAT_ID": dest,
+        }
+    )
     os.environ["TGCLONE_SOURCE_ID"] = str(source)
     os.environ["TGCLONE_DEST_ID"] = str(dest)
     os.environ["TGCLONE_CHAT_ID"] = str(chat)
