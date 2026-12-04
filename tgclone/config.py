@@ -22,6 +22,42 @@ def load_env_file(path=None):
             os.environ.setdefault(key.strip(), value.strip())
 
 
+def _line_key(line):
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        return None
+    return stripped.partition("=")[0].strip()
+
+
+def update_env(updates, remove=(), path=None):
+    """Grava chaves no env preservando comentários e chaves desconhecidas."""
+    path = path or env_file_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    lines = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+
+    pending = dict(updates)
+    out = []
+    for line in lines:
+        key = _line_key(line)
+        if key in pending:
+            out.append(f"{key}={pending.pop(key)}")
+        elif key in remove:
+            continue
+        else:
+            out.append(line)
+    out.extend(f"{key}={value}" for key, value in pending.items())
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.chmod(path, 0o600)
+    return path
+
+
 def _int(name, default=0):
     try:
         return int(os.environ.get(name, default))

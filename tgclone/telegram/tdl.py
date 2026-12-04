@@ -1,9 +1,21 @@
 import os
 import subprocess
 
+from .. import tuning
 
-def forward(part_path, dest, thread, env, timeout, log_path=None, dry_run=False):
+
+def forward(
+    part_path,
+    dest,
+    thread,
+    env,
+    timeout,
+    log_path=None,
+    dry_run=False,
+    options=None,
+):
     """Executa tdl forward; devolve (returncode, timed_out)."""
+    opts = options or tuning.effective()[0]
     cmd = [
         "tdl",
         "forward",
@@ -13,13 +25,15 @@ def forward(part_path, dest, thread, env, timeout, log_path=None, dry_run=False)
         f'{{Peer:"{dest}",Thread:{thread}}}',
         "--mode",
         "clone",
-        "--delay",
-        "200ms",
-        "--silent",
         "--threads",
-        "2",
+        str(opts["threads"]),
         "--pool",
-        "4",
+        str(opts["pool"]),
+        "--limit",
+        str(opts["limit"]),
+        "--delay",
+        str(opts["delay"]),
+        "--silent",
         "--disable-progress-ps",
     ]
     if dry_run:
