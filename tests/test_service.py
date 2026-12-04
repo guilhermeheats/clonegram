@@ -42,7 +42,7 @@ def test_stop_kills_tdl(monkeypatch):
     calls = []
     states = iter([True, False])
     monkeypatch.setattr(service, "systemd_active", lambda: False)
-    monkeypatch.setattr(service, "pid", lambda: None)
+    monkeypatch.setattr(service, "pid", lambda: 99999999)
     monkeypatch.setattr(service, "tmux_active", lambda: False)
     monkeypatch.setattr(service, "tdl_running", lambda: next(states, False))
     monkeypatch.setattr(
@@ -54,6 +54,20 @@ def test_stop_kills_tdl(monkeypatch):
     monkeypatch.setattr(service, "resume", lambda: None)
     assert service.stop() == 0
     assert ["pkill", "-TERM", "-x", "tdl"] in calls
+
+
+def test_stop_without_own_worker_does_not_pkill(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
+    monkeypatch.setattr(service, "pid", lambda: None)
+    monkeypatch.setattr(service, "tmux_active", lambda: False)
+    monkeypatch.setattr(service, "tdl_running", lambda: True)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or None
+    )
+    monkeypatch.setattr(service, "resume", lambda: None)
+    assert service.stop() == 0
+    assert calls == []
 
 
 def test_start_rejects_active_tdl(monkeypatch):
