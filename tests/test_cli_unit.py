@@ -251,3 +251,118 @@ def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "inválido" in out
     assert "resultado: 4 falha(s)" in out
+
+
+def test_cmd_tune_shows_defaults(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    for name in (
+        "TGCLONE_TDL_THREADS",
+        "TGCLONE_TDL_POOL",
+        "TGCLONE_TDL_DELAY",
+        "TGCLONE_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert cli.cmd_tune(args(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "config: 16/16/200ms/2" in out
+    assert "TGCLONE_TDL_THREADS" in out
+
+
+def test_cmd_tune_writes_values(monkeypatch, capsys, tmp_path):
+    env = tmp_path / "env"
+    env.write_text("TGCLONE_SOURCE_ID=1\n", encoding="utf-8")
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
+    monkeypatch.delenv("TGCLONE_TDL_THREADS", raising=False)
+    assert cli.cmd_tune(args(json=False, threads=8)) == 0
+    text = env.read_text(encoding="utf-8")
+    assert "TGCLONE_TDL_THREADS=8" in text
+    assert "TGCLONE_SOURCE_ID=1" in text
+    assert "aplicar com" in capsys.readouterr().out
+
+
+def test_cmd_tune_invalid_returns_error(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    assert cli.cmd_tune(args(threads=99, json=False)) == 1
+    assert "fora de" in capsys.readouterr().err
+
+
+def test_cmd_tune_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    calls = []
+    monkeypatch.setattr(
+        cli.service, "request_restart", lambda: calls.append(True) or True
+    )
+    assert cli.cmd_tune(args(threads=8, restart=True, json=False)) == 0
+    assert calls == [True]
+
+
+def test_cmd_tune_reset(monkeypatch, tmp_path):
+    env = tmp_path / "env"
+    env.write_text(
+        "TGCLONE_TDL_THREADS=8\nTGCLONE_SOURCE_ID=1\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
+    assert cli.cmd_tune(args(reset=True, restart=False, json=False)) == 0
+    text = env.read_text(encoding="utf-8")
+    assert "TGCLONE_TDL_" not in text
+    assert "TGCLONE_SOURCE_ID=1" in text
+
+
+def _bench_state():
+    return {
+        "1:001.json": {
+            "status": "done",
+            "seconds": 10,
+            "bytes": 10 * 1024**2,
+            "ts": 5,
+            "tune": "16/16/200ms/2",
+            "sid": 1,
+            "part": 1,
+        },
+        "2:001.json": {
+            "status": "done",
+            "seconds": 20,
+            "bytes": 10 * 1024**2,
+            "ts": 4,
+        },
+        "3:001.json": {"status": "failed", "seconds": 1, "bytes": 1, "ts": 6},
+    }
+
+
+def test_cmd_bench_groups(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    manifest = [{"sid": 1, "name": "001.json", "bytes": 50 * 1024**2}]
+    monkeypatch.setattr(cli, "load_state", lambda _path: _bench_state())
+    monkeypatch.setattr(cli, "_json", lambda _path, default: manifest)
+    assert cli.cmd_bench(args(last=0, json=False)) == 0
+    out = capsys.readouterr().out
+    assert "16/16/200ms/2" in out
+    assert "legacy" in out
+    assert "+100%" in out
+
+
+def test_cmd_bench_json_last(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setattr(cli, "load_state", lambda _path: _bench_state())
+    monkeypatch.setattr(cli, "_json", lambda _path, default: [])
+    assert cli.cmd_bench(args(last=1, json=True)) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert len(data) == 1
+    assert data[0]["config"] == "16/16/200ms/2"
+
+
+def test_cmd_status_shows_pending_tune(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(
+            tune="16/16/200ms/2",
+            tune_running="2/4/200ms/2",
+            tune_block="sid=1 part=2",
+        ),
+    )
+    monkeypatch.setattr(cli.tuning, "file_values", lambda: {})
+    assert cli.cmd_status(args(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "config 16/16/200ms/2" in out
+    assert "pendente de restart" in out

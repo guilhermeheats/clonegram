@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 
@@ -17,6 +18,7 @@ from . import (
     repair,
     reset,
     service,
+    tuning,
     verify,
     worker,
 )
@@ -165,6 +167,17 @@ def collect_status():
     paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
 
     percent = (done_bytes / total_bytes * 100) if total_bytes else 0
+
+    tune_values, _ = tuning.effective({**tuning.file_values(), **os.environ})
+    tune_config = tuning.label(tune_values)
+    latest = max(
+        (rec for rec in state.values() if rec.get("tune")),
+        key=lambda rec: rec.get("ts", 0),
+        default=None,
+    )
+    tune_running = latest["tune"] if latest else ""
+    tune_block = f"sid={latest.get('sid')} part={latest.get('part')}" if latest else ""
+
     return {
         "running": running,
         "paused": paused,
@@ -181,6 +194,9 @@ def collect_status():
         "percent": round(percent, 2),
         "failed_parts": failed,
         "last": last,
+        "tune": tune_config,
+        "tune_running": tune_running,
+        "tune_block": tune_block,
     }
 
 
@@ -205,9 +221,217 @@ def cmd_status(args):
             f"{st['total_bytes'] / 1024**4:.2f} TiB"
         )
         print(f"falhas:   {st['failed_parts']} partes")
+        if st.get("tune"):
+            origin = "env" if tuning.file_values() else "default"
+            print(f"upload:   config {st['tune']} ({origin})")
+            running = st.get("tune_running")
+            if running and running != st["tune"]:
+                print(
+                    f"upload:   rodando {running} "
+                    f"({st.get('tune_block', '')}) — pendente de restart"
+                )
         if st["last"]:
             print(f"ultima:   {st['last']}")
     return 0 if st["running"] else 1
+
+
+def _tune_origin(key):
+    if tuning.ENV[key] in tuning.file_values():
+        return "arquivo"
+    if os.environ.get(tuning.ENV[key]):
+        return "ambiente"
+    return "default"
+
+
+def _tune_apply_or_report(restart):
+    if restart:
+        result = service.request_restart()
+        if result is None:
+            print(
+                "unit systemd ausente; reinicie o worker manualmente",
+                file=sys.stderr,
+            )
+            return 1
+        if not result:
+            print("erro: não foi possível agendar o restart", file=sys.stderr)
+            return 1
+        print("restart agendado; aplica após o bloco atual")
+        return 0
+    print("aplicar com: tgclone restart  (ou use --restart)")
+    return 0
+
+
+def cmd_tune(args):
+    config.load_env_file()
+    restart = getattr(args, "restart", False)
+    as_json = getattr(args, "json", False)
+
+    if getattr(args, "reset", False):
+        tuning.reset_file()
+        for name in tuning.ENV.values():
+            os.environ.pop(name, None)
+        if as_json:
+            data = {"values": tuning.DEFAULTS}
+            if restart:
+                data["restarted"] = bool(service.request_restart())
+            print(json.dumps(data))
+            return 0
+        print("tuning removido; defaults: " + tuning.label(tuning.DEFAULTS))
+        return _tune_apply_or_report(restart)
+
+    changes = {
+        "threads": getattr(args, "threads", None),
+        "pool": getattr(args, "pool", None),
+        "delay": getattr(args, "delay", None),
+        "limit": getattr(args, "limit", None),
+    }
+    changes = {key: value for key, value in changes.items() if value is not None}
+
+    if changes:
+        values = tuning.effective()[0]
+        values.update(changes)
+        try:
+            values = tuning.validate(values)
+        except tuning.TuningError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 1
+        tuning.write_file(values)
+        for key, value in values.items():
+            os.environ[tuning.ENV[key]] = str(value)
+        if as_json:
+            data = {"values": values}
+            if restart:
+                data["restarted"] = bool(service.request_restart())
+            print(json.dumps(data))
+            return 0
+        print("salvo: " + tuning.label(values))
+        return _tune_apply_or_report(restart)
+
+    if restart:
+        rc = _tune_apply_or_report(True)
+        if rc:
+            return rc
+
+    values, problems = tuning.effective()
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "values": values,
+                    "defaults": tuning.DEFAULTS,
+                    "limits": tuning.LIMITS,
+                    "origins": {key: _tune_origin(key) for key in tuning.DEFAULTS},
+                    "problems": problems,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    print("config: " + tuning.label(values))
+    for key in tuning.DEFAULTS:
+        low, high = tuning.LIMITS.get(key, (0, 0))
+        limits = f"{low}..{high}" if key in tuning.LIMITS else "livre"
+        print(
+            f"  {key:<8} {str(values[key]):<8} {_tune_origin(key):<9} "
+            f"{limits:<8} {tuning.ENV[key]}"
+        )
+    for problem in problems:
+        print(f"aviso: {problem}")
+    return 0
+
+
+def _percentile(values, q):
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    index = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * q))))
+    return ordered[index]
+
+
+def cmd_bench(args):
+    config.load_env_file()
+    state = load_state(paths.STATE)
+    manifest = _json(paths.MANIFEST, [])
+    if not isinstance(manifest, list):
+        manifest = []
+
+    records = []
+    for key, rec in state.items():
+        seconds = rec.get("seconds") or 0
+        if rec.get("status") != "done" or seconds <= 0:
+            continue
+        records.append((rec.get("ts", 0), key, rec))
+    records.sort(reverse=True)
+    if getattr(args, "last", 0):
+        records = records[: args.last]
+
+    groups = {}
+    for _, _key, rec in records:
+        cfg = rec.get("tune") or "legacy"
+        mbps = rec.get("bytes", 0) / 1024**2 / rec["seconds"]
+        groups.setdefault(cfg, []).append((mbps, rec.get("bytes", 0)))
+
+    total = sum(part.get("bytes", 0) for part in manifest)
+    done_bytes = sum(
+        part.get("bytes", 0)
+        for part in manifest
+        if state.get(f"{part['sid']}:{part['name']}", {}).get("status") == "done"
+    )
+    remaining = max(total - done_bytes, 0)
+
+    legacy = (
+        statistics.median([m for m, _ in groups["legacy"]])
+        if groups.get("legacy")
+        else 0
+    )
+    rows = []
+    for cfg, items in groups.items():
+        values = [mbps for mbps, _ in items]
+        median = statistics.median(values)
+        eta_hours = remaining / (median * 1024**2) / 3600 if median else 0
+        rows.append(
+            {
+                "config": cfg,
+                "n": len(values),
+                "mbps": round(median, 2),
+                "p10": round(_percentile(values, 0.1), 2),
+                "p90": round(_percentile(values, 0.9), 2),
+                "gib": round(sum(bytes_ for _, bytes_ in items) / 1024**3, 1),
+                "eta_hours": round(eta_hours, 1),
+                "delta_pct": (
+                    round((median / legacy - 1) * 100, 1)
+                    if legacy and cfg != "legacy"
+                    else None
+                ),
+            }
+        )
+    rows.sort(key=lambda row: row["mbps"], reverse=True)
+
+    if getattr(args, "json", False):
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
+    if not rows:
+        print("sem blocos concluídos com segundos registrados")
+        return 0
+
+    header = (
+        f"{'config':<16}{'n':>4}{'MB/s':>8}{'p10':>7}{'p90':>7}"
+        f"{'GiB':>10}{'ETA':>9}{'vs legacy':>11}"
+    )
+    print(header)
+    for row in rows:
+        eta = (
+            f"{row['eta_hours'] / 24:.1f}d"
+            if row["eta_hours"] >= 48
+            else f"{row['eta_hours']:.0f}h"
+        )
+        delta = "—" if row["delta_pct"] is None else f"{row['delta_pct']:+.0f}%"
+        print(
+            f"{row['config']:<16}{row['n']:>4}{row['mbps']:>8.2f}"
+            f"{row['p10']:>7.2f}{row['p90']:>7.2f}{row['gib']:>10.1f}"
+            f"{eta:>9}{delta:>11}"
+        )
+    return 0
 
 
 def cmd_pause(args):
@@ -385,6 +609,15 @@ def cmd_doctor(_args):
             fail(f"TGCLONE_CHAT_ID/TGCLONE_RAW_CHAT_ID vazios em {env_file}")
     else:
         fail(f"env ausente: {env_file}")
+
+    tune_values, tune_problems = tuning.effective(
+        {**tuning.file_values(), **os.environ}
+    )
+    if tune_problems:
+        for problem in tune_problems:
+            warn(f"tuning: {problem}")
+    else:
+        ok(f"tuning: {tuning.label(tune_values)}")
 
     bot = None
     if os.path.exists(token_file) and os.path.getsize(token_file) > 0:
@@ -583,6 +816,21 @@ def main(argv=None):
     p.add_argument("-y", "--yes", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_deploy)
+
+    p = sub.add_parser("tune")
+    p.add_argument("--threads", type=int)
+    p.add_argument("--pool", type=int)
+    p.add_argument("--delay")
+    p.add_argument("--limit", type=int)
+    p.add_argument("--reset", action="store_true")
+    p.add_argument("--restart", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_tune)
+
+    p = sub.add_parser("bench")
+    p.add_argument("--last", type=int, default=0)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("tui")
     p.set_defaults(func=cmd_tui)
