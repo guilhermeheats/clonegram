@@ -24,6 +24,17 @@ def test_deps_fail_without_tdl(monkeypatch):
         install._deps()
 
 
+def test_write_env_preserves_tuning_keys(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    env.write_text("TGCLONE_TDL_THREADS=8\n", encoding="utf-8")
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
+    install._write_env("1", "2", "-1003")
+    text = env.read_text(encoding="utf-8")
+    assert "TGCLONE_TDL_THREADS=8" in text
+    assert "TGCLONE_SOURCE_ID=1" in text
+    assert "TGCLONE_CHAT_ID=-1003" in text
+
+
 def test_unit_text_uses_repo_base_and_tmp_mode(tmp_path, monkeypatch):
     template = tmp_path / "tgclone.service"
     template.write_text(
