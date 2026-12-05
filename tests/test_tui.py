@@ -256,21 +256,11 @@ def test_run_selected_deploy_cancel(monkeypatch):
     assert seen == []
 
 
-def test_run_selected_bootstrap_no_split(monkeypatch):
+def test_run_selected_bootstrap_opens_screen(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: False)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "bootstrap")
-    assert seen == [["bootstrap", "--no-split"]]
-
-
-def test_run_selected_bootstrap_invalid_size(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "x")
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "bootstrap")
-    assert seen == []
+    monkeypatch.setattr(tui, "bootstrap_screen", lambda win: seen.append(True))
+    assert tui.run_selected(None, "bootstrap") is True
+    assert seen == [True]
 
 
 def test_run_selected_deep(monkeypatch):
@@ -282,14 +272,57 @@ def test_run_selected_deep(monkeypatch):
     assert seen == [["deep-verify", "123", "-y"]]
 
 
-def test_bootstrap_action_passes_split(monkeypatch):
-    seen = []
-    answers = iter(["2", "500"])
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
+def test_bootstrap_rows():
+    assert tui.bootstrap_rows(True, "2", "GiB") == [
+        ("Dividir", "Sim"),
+        ("Tamanho", "2 GiB"),
+        ("Unidade", "GiB"),
+    ]
+    assert tui.bootstrap_rows(False, "2", "GiB") == [
+        ("Dividir", "Não"),
+        ("Tamanho", "-"),
+        ("Unidade", "-"),
+    ]
+
+
+def test_bootstrap_preview_builds_command(monkeypatch):
+    seen = {}
+
+    class Result:
+        returncode = 0
+        stdout = '{"blocks": 2}'
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        return Result()
+
+    monkeypatch.setattr(tui.subprocess, "run", fake_run)
+    assert tui._bootstrap_preview("2GiB", True) == {"blocks": 2}
+    cmd = seen["cmd"]
+    assert "--dry-run" in cmd and "--json" in cmd
+    assert cmd[cmd.index("--size") + 1] == "2GiB"
+    assert "--no-split" not in cmd
+
+    tui._bootstrap_preview("2GiB", False)
+    assert "--no-split" in seen["cmd"]
+
+
+def test_bootstrap_apply_adds_yes(monkeypatch):
+    calls = []
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: next(answers))
-    tui.run_selected(None, "bootstrap")
-    assert seen == [["bootstrap", "--split", "--block-gb", "2", "--block-mb", "500"]]
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui._bootstrap_apply(None, "2GiB", True, {"needs_yes": True, "done_affected": 2})
+    assert calls == [["bootstrap", "--split", "--size", "2GiB", "-y"]]
+    tui._bootstrap_apply(None, "2GiB", False, {"needs_yes": False})
+    assert calls[-1] == ["bootstrap", "--no-split"]
+
+
+def test_bootstrap_screen_small(monkeypatch):
+    monkeypatch.setattr(tui, "_bootstrap_preview", lambda target, split: {"blocks": 2})
+    win = StrictWin(size=(10, 40), keys=[ord("q")])
+    tui.bootstrap_screen(win)
+    assert win.timeouts[-1] == 1000
 
 
 def test_repair_action_does_not_force_extras(monkeypatch):
