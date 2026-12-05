@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 
-from . import deploy, paths, service, tuning
+from . import deploy, paths, service, sizes, tuning
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -588,26 +588,7 @@ def run_selected(win, key):
         return True
 
     if key == "bootstrap":
-        split = confirm(win, "Dividir em blocos?")
-        if split:
-            gb = prompt_input(win, "Bloco em GB [1]:") or "1"
-            mb = prompt_input(win, "Bloco em MB [0]:") or "0"
-            if not gb.isdigit() or not mb.isdigit():
-                return True
-            run_action(
-                win,
-                "bootstrap",
-                [
-                    "bootstrap",
-                    "--split",
-                    "--block-gb",
-                    gb,
-                    "--block-mb",
-                    mb,
-                ],
-            )
-        else:
-            run_action(win, "bootstrap", ["bootstrap", "--no-split"])
+        bootstrap_screen(win)
         return True
 
     sid = prompt_input(win, "sid do tópico:")
@@ -713,6 +694,196 @@ def perf_screen(win):
             elif ch == ord("r"):
                 values = dict(tuning.DEFAULTS)
                 message = "defaults carregados; s para salvar"
+    finally:
+        win.timeout(1000)
+
+
+def _bootstrap_preview(target, split):
+    if split:
+        cmd = [
+            sys.executable,
+            "-m",
+            "tgclone",
+            "bootstrap",
+            "--dry-run",
+            "--json",
+            "--size",
+            target,
+        ]
+    else:
+        cmd = [
+            sys.executable,
+            "-m",
+            "tgclone",
+            "bootstrap",
+            "--dry-run",
+            "--json",
+            "--no-split",
+        ]
+    proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
+    if proc.returncode != 0:
+        lines = (proc.stderr or proc.stdout).strip().splitlines()
+        return {"error": lines[-1] if lines else f"exit {proc.returncode}"}
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as exc:
+        return {"error": f"json inválido: {exc}"}
+
+
+def bootstrap_rows(split, size_num, unit):
+    return [
+        ("Dividir", "Sim" if split else "Não"),
+        ("Tamanho", f"{size_num} {unit}" if split else "-"),
+        ("Unidade", unit if split else "-"),
+    ]
+
+
+def _bootstrap_apply(win, target, split, preview):
+    if preview.get("error"):
+        return
+    if split:
+        detail = f"Aplicar bootstrap {target}? Reescreve o manifesto."
+    else:
+        detail = "Aplicar bootstrap SEM dividir? Reescreve o manifesto."
+    if preview.get("done_affected"):
+        detail += f"\n{preview['done_affected']} bloco(s) done serão refeitos."
+    if preview.get("needs_yes"):
+        detail += "\nIsso exige -y."
+    if not confirm(win, detail):
+        return
+    argv = ["bootstrap", "--split" if split else "--no-split"]
+    if split:
+        argv += ["--size", target]
+    if preview.get("needs_yes"):
+        argv.append("-y")
+    run_action(win, "bootstrap", argv)
+
+
+def bootstrap_screen(win):
+    split = True
+    size_num = "2"
+    unit = "GiB"
+    sel = 0
+    preview = None
+    computing = False
+    results = queue.Queue()
+
+    def start_preview():
+        nonlocal computing
+        computing = True
+        target = f"{size_num}{unit}"
+        threading.Thread(
+            target=lambda: results.put(_bootstrap_preview(target, split)),
+            daemon=True,
+        ).start()
+
+    start_preview()
+    try:
+        while True:
+            while True:
+                try:
+                    preview = results.get_nowait()
+                    computing = False
+                except queue.Empty:
+                    break
+            win.erase()
+            h, w = screen_size(win)
+            header(win, "Bootstrap / blocos")
+            safe_addstr(
+                win,
+                2,
+                2,
+                "Enter edita | p prévia | s aplica | q volta",
+                curses.A_DIM,
+            )
+            for i, (label, value) in enumerate(bootstrap_rows(split, size_num, unit)):
+                attr = curses.A_REVERSE if i == sel else 0
+                safe_addstr(win, 4 + i, 2, f" {label:<8} {value:<12} ", attr)
+
+            if computing:
+                safe_addstr(win, 8, 2, "calculando prévia…", cp(3))
+            elif preview and preview.get("error"):
+                safe_addstr(win, 8, 2, preview["error"], cp(2))
+            elif preview:
+                safe_addstr(
+                    win,
+                    8,
+                    2,
+                    f"Prévia: {preview.get('size_human', '?')} | "
+                    f"{preview.get('blocks', 0)} blocos em "
+                    f"{preview.get('topics', 0)} tópicos",
+                )
+                safe_addstr(
+                    win,
+                    9,
+                    2,
+                    f"min {sizes.format_size(preview.get('min', 0))} | "
+                    f"mediana {sizes.format_size(preview.get('median', 0))} | "
+                    f"max {sizes.format_size(preview.get('max', 0))}",
+                )
+                if preview.get("over_4gib"):
+                    safe_addstr(
+                        win,
+                        10,
+                        2,
+                        f"{preview['over_4gib']} bloco(s) >4GiB (álbum)",
+                        cp(3),
+                    )
+                if preview.get("done_affected"):
+                    safe_addstr(
+                        win,
+                        11,
+                        2,
+                        f"impacto: {preview['done_affected']} done em "
+                        f"{preview.get('changed_sids', 0)} tópico(s)",
+                        cp(2),
+                    )
+                else:
+                    safe_addstr(
+                        win, 11, 2, "impacto: nenhum bloco done afetado", curses.A_DIM
+                    )
+
+            safe_addstr(
+                win,
+                h - 1,
+                0,
+                " ↑↓ escolhe   Enter edita   s aplica   q volta ",
+                curses.A_REVERSE,
+            )
+            win.refresh()
+            win.timeout(100)
+            ch = win.getch()
+            if ch == -1:
+                continue
+            if ch in (ord("q"), 27):
+                break
+            if ch in (curses.KEY_UP, ord("k")):
+                sel = (sel - 1) % 3
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = (sel + 1) % 3
+            elif ch in (curses.KEY_ENTER, 10, 13):
+                if sel == 0:
+                    split = not split
+                    start_preview()
+                elif sel == 1 and split:
+                    raw = prompt_input(win, f"Tamanho ({unit}):")
+                    if raw:
+                        try:
+                            sizes.parse_size(f"{raw}{unit}")
+                        except ValueError:
+                            continue
+                        size_num = raw
+                        start_preview()
+                elif sel == 2 and split:
+                    unit = "MiB" if unit == "GiB" else "GiB"
+                    start_preview()
+            elif ch == ord("u") and split:
+                unit = "MiB" if unit == "GiB" else "GiB"
+                start_preview()
+            elif ch == ord("p"):
+                start_preview()
+            elif ch == ord("s") and preview and not computing:
+                _bootstrap_apply(win, f"{size_num}{unit}", split, preview)
     finally:
         win.timeout(1000)
 
