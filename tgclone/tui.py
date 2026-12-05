@@ -90,138 +90,272 @@ def cp(pair):
         return 0
 
 
+def screen_size(win):
+    try:
+        h, w = win.getmaxyx()
+    except curses.error:
+        return 0, 0
+    return max(0, h), max(0, w)
+
+
+def safe_addstr(win, y, x, text, attr=0):
+    h, w = screen_size(win)
+    if h == 0 or w == 0 or y < 0 or x < 0 or y >= h or x >= w:
+        return False
+    limit = (w - x - 1) if y == h - 1 else (w - x)
+    if limit <= 0:
+        return False
+    try:
+        win.addstr(y, x, text[:limit], attr)
+        return True
+    except curses.error:
+        return False
+
+
+def safe_addch(win, y, x, ch):
+    h, w = screen_size(win)
+    if y < 0 or x < 0 or y >= h or x >= w or (y == h - 1 and x == w - 1):
+        return
+    try:
+        win.addch(y, x, ch)
+    except curses.error:
+        pass
+
+
+def safe_hline(win, y, x, ch, n):
+    h, w = screen_size(win)
+    if n <= 0 or x < 0 or y < 0 or y >= h:
+        return
+    n = min(n, w - x - (1 if y == h - 1 else 0))
+    if n <= 0:
+        return
+    try:
+        win.hline(y, x, ch, n)
+    except curses.error:
+        pass
+
+
+def safe_vline(win, y, x, ch, n):
+    h, w = screen_size(win)
+    if n <= 0 or x < 0 or x >= w or y < 0 or y >= h:
+        return
+    n = min(n, h - y)
+    try:
+        win.vline(y, x, ch, n)
+    except curses.error:
+        pass
+
+
 def header(win, text):
-    h, w = win.getmaxyx()
-    win.attron(curses.A_REVERSE)
-    win.addstr(0, 0, (" " + text)[: w - 1].ljust(w - 1))
-    win.attroff(curses.A_REVERSE)
+    h, w = screen_size(win)
+    if w <= 1:
+        return
+    safe_addstr(win, 0, 0, (" " + text).ljust(w - 1), curses.A_REVERSE)
 
 
 def box(win, y, x, h, w, title):
-    if h < 2 or w < 4:
+    sh, sw = screen_size(win)
+    if h < 2 or w < 4 or y < 0 or x < 0 or y + h > sh or x + w > sw:
         return
-    win.attron(cp(4))
-    win.hline(y, x, curses.ACS_HLINE, w)
-    win.hline(y + h - 1, x, curses.ACS_HLINE, w)
-    win.vline(y, x, curses.ACS_VLINE, h)
-    win.vline(y, x + w - 1, curses.ACS_VLINE, h)
-    win.addch(y, x, curses.ACS_ULCORNER)
-    win.addch(y, x + w - 1, curses.ACS_URCORNER)
-    win.addch(y + h - 1, x, curses.ACS_LLCORNER)
-    win.addch(y + h - 1, x + w - 1, curses.ACS_LRCORNER)
-    if title:
-        win.addstr(y, x + 2, f" {title} "[: w - 4])
-    win.attroff(cp(4))
+    color = cp(4)
+    try:
+        win.attron(color)
+        safe_hline(win, y, x, curses.ACS_HLINE, w)
+        safe_hline(win, y + h - 1, x, curses.ACS_HLINE, w)
+        safe_vline(win, y, x, curses.ACS_VLINE, h)
+        safe_vline(win, y, x + w - 1, curses.ACS_VLINE, h)
+        safe_addch(win, y, x, curses.ACS_ULCORNER)
+        safe_addch(win, y, x + w - 1, curses.ACS_URCORNER)
+        safe_addch(win, y + h - 1, x, curses.ACS_LLCORNER)
+        safe_addch(win, y + h - 1, x + w - 1, curses.ACS_LRCORNER)
+        if title:
+            safe_addstr(win, y, x + 2, f" {title} "[: w - 4])
+    finally:
+        try:
+            win.attroff(color)
+        except curses.error:
+            pass
+
+
+def layout(h, n_actions=None):
+    n = len(ACTIONS) if n_actions is None else n_actions
+    if h < 6:
+        return {
+            "mode": "min",
+            "status": (1, 1),
+            "actions": (0, 0),
+            "log": (0, 0),
+        }
+    if h >= 16:
+        status = (2, 9)
+        actions_y = 11
+        actions_h = max(3, min(n + 2, h - 1 - actions_y))
+        log_y = actions_y + actions_h
+        log_h = h - 1 - log_y
+        if log_h < 5:
+            log_h = 0
+        return {
+            "mode": "full",
+            "status": status,
+            "actions": (actions_y, actions_h),
+            "log": (log_y, log_h),
+        }
+    lines = min(5, max(1, h - 6))
+    actions_y = 1 + lines
+    actions_h = max(3, h - 1 - actions_y)
+    return {
+        "mode": "compact",
+        "status": (1, lines),
+        "actions": (actions_y, actions_h),
+        "log": (0, 0),
+    }
+
+
+def action_window(sel, visible, total):
+    if visible <= 0 or total <= 0:
+        return 0, 0
+    visible = min(visible, total)
+    start = min(max(0, sel - visible + 1), max(0, total - visible))
+    return start, visible
+
+
+def status_lines(st, w, full):
+    if st["running"] and st["paused"]:
+        status, attr = "PAUSADO", cp(3) | curses.A_BOLD
+    elif st["running"]:
+        status, attr = "RODANDO", cp(1) | curses.A_BOLD
+    else:
+        status, attr = "PARADO", cp(2) | curses.A_BOLD
+    uptime = f"  ({st['uptime']})" if st.get("uptime") else ""
+    worker = (f"Worker: {status}{uptime}", attr)
+
+    pct = (st["done_bytes"] / TOTAL_BYTES * 100) if TOTAL_BYTES else 0
+    if full and w >= 40:
+        barw = max(10, w - 34)
+        filled = int(pct / 100 * barw)
+        bar = "#" * filled + "-" * (barw - filled)
+        progress = (f"Progresso: [{bar}] {pct:5.2f}%", 0)
+    elif w >= 40:
+        progress = (f"Progresso: {pct:5.2f}% ({st['done']}/{TOTAL_PARTS})", 0)
+    else:
+        progress = (f"Progresso: {pct:5.2f}%", 0)
+
+    failures = (f"Falhas: {st['failed']}", cp(2) if st["failed"] else cp(1))
+    tune = st.get("tune")
+    upload = ("", 0)
+    if tune:
+        running = st.get("tune_running")
+        extra = f" (rodando {running})" if running and running != tune else ""
+        upload = (f"Upload: {tune}{extra}", curses.A_DIM)
+
+    part = st.get("part") or "-"
+    tmp = f"  (temp: {st['tmp']})" if st.get("tmp") else ""
+    part_line = (f"Parte atual: {part}{tmp}", 0)
+
+    if full:
+        if st.get("paused"):
+            hint = ("worker pausado", cp(3))
+        elif st.get("running"):
+            hint = (
+                "use 'Pausar' antes de inspecionar sem duplicar blocos",
+                curses.A_DIM,
+            )
+        else:
+            hint = ("worker parado", cp(3))
+        return [
+            worker,
+            progress,
+            (
+                f"{st['done']}/{TOTAL_PARTS} blocos | "
+                f"{human(st['done_bytes'])} / {human(TOTAL_BYTES)}",
+                0,
+            ),
+            part_line,
+            failures,
+            hint,
+            upload,
+        ]
+
+    lines = [worker, progress, failures, upload, part_line]
+    return [(text, attr) for text, attr in lines if text]
 
 
 def draw_main(win, st, sel):
     win.erase()
-    h, w = win.getmaxyx()
+    h, w = screen_size(win)
+    if h <= 0 or w <= 0:
+        return
     header(win, "tgclone — gerenciador do clone do Telegram")
+    if h < 4:
+        win.refresh()
+        return
 
-    sy, sh_ = 2, 9
-    box(win, sy, 1, sh_, w - 2, "Status")
-
-    if st["running"] and st["paused"]:
-        status = "PAUSADO"
-        attr = cp(3) | curses.A_BOLD
-    elif st["running"]:
-        status = "RODANDO"
-        attr = cp(1) | curses.A_BOLD
-    else:
-        status = "PARADO"
-        attr = cp(2) | curses.A_BOLD
-    uptime = f"  ({st['uptime']})" if st["uptime"] else ""
-    win.addstr(sy + 1, 3, f"Worker: {status}{uptime}"[: w - 4], attr)
-
-    pct = (st["done_bytes"] / TOTAL_BYTES * 100) if TOTAL_BYTES else 0
-    barw = max(10, w - 34)
-    filled = int(pct / 100 * barw)
-    bar = "#" * filled + "-" * (barw - filled)
-    win.addstr(sy + 2, 3, f"Progresso: [{bar}] {pct:5.2f}%"[: w - 4])
-    win.addstr(
-        sy + 3,
-        3,
-        (
-            f"{st['done']}/{TOTAL_PARTS} blocos | "
-            f"{human(st['done_bytes'])} / {human(TOTAL_BYTES)}"
-        )[: w - 4],
-    )
-
-    part = st["part"] or "-"
-    tmp = f"  (temp: {st['tmp']})" if st["tmp"] else ""
-    win.addstr(sy + 4, 3, f"Parte atual: {part}{tmp}"[: w - 4])
-
-    fail_attr = cp(2) if st["failed"] else cp(1)
-    win.addstr(sy + 5, 3, f"Falhas: {st['failed']}"[: w - 4], fail_attr)
-
-    if st["paused"]:
-        win.addstr(sy + 6, 3, "worker pausado"[: w - 4], cp(3))
-    elif st["running"]:
-        win.addstr(
-            sy + 6,
-            3,
-            "use 'Pausar' antes de inspecionar sem duplicar blocos"[: w - 4],
-            curses.A_DIM,
-        )
-    else:
-        win.addstr(sy + 6, 3, "worker parado"[: w - 4], cp(3))
-
-    if st.get("tune"):
-        running = st.get("tune_running")
-        extra = f" (rodando {running})" if running and running != st["tune"] else ""
-        win.addstr(sy + 7, 3, f"Upload: {st['tune']}{extra}"[: w - 4], curses.A_DIM)
-
-    my = sy + sh_
-    mh = len(ACTIONS) + 2
-    box(win, my, 1, mh, w - 2, "Ações")
-    for i, (label, _) in enumerate(ACTIONS):
-        y = my + 1 + i
-        if y >= my + mh - 1:
-            break
-        text = f" {label} "[: w - 6].ljust(w - 6)
-        if i == sel:
-            win.attron(curses.A_REVERSE)
-            win.addstr(y, 3, text)
-            win.attroff(curses.A_REVERSE)
+    spec = layout(h)
+    sy, sh_ = spec["status"]
+    if sh_ > 0:
+        if spec["mode"] == "full":
+            box(win, sy, 1, sh_, w - 2, "Status")
+            for i, (text, attr) in enumerate(status_lines(st, w, True)[: sh_ - 2]):
+                safe_addstr(win, sy + 1 + i, 3, text, attr)
         else:
-            win.addstr(y, 3, text)
+            for i, (text, attr) in enumerate(status_lines(st, w, False)[:sh_]):
+                safe_addstr(win, sy + i, 1, text, attr)
 
-    ly = my + mh
-    lh = h - ly - 1
-    if lh >= 4:
+    ay, ah = spec["actions"]
+    if ah >= 3:
+        box(win, ay, 1, ah, w - 2, "Ações")
+        start, visible = action_window(sel, ah - 2, len(ACTIONS))
+        for i in range(visible):
+            idx = start + i
+            attr = curses.A_REVERSE if idx == sel else 0
+            safe_addstr(win, ay + 1 + i, 3, f" {ACTIONS[idx][0]} ", attr)
+
+    ly, lh = spec["log"]
+    if lh >= 5:
         box(win, ly, 1, lh, w - 2, "Log")
         for i, line in enumerate(st["tail"][-(lh - 2) :]):
-            win.addstr(ly + 1 + i, 3, line[: w - 6], curses.A_DIM)
+            safe_addstr(win, ly + 1 + i, 3, line, curses.A_DIM)
 
-    win.addstr(
+    safe_addstr(
+        win,
         h - 1,
         0,
-        " ↑↓/jk navega   Enter executa   r atualiza   q sai "[: w - 1],
+        " ↑↓/jk navega   Enter executa   r atualiza   q sai ",
         curses.A_REVERSE,
     )
     win.refresh()
 
 
 def prompt_input(win, label):
-    h, w = win.getmaxyx()
-    curses.echo()
-    curses.curs_set(1)
-    win.timeout(-1)
-    win.addstr(h - 2, 1, (label + " ")[: w - 2])
-    win.clrtoeol()
-    win.addstr(h - 1, 1, "> ")
-    win.clrtoeol()
-    win.refresh()
+    h, w = screen_size(win)
+    if h < 3 or w < 8:
+        return ""
     try:
-        raw = win.getstr(h - 1, 3, 40)
+        curses.echo()
+        curses.curs_set(1)
+        win.timeout(-1)
+        safe_addstr(win, h - 2, 1, (label + " ")[: w - 2])
+        try:
+            win.clrtoeol()
+        except curses.error:
+            pass
+        safe_addstr(win, h - 1, 1, "> ")
+        try:
+            win.clrtoeol()
+        except curses.error:
+            pass
+        win.refresh()
+        raw = win.getstr(h - 1, 3, max(1, min(40, w - 3)))
         return raw.decode("utf-8", "replace").strip()
     except Exception:
         return ""
     finally:
-        curses.noecho()
-        curses.curs_set(0)
-        win.timeout(1000)
+        try:
+            curses.noecho()
+            curses.curs_set(0)
+            win.timeout(1000)
+        except Exception:
+            pass
 
 
 def confirm(win, msg):
@@ -235,19 +369,15 @@ def choose(win, title, options):
         while True:
             win.erase()
             header(win, title)
-            h, w = win.getmaxyx()
+            h, w = screen_size(win)
             for i, (_, label) in enumerate(options):
                 y = 2 + i
                 if y >= h - 1:
                     break
-                text = f" {label} "[: w - 2].ljust(w - 2)
-                if i == sel:
-                    win.attron(curses.A_REVERSE)
-                    win.addstr(y, 0, text)
-                    win.attroff(curses.A_REVERSE)
-                else:
-                    win.addstr(y, 0, text)
-            win.addstr(h - 1, 0, " ↑↓ Enter   q cancela "[: w - 1], curses.A_REVERSE)
+                text = f" {label} "[: max(0, w - 2)].ljust(max(0, w - 2))
+                attr = curses.A_REVERSE if i == sel else 0
+                safe_addstr(win, y, 0, text, attr)
+            safe_addstr(win, h - 1, 0, " ↑↓ Enter   q cancela ", curses.A_REVERSE)
             win.refresh()
             ch = win.getch()
             if ch in (ord("q"), 27):
@@ -263,7 +393,6 @@ def choose(win, title, options):
 
 
 def run_action(win, title, argv):
-    h, w = win.getmaxyx()
     win.timeout(200)
     try:
         proc = subprocess.Popen(
@@ -277,8 +406,9 @@ def run_action(win, title, argv):
     except Exception as e:
         win.erase()
         header(win, title)
-        win.addstr(2, 2, f"erro ao executar: {e}"[: w - 3])
-        win.addstr(h - 1, 0, " enter para voltar ", curses.A_REVERSE)
+        h, w = screen_size(win)
+        safe_addstr(win, 2, 2, f"erro ao executar: {e}")
+        safe_addstr(win, h - 1, 0, " enter para voltar ", curses.A_REVERSE)
         win.timeout(-1)
         win.getch()
         win.timeout(1000)
@@ -314,18 +444,18 @@ def run_action(win, title, argv):
 
         win.erase()
         header(win, title)
+        h, w = screen_size(win)
         maxl = max(1, h - 4)
         for i, line in enumerate(list(lines)[-maxl:]):
-            try:
-                win.addstr(2 + i, 1, line[: w - 2])
-            except curses.error:
-                pass
-        win.addstr(
+            safe_addstr(win, 2 + i, 1, line)
+        safe_addstr(
+            win,
             h - 2,
             1,
-            f"tempo: {int(time.time() - started)}s   (Ctrl+C cancela)"[: w - 2],
+            f"tempo: {int(time.time() - started)}s   (Ctrl+C cancela)",
         )
-        win.addstr(
+        safe_addstr(
+            win,
             h - 1,
             0,
             " executando... " if proc.poll() is None else " enter para voltar ",
@@ -333,6 +463,8 @@ def run_action(win, title, argv):
         )
         win.refresh()
         ch = win.getch()
+        if ch == curses.KEY_RESIZE:
+            continue
         if ch == 3 and proc.poll() is None:
             proc.terminate()
             canceled = True
@@ -354,15 +486,13 @@ def run_action(win, title, argv):
     win.timeout(-1)
     win.erase()
     header(win, title)
+    h, w = screen_size(win)
     maxl = max(1, h - 4)
     for i, line in enumerate(list(lines)[-maxl:]):
-        try:
-            win.addstr(2 + i, 1, line[: w - 2])
-        except curses.error:
-            pass
+        safe_addstr(win, 2 + i, 1, line)
     msg = "cancelado" if canceled else f"concluído (exit {proc.returncode})"
-    win.addstr(h - 2, 1, msg)
-    win.addstr(h - 1, 0, " enter para voltar ", curses.A_REVERSE)
+    safe_addstr(win, h - 2, 1, msg)
+    safe_addstr(win, h - 1, 0, " enter para voltar ", curses.A_REVERSE)
     win.refresh()
     win.getch()
     win.timeout(1000)
@@ -391,24 +521,25 @@ def pager(win):
         lines = ["sem log"]
     if not lines:
         lines = ["log vazio"]
-    h, w = win.getmaxyx()
-    page = max(1, h - 2)
-    top = max(0, len(lines) - page)
+    h, _ = screen_size(win)
+    top = max(0, len(lines) - max(1, h - 2))
     win.timeout(-1)
     while True:
+        h, w = screen_size(win)
+        page = max(1, h - 2)
+        top = min(top, max(0, len(lines) - page))
         win.erase()
         header(win, "log — ↑↓/PgUp/PgDn, q volta")
         for i, line in enumerate(lines[top : top + page]):
-            try:
-                win.addstr(i + 1, 0, line[: w - 1])
-            except curses.error:
-                pass
+            safe_addstr(win, i + 1, 0, line)
         footer = f" {top + 1}-{min(top + page, len(lines))}/{len(lines)} "
-        win.addstr(h - 1, 0, footer[: w - 1].ljust(w - 1), curses.A_REVERSE)
+        safe_addstr(win, h - 1, 0, footer, curses.A_REVERSE)
         win.refresh()
         ch = win.getch()
         if ch in (ord("q"), 27):
             break
+        if ch == curses.KEY_RESIZE:
+            continue
         if ch in (curses.KEY_UP, ord("k")):
             top = max(0, top - 1)
         elif ch in (curses.KEY_DOWN, ord("j")):
@@ -523,31 +654,35 @@ def perf_screen(win):
         while True:
             rows = perf_rows(values)
             win.erase()
-            h, w = win.getmaxyx()
+            h, w = screen_size(win)
             header(win, "Performance do upload (tdl)")
-            win.addstr(2, 2, f"config: {tuning.label(values)}"[: w - 4])
-            win.addstr(
+            safe_addstr(win, 2, 2, f"config: {tuning.label(values)}")
+            safe_addstr(
+                win,
                 3,
                 2,
-                "Enter edita | s salva e reinicia | r restaura defaults | q volta"[
-                    : w - 4
-                ],
+                "Enter edita | s salva e reinicia | r restaura defaults | q volta",
                 curses.A_DIM,
             )
-            for i, (key, value, limits) in enumerate(rows):
-                text = f" {key:<8} {value:<10} {limits:<12} "[: w - 6].ljust(w - 6)
-                if i == sel:
-                    win.attron(curses.A_REVERSE)
-                win.addstr(5 + i, 2, text)
-                if i == sel:
-                    win.attroff(curses.A_REVERSE)
-            if message:
-                win.addstr(6 + len(rows), 2, message[: w - 4], cp(3))
+            visible = max(0, min(len(rows), h - 6))
+            start = 0
+            if visible and sel >= visible:
+                start = min(sel - visible + 1, len(rows) - visible)
+            for i in range(visible):
+                idx = start + i
+                key, value, limits = rows[idx]
+                text = f" {key:<8} {value:<10} {limits:<12} "
+                attr = curses.A_REVERSE if idx == sel else 0
+                safe_addstr(win, 5 + i, 2, text, attr)
+            if message and 5 + visible < h - 1:
+                safe_addstr(win, 5 + visible, 2, message, cp(3))
             win.refresh()
             win.timeout(-1)
             ch = win.getch()
             if ch in (ord("q"), 27):
                 break
+            if ch == curses.KEY_RESIZE:
+                continue
             if ch in (curses.KEY_UP, ord("k")):
                 sel = (sel - 1) % len(keys)
             elif ch in (curses.KEY_DOWN, ord("j")):
@@ -603,7 +738,15 @@ def main(win):
 
     while True:
         st = get_status()
-        draw_main(win, st, sel)
+        try:
+            draw_main(win, st, sel)
+        except curses.error:
+            try:
+                win.erase()
+                win.refresh()
+            except curses.error:
+                pass
+            continue
         ch = win.getch()
         if ch == -1:
             continue
@@ -614,10 +757,19 @@ def main(win):
         elif ch in (curses.KEY_DOWN, ord("j")):
             sel = (sel + 1) % len(ACTIONS)
         elif ch in (curses.KEY_ENTER, 10, 13):
+            h, _ = screen_size(win)
+            if layout(h)["actions"][1] < 3:
+                continue
             if not run_selected(win, ACTIONS[sel][1]):
                 break
         elif ch == curses.KEY_RESIZE:
-            pass
+            try:
+                if hasattr(curses, "update_lines_cols"):
+                    curses.update_lines_cols()
+            except curses.error:
+                pass
+            sel = min(sel, len(ACTIONS) - 1)
+            continue
         elif ch == ord("r"):
             load_totals()
 
