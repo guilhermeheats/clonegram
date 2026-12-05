@@ -164,7 +164,7 @@ def test_cmd_install_bootstrap_deploy(monkeypatch):
     monkeypatch.setattr(
         cli.bootstrap,
         "run",
-        lambda *a: calls.append(("b", a)) or 0,
+        lambda *a, **k: calls.append(("b", a, k)) or 0,
     )
     monkeypatch.setattr(
         cli.deploy,
@@ -188,7 +188,10 @@ def test_cmd_install_bootstrap_deploy(monkeypatch):
         == 0
     )
     assert calls[0][0] == "i"
-    assert calls[1] == ("b", (True, True, True, 1, 2))
+    assert calls[1][0] == "b"
+    assert calls[1][1] == (True, True, True, 1, 2)
+    assert calls[1][2] == {"size": None, "yes": False}
+    assert calls[2][0] == "d"
     assert calls[2] == ("d", ("docker", "disk", True, True))
 
 
@@ -298,9 +301,7 @@ def test_cmd_tune_restart(monkeypatch, tmp_path):
 
 def test_cmd_tune_reset(monkeypatch, tmp_path):
     env = tmp_path / "env"
-    env.write_text(
-        "TGCLONE_TDL_THREADS=8\nTGCLONE_SOURCE_ID=1\n", encoding="utf-8"
-    )
+    env.write_text("TGCLONE_TDL_THREADS=8\nTGCLONE_SOURCE_ID=1\n", encoding="utf-8")
     monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
     assert cli.cmd_tune(args(reset=True, restart=False, json=False)) == 0
     text = env.read_text(encoding="utf-8")
@@ -366,3 +367,54 @@ def test_cmd_status_shows_pending_tune(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "config 16/16/200ms/2" in out
     assert "pendente de restart" in out
+
+
+def test_cmd_bootstrap_dry_run_does_not_pause(monkeypatch):
+    calls = []
+
+    def no_pause(_fn):
+        raise AssertionError("dry-run não deve pausar o worker")
+
+    monkeypatch.setattr(cli, "_with_pause", no_pause)
+    monkeypatch.setattr(cli.bootstrap, "dry_run", lambda **k: calls.append(k) or 0)
+    result = cli.cmd_bootstrap(
+        args(
+            force=False,
+            skip_export=False,
+            split=None,
+            block_gb=None,
+            block_mb=None,
+            size="2GiB",
+            dry_run=True,
+            json=False,
+            yes=False,
+        )
+    )
+    assert result == 0
+    assert calls == [
+        {
+            "size": "2GiB",
+            "split": None,
+            "block_gb": None,
+            "block_mb": None,
+            "as_json": False,
+        }
+    ]
+
+
+def test_cmd_bootstrap_rejects_size_and_legacy(capsys):
+    result = cli.cmd_bootstrap(
+        args(
+            force=False,
+            skip_export=False,
+            split=None,
+            block_gb=1,
+            block_mb=0,
+            size="2GiB",
+            dry_run=False,
+            json=False,
+            yes=False,
+        )
+    )
+    assert result == 2
+    assert "não ambos" in capsys.readouterr().err

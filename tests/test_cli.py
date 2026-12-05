@@ -188,3 +188,25 @@ def test_env_file_dir_loaded_before_imports(tmp_path):
     result = json.loads(res.stdout)
     assert result["total_parts"] == 1
     assert result["total_bytes"] == 10
+
+
+def test_bootstrap_dry_run(tmp_path):
+    (tmp_path / "full-raw.json").write_text(
+        json.dumps({"messages": [{"id": 1, "raw": {"Message": "x"}}]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "source-topics.json").write_text("[]", encoding="utf-8")
+    res = run_cli(tmp_path, "bootstrap", "--dry-run", "--size", "1GiB")
+    assert res.returncode == 0, res.stderr
+    assert "blocos:" in res.stdout
+
+
+def test_bootstrap_dry_run_refuses_large_block(tmp_path):
+    (tmp_path / "full-raw.json").write_text(
+        json.dumps({"messages": [{"id": 1, "raw": {"Message": "x"}}]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "source-topics.json").write_text("[]", encoding="utf-8")
+    res = run_cli(tmp_path, "bootstrap", "--dry-run", "--size", "8GiB")
+    assert res.returncode != 0
+    assert "excede" in res.stderr
