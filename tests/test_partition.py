@@ -1,11 +1,18 @@
+import io
 import json
 
 from tgclone.partition import (
     add_max_bytes,
+    build_parts,
     is_filler,
+    iter_messages,
+    load_units_index,
     media_size,
+    plan_from_units,
+    save_units_index,
     scan,
     topics_manifest,
+    units_index,
     write_parts,
 )
 
@@ -90,3 +97,45 @@ def test_topics_manifest():
         {"source_topic": 100, "title": "A", "count": 5},
         {"source_topic": 200, "title": "B", "count": 1},
     ]
+
+
+def test_iter_messages_small_chunks_and_escapes():
+    payload = {
+        "about": "x",
+        "messages": [
+            {"id": 1, "raw": {"Message": 'a " } { \\\\ b'}},
+            {"id": 2, "raw": {"Message": "çã"}},
+        ],
+    }
+    text = json.dumps(payload, ensure_ascii=False)
+    for chunk in (1, 3, 7, 1024):
+        got = list(iter_messages(io.StringIO(text), chunk_size=chunk))
+        assert [msg["id"] for msg in got] == [1, 2]
+
+
+def test_units_index_roundtrip_and_invalidation(tmp_path):
+    raw = tmp_path / "raw.json"
+    raw.write_text("{}", encoding="utf-8")
+    topics = {100: [(1, 10, None), (2, 5, None), (3, 5, "g"), (4, 5, "g")]}
+    expected = {"100": [[None, 10, 1], [None, 5, 1], ["g", 10, 2]]}
+    assert units_index(topics) == expected
+
+    path = tmp_path / "units.json"
+    save_units_index(str(path), str(raw), topics)
+    assert load_units_index(str(path), str(raw)) == expected
+
+    raw.write_text("{} ", encoding="utf-8")
+    assert load_units_index(str(path), str(raw)) is None
+
+
+def test_build_parts_matches_plan_from_units(tmp_path):
+    topics = {100: [(1, 6, None), (2, 6, "g"), (3, 6, "g"), (4, 3, None)]}
+    titles = {100: "T"}
+    parts, payloads = build_parts(topics, titles, 999, max_msgs=10**9, max_bytes=10)
+    assert len(parts) == len(payloads)
+    assert [p["bytes"] for p in parts] == [6, 12, 3]
+    assert [p["max_bytes"] for p in parts] == [6, 6, 3]
+    assert parts[0]["sha256"]
+
+    plan = plan_from_units(units_index(topics), 10)
+    assert plan[100] == [(p["bytes"], p["count"]) for p in parts]

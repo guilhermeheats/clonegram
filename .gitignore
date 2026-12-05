@@ -19,6 +19,7 @@ deep-verify-*.json
 # blocos e temporários
 parts/
 parts2/
+parts2-units.json
 parts*-manifest.json*
 topics/
 tmp/
