@@ -433,3 +433,194 @@ def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
     assert saved["pool"] == 16
     assert restarted == [True]
     assert win.timeouts[-1] == 1000
+
+
+class StrictWin(FakeWin):
+    """FakeWin que levanta curses.error quando a escrita sai dos limites."""
+
+    def _bounds(self, y, x):
+        h, w = self.size
+        if y < 0 or x < 0 or y >= h or x >= w:
+            raise curses.error(f"pos {y},{x} fora de {h}x{w}")
+
+    def addstr(self, y, x, text, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (w - x - 1) if y == h - 1 else (w - x)
+        if len(text) > limit:
+            raise curses.error(f"addstr estoura {len(text)}>{limit} em {y},{x}")
+        super().addstr(y, x, text, *args)
+
+    def addch(self, y, x, ch, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        if y == h - 1 and x == w - 1:
+            raise curses.error("addch no canto inferior direito")
+        super().addch(y, x, ch, *args)
+
+    def hline(self, y, x, ch, n, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (w - x - 1) if y == h - 1 else (w - x)
+        if n > limit:
+            raise curses.error(f"hline estoura {n}>{limit}")
+        super().hline(y, x, ch, n)
+
+    def vline(self, y, x, ch, n, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (h - y - 1) if x == w - 1 else (h - y)
+        if n > limit:
+            raise curses.error(f"vline estoura {n}>{limit}")
+        super().vline(y, x, ch, n)
+
+
+def _main_status(**overrides):
+    data = {
+        "running": True,
+        "paused": False,
+        "pid": 1,
+        "uptime": "1h",
+        "part": "sid 1 parte 1",
+        "tmp": "disk",
+        "done": 1,
+        "done_bytes": 50,
+        "failed": 0,
+        "tail": ["linha"],
+        "tune": "16/16/200ms/2",
+        "tune_running": "16/16/200ms/2",
+    }
+    data.update(overrides)
+    return data
+
+
+def test_layout_invariants():
+    for h in range(4, 41):
+        spec = tui.layout(h)
+        regions = [
+            region
+            for region in (spec["status"], spec["actions"], spec["log"])
+            if region[1] > 0
+        ]
+        regions.append((h - 1, 1))
+        for y, height in regions:
+            assert y >= 1
+            assert y + height - 1 <= h - 1, (h, spec)
+        for current, following in zip(regions, regions[1:]):
+            assert current[0] + current[1] - 1 < following[0], (h, spec)
+        if h >= 6:
+            assert tui.layout(h)["actions"][1] >= 3
+
+
+def test_action_window_keeps_selection_visible():
+    for visible in (1, 2, 3, 10, 13):
+        for sel in range(13):
+            start, size = tui.action_window(sel, visible, 13)
+            assert size == min(visible, 13)
+            assert start <= sel < start + size
+
+
+def test_draw_main_with_strict_curses():
+    status = _main_status()
+    for h in list(range(4, 21)) + [24, 30, 40]:
+        for w in (6, 10, 20, 30, 40, 60, 80, 120):
+            win = StrictWin(size=(h, w))
+            tui.draw_main(win, status, 12)
+
+
+def test_draw_main_compact_and_scroll():
+    win = StrictWin(size=(11, 40))
+    tui.draw_main(win, _main_status(), 10)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "Worker:" in text
+    assert "Progresso:" in text
+    assert "Performance" in text
+
+
+def test_main_handles_resize(monkeypatch):
+    class ResizeWin(FakeWin):
+        def getch(self):
+            ch = super().getch()
+            if ch == curses.KEY_RESIZE:
+                self.size = (18, 60)
+            return ch
+
+    monkeypatch.setattr(tui, "collect_status", lambda: _status())
+    monkeypatch.setattr(tui, "load_totals", lambda: None)
+    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
+    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
+    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
+    win = ResizeWin([curses.KEY_RESIZE, ord("q")])
+    tui.main(win)
+
+
+def test_main_survives_transient_draw_error(monkeypatch):
+    real = tui.draw_main
+    calls = []
+
+    def flaky(win, st, sel):
+        calls.append(1)
+        if len(calls) == 1:
+            raise curses.error("boom")
+        return real(win, st, sel)
+
+    monkeypatch.setattr(tui, "draw_main", flaky)
+    monkeypatch.setattr(tui, "collect_status", lambda: _status())
+    monkeypatch.setattr(tui, "load_totals", lambda: None)
+    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
+    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
+    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
+    tui.main(FakeWin([ord("q")]))
+    assert len(calls) == 2
+
+
+def test_pager_resize(monkeypatch, tmp_path):
+    class ResizeWin(FakeWin):
+        def getch(self):
+            ch = super().getch()
+            if ch == curses.KEY_RESIZE:
+                self.size = (10, 30)
+            return ch
+
+    log = tmp_path / "log"
+    log.write_text("\n".join(f"linha {i}" for i in range(50)), encoding="utf-8")
+    monkeypatch.setattr(tui, "current_log", lambda: str(log))
+    win = ResizeWin([curses.KEY_RESIZE, curses.KEY_NPAGE, ord("q")])
+    tui.pager(win)
+    assert win.timeouts[-1] == 1000
+
+
+def test_perf_screen_small(monkeypatch, tmp_path):
+    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    for name in (
+        "TGCLONE_TDL_THREADS",
+        "TGCLONE_TDL_POOL",
+        "TGCLONE_TDL_DELAY",
+        "TGCLONE_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    win = StrictWin(size=(8, 30), keys=[ord("q")])
+    tui.perf_screen(win)
+
+
+def test_choose_small():
+    win = StrictWin(size=(4, 20), keys=[ord("q")])
+    assert tui.choose(win, "t", [("a", "A"), ("b", "B")]) is None
+
+
+def test_prompt_input_tiny_returns_empty():
+    win = FakeWin(size=(2, 5))
+    assert tui.prompt_input(win, "x") == ""
+
+
+def test_main_ignores_enter_when_actions_hidden(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tui, "collect_status", lambda: _status())
+    monkeypatch.setattr(tui, "load_totals", lambda: None)
+    monkeypatch.setattr(tui, "run_selected", lambda win, key: seen.append(key))
+    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
+    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
+    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
+    win = FakeWin(size=(4, 20), keys=[10, ord("q")])
+    tui.main(win)
+    assert seen == []
