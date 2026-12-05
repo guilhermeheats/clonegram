@@ -3,7 +3,7 @@ import json
 import os
 import unicodedata
 
-from .parts import build_units, pack_units
+from .parts import build_units, pack_sizes, pack_units
 
 FILLERS = set("\u200b\u200c\u200d\u2060\ufeff\u3164\u2800\u00a0 \t\r\n")
 CAPTION_LIMIT = 1024
@@ -27,71 +27,123 @@ def media_size(media):
     return doc.get("Size") or 0
 
 
+def iter_messages(handle, chunk_size=1 << 20, keep=32):
+    """Gera os dicts de "messages" com buffer limitado (sem ler tudo)."""
+    buf = ""
+    marker = '"messages"'
+    index = -1
+    while index == -1:
+        part = handle.read(chunk_size)
+        if not part:
+            raise ValueError('campo "messages" ausente')
+        if len(buf) > keep:
+            buf = buf[-keep:]
+        buf += part
+        index = buf.find(marker)
+
+    start = buf.find("[", index + len(marker))
+    while start == -1:
+        part = handle.read(chunk_size)
+        if not part:
+            raise ValueError("array messages ausente")
+        buf += part
+        start = buf.find("[", index + len(marker))
+
+    buf = buf[start + 1 :]
+    pos = 0
+    eof = False
+    decoder = json.JSONDecoder()
+    while True:
+        while len(buf) <= pos and not eof:
+            part = handle.read(chunk_size)
+            if part:
+                buf += part
+            else:
+                eof = True
+        while pos < len(buf) and buf[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= len(buf):
+            if eof:
+                return
+            continue
+        if buf[pos] == "]":
+            return
+        try:
+            msg, end = decoder.raw_decode(buf, pos)
+        except json.JSONDecodeError:
+            if eof:
+                raise
+            part = handle.read(chunk_size)
+            if part:
+                buf += part
+            else:
+                eof = True
+            continue
+        yield msg
+        pos = end
+        if pos > 4 * chunk_size:
+            buf = buf[pos:]
+            pos = 0
+
+
 def scan(raw_path, titles):
     """Lê o export raw e agrupa mensagens por tópico.
 
     Retorna (topics, excluded_long, excluded_filler), onde topics é
     {sid: [(message_id, size, grouped_id), ...]}.
     """
-    with open(raw_path, encoding="utf-8") as f:
-        data = f.read()
-
-    start = data.index('"messages"')
-    start = data.index("[", start) + 1
-    dec = json.JSONDecoder()
-    i = start
-
     topics_map = {}
     excluded_long = []
     excluded_filler = []
 
-    while True:
-        while i < len(data) and data[i] in " \t\r\n,":
-            i += 1
-        if i >= len(data) or data[i] == "]":
-            break
-        msg, i = dec.raw_decode(data, i)
-        raw = msg.get("raw") or {}
-        mid = msg.get("id")
-        text = raw.get("Message") or ""
-        media = raw.get("Media")
-        reply = raw.get("ReplyTo") or {}
+    with open(raw_path, encoding="utf-8") as f:
+        for msg in iter_messages(f):
+            raw = msg.get("raw") or {}
+            mid = msg.get("id")
+            text = raw.get("Message") or ""
+            media = raw.get("Media")
+            reply = raw.get("ReplyTo") or {}
 
-        if mid in titles:
-            topic = mid
-        elif not reply:
-            topic = 1
-        else:
-            top = reply.get("ReplyToTopID") or 0
-            topic = top if top > 0 else (reply.get("ReplyToMsgID") or 1)
-            if topic not in titles:
+            if mid in titles:
+                topic = mid
+            elif not reply:
                 topic = 1
+            else:
+                top = reply.get("ReplyToTopID") or 0
+                topic = top if top > 0 else (reply.get("ReplyToMsgID") or 1)
+                if topic not in titles:
+                    topic = 1
 
-        size = media_size(media)
+            size = media_size(media)
 
-        if media and len(text) > CAPTION_LIMIT:
-            excluded_long.append(
-                {"id": mid, "topic": topic, "caption_len": len(text), "bytes": size}
+            if media and len(text) > CAPTION_LIMIT:
+                excluded_long.append(
+                    {
+                        "id": mid,
+                        "topic": topic,
+                        "caption_len": len(text),
+                        "bytes": size,
+                    }
+                )
+                del msg
+                continue
+            if not media and is_filler(text):
+                excluded_filler.append({"id": mid, "topic": topic})
+                del msg
+                continue
+
+            topics_map.setdefault(topic, []).append(
+                (mid, size, raw.get("GroupedID") or None)
             )
             del msg
-            continue
-        if not media and is_filler(text):
-            excluded_filler.append({"id": mid, "topic": topic})
-            del msg
-            continue
-
-        topics_map.setdefault(topic, []).append(
-            (mid, size, raw.get("GroupedID") or None)
-        )
-        del msg
 
     return topics_map, excluded_long, excluded_filler
 
 
-def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 30):
-    parts_dir = os.path.join(base, "parts2")
-    manifest = []
-
+def build_parts(topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 30):
+    """Monta as partes em memória, sem escrever arquivos."""
+    parts = []
+    payloads = []
     for sid in sorted(topics_map):
         if sid == 1:
             continue
@@ -99,10 +151,7 @@ def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 
         for idx, (chunk, nbytes) in enumerate(
             pack_units(units, max_msgs, max_bytes), start=1
         ):
-            out_dir = os.path.join(parts_dir, str(sid))
-            os.makedirs(out_dir, exist_ok=True)
             name = f"{idx:03d}.json"
-            path = os.path.join(out_dir, name)
             payload = json.dumps(
                 {
                     "id": peer_id,
@@ -110,24 +159,91 @@ def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 
                 },
                 separators=(",", ":"),
             )
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(payload)
-            manifest.append(
+            parts.append(
                 {
                     "sid": sid,
                     "part": idx,
                     "name": name,
-                    "path": path,
                     "count": len(chunk),
                     "bytes": nbytes,
                     "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
                     "title": titles.get(sid, f"UNKNOWN-{sid}"),
-                    "max_bytes": 0,
+                    "max_bytes": max((size for _, size in chunk), default=0),
                 }
             )
+            payloads.append((sid, name, payload))
+    return parts, payloads
 
-    save_manifest(os.path.join(base, "parts2-manifest.json"), manifest)
-    return manifest
+
+def write_built_parts(base, parts, payloads):
+    parts_dir = os.path.join(base, "parts2")
+    for sid, name, payload in payloads:
+        out_dir = os.path.join(parts_dir, str(sid))
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            f.write(payload)
+    for part in parts:
+        part["path"] = os.path.join(parts_dir, str(part["sid"]), part["name"])
+    save_manifest(os.path.join(base, "parts2-manifest.json"), parts)
+    return parts
+
+
+def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 30):
+    parts, payloads = build_parts(
+        topics_map, titles, peer_id, max_msgs=max_msgs, max_bytes=max_bytes
+    )
+    return write_built_parts(base, parts, payloads)
+
+
+def units_index(topics_map):
+    """Unidades compactas por tópico: [grouped, bytes, count]."""
+    topics = {}
+    for sid, items in topics_map.items():
+        if sid == 1:
+            continue
+        units = build_units(sorted(items))
+        topics[str(sid)] = [
+            [grouped, sum(size for _, size in unit), len(unit)]
+            for grouped, unit in units
+        ]
+    return topics
+
+
+def save_units_index(path, raw_path, topics_map):
+    stat = os.stat(raw_path)
+    data = {
+        "raw": {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size},
+        "topics": units_index(topics_map),
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, separators=(",", ":"))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def load_units_index(path, raw_path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        stat = os.stat(raw_path)
+    except (OSError, ValueError):
+        return None
+    if data.get("raw") != {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size}:
+        return None
+    topics = data.get("topics")
+    if not isinstance(topics, dict):
+        return None
+    return topics
+
+
+def plan_from_units(topics, max_bytes):
+    """Plano de partes a partir do índice: {sid: [(bytes, count), ...]}."""
+    plan = {}
+    for sid, units in topics.items():
+        plan[int(sid)] = pack_sizes([(unit[1], unit[2]) for unit in units], max_bytes)
+    return plan
 
 
 def save_manifest(path, manifest):

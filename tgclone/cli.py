@@ -538,6 +538,18 @@ def cmd_install(args):
 
 
 def cmd_bootstrap(args):
+    size = getattr(args, "size", None)
+    if size is not None and (args.block_gb is not None or args.block_mb is not None):
+        print("erro: use --size ou --block-gb/--block-mb, não ambos", file=sys.stderr)
+        return 2
+    if getattr(args, "dry_run", False):
+        return bootstrap.dry_run(
+            size=size,
+            split=args.split,
+            block_gb=args.block_gb,
+            block_mb=args.block_mb,
+            as_json=getattr(args, "json", False),
+        )
     return _with_pause(
         lambda: bootstrap.run(
             args.force,
@@ -545,6 +557,8 @@ def cmd_bootstrap(args):
             args.split,
             args.block_gb,
             args.block_mb,
+            size=size,
+            yes=getattr(args, "yes", False),
         )
     )
 
@@ -800,8 +814,12 @@ def main(argv=None):
     p.add_argument("--split", dest="split", action="store_true")
     p.add_argument("--no-split", dest="split", action="store_false")
     p.set_defaults(split=None)
+    p.add_argument("--size")
     p.add_argument("--block-gb", type=int)
     p.add_argument("--block-mb", type=int)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("-y", "--yes", action="store_true")
     p.set_defaults(func=cmd_bootstrap)
 
     p = sub.add_parser("deploy")

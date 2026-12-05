@@ -8,6 +8,23 @@ def build_units(items):
     return units
 
 
+def pack_sizes(units, max_bytes=1 << 30):
+    """Empacota unidades indivisíveis descritas por (bytes, count)."""
+    parts = []
+    nbytes = 0
+    count = 0
+    for ubytes, ucount in units:
+        if (nbytes or count) and nbytes + ubytes > max_bytes:
+            parts.append((nbytes, count))
+            nbytes = 0
+            count = 0
+        nbytes += ubytes
+        count += ucount
+    if nbytes or count:
+        parts.append((nbytes, count))
+    return parts
+
+
 def pack_units(units, max_msgs=100, max_bytes=1 << 30):
     parts = []
     chunk = []

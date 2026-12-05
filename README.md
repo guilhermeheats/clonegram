@@ -126,13 +126,22 @@ configuração e projeta o ETA. A TUI expõe a mesma tela em
 ### Bootstrap e blocos
 
 ```bash
-./tgclone.sh bootstrap --split --block-gb 1 --block-mb 500
-./tgclone.sh bootstrap --no-split   # um bloco por tópico
+./tgclone.sh bootstrap --dry-run --size 2GiB     # prévia exata, não pausa
+./tgclone.sh bootstrap --split --size 2GiB       # aplica
+./tgclone.sh bootstrap --split --size 512MiB
+./tgclone.sh bootstrap --split --size 1.5GiB
+./tgclone.sh bootstrap --no-split                # recusado se tópico > 4GiB
+./tgclone.sh bootstrap --block-gb 1 --block-mb 500   # legado
 ```
 
-Sem flags, o bootstrap pergunta. Com flags explícitas, o manifesto é
-reconstruído a partir do `full-raw.json` existente; `--force` refaz também o
-export. Um novo split invalida o estado `done` dos tópicos cujos blocos mudaram.
+`--size` aceita `G/GiB` e `M/MiB` (binário). Default **2 GiB**; acima de 2 GiB
+exige `-y`, acima de 4 GiB é recusado. Tópicos maiores que o alvo são divididos
+em mais blocos; álbuns permanecem inteiros e podem passar do alvo.
+
+`--dry-run` mostra blocos, min/mediana/máx, maiores blocos e quantos `done`
+seriam refeitos; não altera manifesto/partes/estado. Re-dividir com progresso
+exige `-y` e reenvia o que já foi enviado. `--no-split` é recusado quando algum
+tópico passa de 4 GiB.
 
 ### Manutenção
 

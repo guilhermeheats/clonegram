@@ -1,4 +1,4 @@
-from tgclone.parts import build_units, pack_units
+from tgclone.parts import build_units, pack_sizes, pack_units
 
 
 def test_album_stays_together():
@@ -35,3 +35,16 @@ def test_album_larger_than_limit_goes_alone():
 
 def test_empty():
     assert pack_units(build_units([])) == []
+
+
+def test_pack_sizes_matches_pack_units():
+    items = [(1, 6, None), (2, 6, "g"), (3, 6, "g"), (4, 1, None)]
+    units = build_units(items)
+    packed = pack_units(units, max_msgs=10**9, max_bytes=10)
+    sizes = [(sum(size for _, size in unit), len(unit)) for _, unit in units]
+    assert pack_sizes(sizes, 10) == [(nbytes, len(chunk)) for chunk, nbytes in packed]
+
+
+def test_pack_sizes_keeps_oversized_unit():
+    assert pack_sizes([(20, 1), (1, 1)], 10) == [(20, 1), (1, 1)]
+    assert pack_sizes([], 10) == []

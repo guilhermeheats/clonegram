@@ -104,6 +104,10 @@ também o export.
 - `max_bytes`: maior arquivo do bloco (usado no modo `auto`).
 - `sha256`: identidade do conteúdo do bloco.
 
+`parts2-units.json` — cache local de unidades (álbum/mensagem) por tópico, usado
+para prévias exatas de split sem reler `full-raw.json`. Invalidado por
+`mtime_ns`/`size` do raw; não é fonte de verdade (o apply sempre reescaneia).
+
 `dest-topics.json` — mapa `sid` → `{source_topic, title, thread_id, count}`.
 
 `signatures.json` — mapa `message_id` → `[texto, nome, tamanho]`.
