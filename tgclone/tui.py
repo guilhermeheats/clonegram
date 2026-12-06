@@ -26,6 +26,7 @@ ACTIONS = [
     ("Parar worker", "stop"),
     ("Pausar worker", "pause"),
     ("Retomar worker", "resume"),
+    ("Serviço (systemd)", "service"),
     ("Escolher runtime / deploy", "deploy"),
     ("Bootstrap / blocos", "bootstrap"),
     ("Verificar tópico", "verify"),
@@ -562,6 +563,9 @@ def run_selected(win, key):
     if key in ("start", "stop", "pause", "resume"):
         run_action(win, lab[key], [key])
         return True
+    if key == "service":
+        service_screen(win)
+        return True
     if key == "log":
         pager(win)
         return True
@@ -884,6 +888,85 @@ def bootstrap_screen(win):
                 start_preview()
             elif ch == ord("s") and preview and not computing:
                 _bootstrap_apply(win, f"{size_num}{unit}", split, preview)
+    finally:
+        win.timeout(1000)
+
+
+def service_lines(state):
+    if not state.get("installed"):
+        return [
+            ("Ativo", "?"),
+            ("No boot", service.boot_label(state.get("enabled", "unknown")).upper()),
+            ("Linger", "?"),
+        ]
+    active = "RODANDO" if state.get("active") else "PARADO"
+    boot = service.boot_label(state.get("enabled", "unknown")).upper()
+    linger = state.get("linger")
+    linger_text = "ON" if linger else "OFF" if linger is False else "?"
+    return [("Ativo", active), ("No boot", boot), ("Linger", linger_text)]
+
+
+def service_screen(win):
+    message = ""
+    win.timeout(-1)
+    try:
+        while True:
+            state = service.service_state()
+            win.erase()
+            h, w = screen_size(win)
+            header(win, "Serviço (systemd)")
+            safe_addstr(win, 2, 2, f"Unit: {state.get('unit', '?')}")
+            for i, (label, value) in enumerate(service_lines(state)):
+                safe_addstr(win, 4 + i, 2, f"{label:<9} {value}")
+            safe_addstr(
+                win,
+                8,
+                2,
+                "s iniciar/parar | b boot on/off | r atualiza | q volta",
+                curses.A_DIM,
+            )
+            if not state.get("installed"):
+                safe_addstr(
+                    win, 10, 2, "unit não instalada; rode tgclone install", cp(2)
+                )
+            if message:
+                safe_addstr(win, 11, 2, message, cp(3))
+            safe_addstr(
+                win,
+                h - 1,
+                0,
+                " s start/stop   b boot   r atualiza   q volta ",
+                curses.A_REVERSE,
+            )
+            win.refresh()
+            win.timeout(-1)
+            ch = win.getch()
+            if ch in (ord("q"), 27):
+                break
+            if ch == ord("r"):
+                continue
+            if ch == ord("s"):
+                if not state.get("installed"):
+                    message = "unit não instalada"
+                    continue
+                if state.get("active"):
+                    if confirm(win, "Parar o worker agora?"):
+                        message = ""
+                        run_action(win, "parar", ["stop"])
+                else:
+                    message = ""
+                    run_action(win, "iniciar", ["start"])
+            elif ch == ord("b"):
+                if not state.get("installed"):
+                    message = "unit não instalada"
+                    continue
+                if state.get("enabled", "").startswith("enabled"):
+                    action, title = "off", "service off"
+                else:
+                    action, title = "on", "service on"
+                if confirm(win, f"Serviço no boot: {action}?"):
+                    message = ""
+                    run_action(win, title, ["service", action])
     finally:
         win.timeout(1000)
 
