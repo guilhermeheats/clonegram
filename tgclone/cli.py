@@ -493,6 +493,31 @@ def cmd_reset(args):
             service.resume()
 
 
+def cmd_service(args):
+    action = getattr(args, "action", "status") or "status"
+    now = getattr(args, "now", False)
+    if action == "status":
+        if now:
+            print("erro: --now só vale para on/off", file=sys.stderr)
+            return 2
+        state = service.service_state()
+        print(f"unit:     {state['unit']}")
+        print("instalada: " + ("sim" if state["installed"] else "não"))
+        if not state["installed"]:
+            return 1
+        print("ativo:    " + ("sim" if state["active"] else "não"))
+        print(f"boot:     {service.boot_label(state['enabled'])}")
+        linger = state["linger"]
+        print("linger:   " + ("sim" if linger else "não" if linger is False else "?"))
+        return 0
+    if action == "on":
+        return service.enable(now=now)
+    if action == "off":
+        return service.disable(now=now)
+    print(f"erro: ação inválida: {action}", file=sys.stderr)
+    return 2
+
+
 def cmd_start(args):
     if getattr(args, "dry_run", False):
         return worker.run(["--dry-run"])
@@ -788,6 +813,13 @@ def main(argv=None):
     p = sub.add_parser("start")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_start)
+
+    p = sub.add_parser("service")
+    p.add_argument(
+        "action", nargs="?", choices=["status", "on", "off"], default="status"
+    )
+    p.add_argument("--now", action="store_true")
+    p.set_defaults(func=cmd_service)
 
     p = sub.add_parser("stop")
     p.set_defaults(func=cmd_stop)
