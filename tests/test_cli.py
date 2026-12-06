@@ -11,14 +11,14 @@ def run_cli(tmp_path, *args):
     env = os.environ.copy()
     env.update(
         {
-            "TGCLONE_DIR": str(tmp_path),
-            "TGCLONE_ENV_FILE": str(tmp_path / "env"),
-            "TGCLONE_UNIT": "tgclone-test-none",
-            "TGCLONE_SESSION": "tgclone-test-none",
+            "CLONEGRAM_DIR": str(tmp_path),
+            "CLONEGRAM_ENV_FILE": str(tmp_path / "env"),
+            "CLONEGRAM_UNIT": "clonegram-test-none",
+            "CLONEGRAM_SESSION": "clonegram-test-none",
         }
     )
     return subprocess.run(
-        [sys.executable, "-m", "tgclone", *args],
+        [sys.executable, "-m", "clonegram", *args],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -165,20 +165,20 @@ def test_env_file_dir_loaded_before_imports(tmp_path):
     )
     (data / "forward-state.json").write_text("{}", encoding="utf-8")
     env_file = tmp_path / "env"
-    env_file.write_text(f"TGCLONE_DIR={data}\n", encoding="utf-8")
+    env_file.write_text(f"CLONEGRAM_DIR={data}\n", encoding="utf-8")
 
     env = os.environ.copy()
-    env.pop("TGCLONE_DIR", None)
+    env.pop("CLONEGRAM_DIR", None)
     env.update(
         {
             "HOME": str(tmp_path / "home"),
-            "TGCLONE_ENV_FILE": str(env_file),
-            "TGCLONE_UNIT": "tgclone-test-none",
-            "TGCLONE_SESSION": "tgclone-test-none",
+            "CLONEGRAM_ENV_FILE": str(env_file),
+            "CLONEGRAM_UNIT": "clonegram-test-none",
+            "CLONEGRAM_SESSION": "clonegram-test-none",
         }
     )
     res = subprocess.run(
-        [sys.executable, "-m", "tgclone", "status", "--json"],
+        [sys.executable, "-m", "clonegram", "status", "--json"],
         cwd=str(ROOT),
         env=env,
         capture_output=True,

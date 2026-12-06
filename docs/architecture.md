@@ -8,7 +8,7 @@
                     └───────────┬──────────────────┘
                                 │ export / forward / download
 ┌───────────────────────────────▼───────────────────────────────┐
-│ worker (tgclone/worker.py)                                    │
+│ worker (clonegram/worker.py)                                    │
 │ lock → fila → tdl forward → estado atômico                    │
 └───────────────┬───────────────────────────────┬───────────────┘
                 │                               │
@@ -23,25 +23,25 @@
 
 | Arquivo | Papel |
 |---|---|
-| `tgclone.sh` | wrapper fino: `python -m tgclone` |
-| `tgclone/cli.py` | comandos, status, doctor, parser |
-| `tgclone/worker.py` | fila, lock, pause, SIGTERM, timeout, tmpfs/disco, retry |
-| `tgclone/partition.py` | scan do export, álbuns, fotos/documentos, blocos, `max_bytes` |
-| `tgclone/topics.py` | normalização e criação de tópicos com retry 429 |
-| `tgclone/signatures.py` | assinatura (texto, nome, tamanho) para verificação |
-| `tgclone/pairing.py` | pareia origem/destino; faltantes/extras |
-| `tgclone/verify.py` | export do destino e relatório de integridade |
-| `tgclone/repair.py` | reenvia faltantes; extras só com `--force-extras` |
-| `tgclone/deep.py` | download origem+destino e SHA-256 |
-| `tgclone/reset.py` | apaga/recria tópico e limpa estado do sid |
-| `tgclone/deploy.py` | systemd/Docker/Podman/LXC |
-| `tgclone/install.py` | env/token 600, unit, enable, linger |
-| `tgclone/service.py` | systemd, pause/stop/start |
-| `tgclone/tui.py` | interface curses |
-| `scripts/tgclone.service` | template do unit systemd |
+| `clonegram.sh` | wrapper fino: `python -m clonegram` |
+| `clonegram/cli.py` | comandos, status, doctor, parser |
+| `clonegram/worker.py` | fila, lock, pause, SIGTERM, timeout, tmpfs/disco, retry |
+| `clonegram/partition.py` | scan do export, álbuns, fotos/documentos, blocos, `max_bytes` |
+| `clonegram/topics.py` | normalização e criação de tópicos com retry 429 |
+| `clonegram/signatures.py` | assinatura (texto, nome, tamanho) para verificação |
+| `clonegram/pairing.py` | pareia origem/destino; faltantes/extras |
+| `clonegram/verify.py` | export do destino e relatório de integridade |
+| `clonegram/repair.py` | reenvia faltantes; extras só com `--force-extras` |
+| `clonegram/deep.py` | download origem+destino e SHA-256 |
+| `clonegram/reset.py` | apaga/recria tópico e limpa estado do sid |
+| `clonegram/deploy.py` | systemd/Docker/Podman/LXC |
+| `clonegram/install.py` | env/token 600, unit, enable, linger |
+| `clonegram/service.py` | systemd, pause/stop/start |
+| `clonegram/tui.py` | interface curses |
+| `scripts/clonegram.service` | template do unit systemd |
 
 Os scripts Python da versão shell foram removidos; o fluxo novo usa o pacote.
-Resta apenas o template do unit em `scripts/tgclone.service`.
+Resta apenas o template do unit em `scripts/clonegram.service`.
 
 ## Fluxo de preparação (bootstrap)
 
@@ -84,10 +84,10 @@ também o export.
 ```
 
 - `status`: `done` ou `failed`.
-- `attempts`: tentativas; falhas são reprocessadas até `TGCLONE_MAX_ATTEMPTS`.
+- `attempts`: tentativas; falhas são reprocessadas até `CLONEGRAM_MAX_ATTEMPTS`.
 - `tmp`: `ram` (`/dev/shm`) ou `disk`.
 - `tune`: `threads/pool/delay/limit` usados no bloco (`16/16/200ms/2`); blocos
-  anteriores a essa telemetria aparecem como `legacy` no `tgclone bench`.
+  anteriores a essa telemetria aparecem como `legacy` no `clonegram bench`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
 - Gravação atômica: `.tmp` + `fsync` + `rename`.
@@ -116,14 +116,14 @@ tamanho conhecido é usado no packing do bloco.
 
 ## Worker
 
-- **Env**: o entrypoint `tgclone/__main__.py` carrega o env file antes de
-  importar os módulos; `TGCLONE_TMP_MODE` é lido depois do load.
+- **Env**: o entrypoint `clonegram/__main__.py` carrega o env file antes de
+  importar os módulos; `CLONEGRAM_TMP_MODE` é lido depois do load.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
   `paused`. `pause --wait` espera; o default é assíncrono.
 - **Stop gracioso**: SIGTERM marca `STOP`; o bloco atual termina, o estado é
   salvo e o worker sai. `KillMode=mixed` + `TimeoutStopSec=2h`.
-- **Timeout**: `subprocess.run(timeout=TGCLONE_PART_TIMEOUT)` (3h); `exit=124`.
+- **Timeout**: `subprocess.run(timeout=CLONEGRAM_PART_TIMEOUT)` (3h); `exit=124`.
 - **Retry**: `failed` com `attempts < MAX` volta na próxima passada, após 5 min.
 - **Híbrido**: bloco com `max_bytes <= 100 MiB`, `MemAvailable >= 1,5 GiB` e
   espaço em `/dev/shm` → tmpfs; senão disco. `tmpfs` estrito considera também
@@ -132,14 +132,14 @@ tamanho conhecido é usado no packing do bloco.
 
 ## systemd
 
-`tgclone.service` (usuário), `Restart=always`, `RestartPreventExitStatus=75`,
+`clonegram.service` (usuário), `Restart=always`, `RestartPreventExitStatus=75`,
 `KillMode=mixed`, `TimeoutStopSec=7200`,
-`EnvironmentFile=-~/.config/tgclone/env`.
+`EnvironmentFile=-~/.config/clonegram/env`.
 `loginctl enable-linger` garante start no boot.
 
 ## Segurança
 
-- IDs e token ficam fora do repo (`~/.config/tgclone`, modo 600).
+- IDs e token ficam fora do repo (`~/.config/clonegram`, modo 600).
 - O repo contém apenas código.
 - A conta precisa apenas de acesso de membro à origem e admin no destino.
 - O bot precisa de `can_manage_topics`; `can_delete_messages` para reparo.

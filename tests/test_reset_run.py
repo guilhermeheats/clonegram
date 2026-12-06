@@ -1,6 +1,6 @@
 import copy
 
-from tgclone import reset
+from clonegram import reset
 
 
 class FakeBot:

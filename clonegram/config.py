@@ -4,8 +4,8 @@ HOME = os.path.expanduser("~")
 
 
 def env_file_path():
-    return os.environ.get("TGCLONE_ENV_FILE") or os.path.join(
-        HOME, ".config/tgclone/env"
+    return os.environ.get("CLONEGRAM_ENV_FILE") or os.path.join(
+        HOME, ".config/clonegram/env"
     )
 
 
@@ -66,22 +66,22 @@ def _int(name, default=0):
 
 
 def source_id():
-    return _int("TGCLONE_SOURCE_ID")
+    return _int("CLONEGRAM_SOURCE_ID")
 
 
 def dest_id():
-    return _int("TGCLONE_DEST_ID")
+    return _int("CLONEGRAM_DEST_ID")
 
 
 def chat_id():
-    return _int("TGCLONE_CHAT_ID")
+    return _int("CLONEGRAM_CHAT_ID")
 
 
 def raw_chat_id():
-    return _int("TGCLONE_RAW_CHAT_ID")
+    return _int("CLONEGRAM_RAW_CHAT_ID")
 
 
 def require(name, value):
     if not value:
-        raise SystemExit(f"erro: defina {name} em ~/.config/tgclone/env")
+        raise SystemExit(f"erro: defina {name} em ~/.config/clonegram/env")
     return value

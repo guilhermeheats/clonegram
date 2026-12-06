@@ -6,8 +6,8 @@ import time
 
 from . import paths
 
-UNIT = os.environ.get("TGCLONE_UNIT", "tgclone.service")
-SESSION = os.environ.get("TGCLONE_SESSION", "tgclone")
+UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
+SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
 
 
 def _run(args, timeout=10):
@@ -87,7 +87,10 @@ def linger_enabled():
 
 def enable(now=False):
     if not systemd_installed():
-        print("erro: unit systemd não instalada; use tgclone install", file=sys.stderr)
+        print(
+            "erro: unit systemd não instalada; use clonegram install",
+            file=sys.stderr,
+        )
         return 1
     state = is_enabled()
     if state.startswith("enabled"):
@@ -111,7 +114,9 @@ def enable(now=False):
 
 def disable(now=False):
     if not systemd_installed():
-        print("erro: unit systemd não instalada; use tgclone install", file=sys.stderr)
+        print(
+            "erro: unit systemd não instalada; use clonegram install", file=sys.stderr
+        )
         return 1
     state = is_enabled()
     if state in ("disabled", "not-found"):
@@ -209,7 +214,7 @@ def pause_and_wait(timeout=7200):
 def start():
     if not systemd_installed():
         print(
-            "erro: unit systemd não instalada; use ./tgclone.sh install",
+            "erro: unit systemd não instalada; use ./clonegram.sh install",
             file=sys.stderr,
         )
         return 1

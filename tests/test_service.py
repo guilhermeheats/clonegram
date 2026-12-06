@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from tgclone import paths, service
+from clonegram import paths, service
 
 
 def test_pause_resume_files(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
 import json
 
-from tgclone.signatures import build, doc_name, signature
+from clonegram.signatures import build, doc_name, signature
 
 
 def test_text_message():

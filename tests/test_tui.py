@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from tgclone import tui
+from clonegram import tui
 
 
 @pytest.fixture(autouse=True)
@@ -445,12 +445,12 @@ def test_run_selected_perf(monkeypatch):
 
 
 def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     for name in (
-        "TGCLONE_TDL_THREADS",
-        "TGCLONE_TDL_POOL",
-        "TGCLONE_TDL_DELAY",
-        "TGCLONE_TDL_LIMIT",
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
     ):
         monkeypatch.delenv(name, raising=False)
     saved = {}
@@ -624,12 +624,12 @@ def test_pager_resize(monkeypatch, tmp_path):
 
 
 def test_perf_screen_small(monkeypatch, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     for name in (
-        "TGCLONE_TDL_THREADS",
-        "TGCLONE_TDL_POOL",
-        "TGCLONE_TDL_DELAY",
-        "TGCLONE_TDL_LIMIT",
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
     ):
         monkeypatch.delenv(name, raising=False)
     win = StrictWin(size=(8, 30), keys=[ord("q")])

@@ -1,7 +1,7 @@
-# tgclone
+# CloneGram
 
-Ferramenta para clonar um grupo/canal do Telegram (incluindo fóruns com tópicos)
-para outro grupo seu, usando [tdl](https://github.com/iyear/tdl) como motor de
+CloneGram clona um grupo/canal do Telegram (incluindo fóruns com tópicos) para
+outro grupo seu, usando [tdl](https://github.com/iyear/tdl) como motor de
 transferência e um worker retomável, com verificação e reparo de integridade.
 
 > Use apenas conteúdo seu ou que você tenha autorização para copiar. O uso de
@@ -29,16 +29,16 @@ transferência e um worker retomável, com verificação e reparo de integridade
 - Um bot do Telegram com permissão de **Gerenciar tópicos** e **Apagar mensagens**
   no grupo de destino.
 - systemd de usuário para o modo serviço; sem systemd, rode
-  `python -m tgclone worker` manualmente.
+  `python -m clonegram worker` manualmente.
 - `jq`/`curl` são opcionais (apenas conveniência de diagnóstico).
 
 ## Instalação
 
 ```bash
-./tgclone.sh install     # tdl/python, env/token 600, unit systemd, enable, linger
-./tgclone.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
-./tgclone.sh start
-./tgclone.sh doctor      # pré-flight
+./clonegram.sh install     # tdl/python, env/token 600, unit systemd, enable, linger
+./clonegram.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
+./clonegram.sh start
+./clonegram.sh doctor      # pré-flight
 ```
 
 `install --start` já inicia. `install --force` recria env/token.
@@ -55,14 +55,14 @@ transferência e um worker retomável, com verificação e reparo de integridade
 2. Crie o env fora do repositório:
 
    ```bash
-   mkdir -p ~/.config/tgclone
-   cat > ~/.config/tgclone/env <<'EOF'
-   TGCLONE_SOURCE_ID=1234567890
-   TGCLONE_DEST_ID=9876543210
-   TGCLONE_RAW_CHAT_ID=9876543210
-   TGCLONE_CHAT_ID=-1009876543210
+   mkdir -p ~/.config/clonegram
+   cat > ~/.config/clonegram/env <<'EOF'
+   CLONEGRAM_SOURCE_ID=1234567890
+   CLONEGRAM_DEST_ID=9876543210
+   CLONEGRAM_RAW_CHAT_ID=9876543210
+   CLONEGRAM_CHAT_ID=-1009876543210
    EOF
-   chmod 600 ~/.config/tgclone/env
+   chmod 600 ~/.config/clonegram/env
    ```
 
    - `SOURCE_ID`: id numérico da origem (sem `-100`).
@@ -73,68 +73,68 @@ transferência e um worker retomável, com verificação e reparo de integridade
 3. Token do bot:
 
    ```bash
-   printf '%s' 'TOKEN' > ~/.config/tgclone/bot.token
-   chmod 600 ~/.config/tgclone/bot.token
+   printf '%s' 'TOKEN' > ~/.config/clonegram/bot.token
+   chmod 600 ~/.config/clonegram/bot.token
    ```
 
 4. Unit systemd (o `install` faz isto automaticamente):
 
    ```bash
-   ./tgclone.sh install
+   ./clonegram.sh install
    loginctl enable-linger "$USER"
    ```
 
-O unit usa `EnvironmentFile=-~/.config/tgclone/env` e
-`ExecStart=python -u -m tgclone worker`.
+O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
+`ExecStart=python -u -m clonegram worker`.
 
 ## Uso
 
 ```bash
-./tgclone.sh tui              # interface completa
-./tgclone.sh                  # sem args: escolhe runtime e modo de temp
-./tgclone.sh status           # estado resumido
-./tgclone.sh status --json    # monitoramento (exit 1 quando parado)
-./tgclone.sh doctor           # deps, bot, disco, systemd e lock
-./tgclone.sh start            # inicia o unit systemd
-./tgclone.sh start --dry-run  # simula um bloco, sem gravar estado
-./tgclone.sh stop             # gracioso: termina o bloco atual
-./tgclone.sh restart          # stop + start
-./tgclone.sh service          # unit, ativo, boot e linger
-./tgclone.sh service on --now # habilita no boot e inicia
-./tgclone.sh service off --now# desabilita e para
-./tgclone.sh pause            # pausa assíncrona ao fim do bloco
-./tgclone.sh pause --wait     # espera o worker pausar
-./tgclone.sh resume
-./tgclone.sh logs 100         # últimas linhas de forward-run.log
-./tgclone.sh logs -f          # acompanha
+./clonegram.sh tui              # interface completa
+./clonegram.sh                  # sem args: escolhe runtime e modo de temp
+./clonegram.sh status           # estado resumido
+./clonegram.sh status --json    # monitoramento (exit 1 quando parado)
+./clonegram.sh doctor           # deps, bot, disco, systemd e lock
+./clonegram.sh start            # inicia o unit systemd
+./clonegram.sh start --dry-run  # simula um bloco, sem gravar estado
+./clonegram.sh stop             # gracioso: termina o bloco atual
+./clonegram.sh restart          # stop + start
+./clonegram.sh service          # unit, ativo, boot e linger
+./clonegram.sh service on --now # habilita no boot e inicia
+./clonegram.sh service off --now# desabilita e para
+./clonegram.sh pause            # pausa assíncrona ao fim do bloco
+./clonegram.sh pause --wait     # espera o worker pausar
+./clonegram.sh resume
+./clonegram.sh logs 100         # últimas linhas de forward-run.log
+./clonegram.sh logs -f          # acompanha
 ```
 
 ### Performance do upload
 
 ```bash
-./tgclone.sh tune                        # valores efetivos, origem e limites
-./tgclone.sh tune --threads 8 --pool 16  # grava no env (merge)
-./tgclone.sh tune --threads 8 --restart  # grava e reinicia (aplica após o bloco)
-./tgclone.sh tune --reset                # remove as chaves (volta aos defaults)
-./tgclone.sh bench --last 30             # MB/s, p10/p90 e ETA por configuração
+./clonegram.sh tune                        # valores efetivos, origem e limites
+./clonegram.sh tune --threads 8 --pool 16  # grava no env (merge)
+./clonegram.sh tune --threads 8 --restart  # grava e reinicia (aplica após o bloco)
+./clonegram.sh tune --reset                # remove as chaves (volta aos defaults)
+./clonegram.sh bench --last 30             # MB/s, p10/p90 e ETA por configuração
 ```
 
-Chaves em `~/.config/tgclone/env`: `TGCLONE_TDL_THREADS` (1..16),
-`TGCLONE_TDL_POOL` (1..64), `TGCLONE_TDL_DELAY` (`0`, `200ms`, `1s`, `2m`) e
-`TGCLONE_TDL_LIMIT` (1..8). O default atual é `16/16/200ms/2`, medido com
-`tdl upload` em um grupo descartável; `tgclone bench` compara os blocos por
+Chaves em `~/.config/clonegram/env`: `CLONEGRAM_TDL_THREADS` (1..16),
+`CLONEGRAM_TDL_POOL` (1..64), `CLONEGRAM_TDL_DELAY` (`0`, `200ms`, `1s`, `2m`) e
+`CLONEGRAM_TDL_LIMIT` (1..8). O default atual é `16/16/200ms/2`, medido com
+`tdl upload` em um grupo descartável; `clonegram bench` compara os blocos por
 configuração e projeta o ETA. A TUI expõe a mesma tela em
 **Performance (upload)**.
 
 ### Bootstrap e blocos
 
 ```bash
-./tgclone.sh bootstrap --dry-run --size 2GiB     # prévia exata, não pausa
-./tgclone.sh bootstrap --split --size 2GiB       # aplica
-./tgclone.sh bootstrap --split --size 512MiB
-./tgclone.sh bootstrap --split --size 1.5GiB
-./tgclone.sh bootstrap --no-split                # recusado se tópico > 4GiB
-./tgclone.sh bootstrap --block-gb 1 --block-mb 500   # legado
+./clonegram.sh bootstrap --dry-run --size 2GiB     # prévia exata, não pausa
+./clonegram.sh bootstrap --split --size 2GiB       # aplica
+./clonegram.sh bootstrap --split --size 512MiB
+./clonegram.sh bootstrap --split --size 1.5GiB
+./clonegram.sh bootstrap --no-split                # recusado se tópico > 4GiB
+./clonegram.sh bootstrap --block-gb 1 --block-mb 500   # legado
 ```
 
 `--size` aceita `G/GiB` e `M/MiB` (binário). Default **2 GiB**; acima de 2 GiB
@@ -149,13 +149,13 @@ tópico passa de 4 GiB.
 ### Manutenção
 
 ```bash
-./tgclone.sh verify-topic <sid>              # faltando/duplicadas
-./tgclone.sh repair-topic <sid> -y           # reenvia faltantes
-./tgclone.sh repair-topic <sid> -y --force-extras  # apaga extras também
-./tgclone.sh deep-verify <sid> -y            # SHA-256 de 5 arquivos até 200 MB
-./tgclone.sh deep-verify <sid> --max-mb 100 --limit 10 --all
-./tgclone.sh reset-topic <sid>               # recria o tópico e zera o estado
-./tgclone.sh reset-topic <sid> --force --no-restart
+./clonegram.sh verify-topic <sid>              # faltando/duplicadas
+./clonegram.sh repair-topic <sid> -y           # reenvia faltantes
+./clonegram.sh repair-topic <sid> -y --force-extras  # apaga extras também
+./clonegram.sh deep-verify <sid> -y            # SHA-256 de 5 arquivos até 200 MB
+./clonegram.sh deep-verify <sid> --max-mb 100 --limit 10 --all
+./clonegram.sh reset-topic <sid>               # recria o tópico e zera o estado
+./clonegram.sh reset-topic <sid> --force --no-restart
 ```
 
 `repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
@@ -164,23 +164,23 @@ do clone e não conversas de usuários.
 
 ## Funcionamento
 
-- `tgclone/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
+- `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
   retry, `--once` e `--dry-run`.
-- `tgclone/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
+- `clonegram/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
   blocos e `max_bytes`.
-- `tgclone/topics.py`: normaliza títulos e cria tópicos com retry 429.
-- `tgclone/verify.py` / `pairing.py`: comparação por assinatura.
-- `tgclone/repair.py`: reenvia faltantes e, com flag, apaga extras.
-- `tgclone/deep.py`: download origem+destino e SHA-256.
-- `tgclone/reset.py`: recria tópico e limpa estado do sid.
-- `tgclone/tui.py`: interface curses.
-- `tgclone/cli.py`: comandos, status e doctor.
-- `tgclone/service.py`: systemd, pause/stop/start.
-- `tgclone/deploy.py`: systemd/Docker/Podman/LXC.
-- `tgclone.sh`: wrapper fino (`python -m tgclone`).
+- `clonegram/topics.py`: normaliza títulos e cria tópicos com retry 429.
+- `clonegram/verify.py` / `pairing.py`: comparação por assinatura.
+- `clonegram/repair.py`: reenvia faltantes e, com flag, apaga extras.
+- `clonegram/deep.py`: download origem+destino e SHA-256.
+- `clonegram/reset.py`: recria tópico e limpa estado do sid.
+- `clonegram/tui.py`: interface curses.
+- `clonegram/cli.py`: comandos, status e doctor.
+- `clonegram/service.py`: systemd, pause/stop/start.
+- `clonegram/deploy.py`: systemd/Docker/Podman/LXC.
+- `clonegram.sh`: wrapper fino (`python -m clonegram`).
 
 Os scripts Python da versão shell anterior foram removidos; o fluxo atual usa
-o pacote. O template do unit fica em `scripts/tgclone.service`.
+o pacote. O template do unit fica em `scripts/clonegram.service`.
 
 ## Desenvolvimento
 
@@ -188,8 +188,8 @@ o pacote. O template do unit fica em `scripts/tgclone.service`.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
-.venv/bin/python -m ruff check tgclone tests
-.venv/bin/python -m compileall -q tgclone tests scripts
+.venv/bin/python -m ruff check clonegram tests
+.venv/bin/python -m compileall -q clonegram tests scripts
 ```
 
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,

@@ -1,4 +1,4 @@
-from tgclone import verify
+from clonegram import verify
 
 
 def test_report_ok():

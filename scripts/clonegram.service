@@ -1,0 +1,23 @@
+[Unit]
+Description=CloneGram worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/clonegram
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CLONEGRAM_DIR=%h/Projects/clonegram
+EnvironmentFile=-%h/.config/clonegram/env
+ExecStart=/usr/bin/python3 -u -m clonegram worker
+Restart=always
+RestartSec=30
+KillMode=mixed
+TimeoutStopSec=7200
+RestartPreventExitStatus=75
+StandardOutput=append:%h/Projects/clonegram/forward-run.log
+StandardError=append:%h/Projects/clonegram/forward-run.log
+
+[Install]
+WantedBy=default.target

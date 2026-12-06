@@ -1,4 +1,4 @@
-from tgclone import paths
+from clonegram import paths
 
 
 def test_part_path(tmp_path, monkeypatch):

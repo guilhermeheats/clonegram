@@ -1,4 +1,4 @@
-from tgclone.reset import remove_sid
+from clonegram.reset import remove_sid
 
 
 def test_remove_sid_keeps_others():

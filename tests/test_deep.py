@@ -1,4 +1,4 @@
-from tgclone.deep import select
+from clonegram.deep import select
 
 A = ("a", "", 10)
 B = ("b", "", 30)

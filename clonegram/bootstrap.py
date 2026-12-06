@@ -289,7 +289,7 @@ def run(
     yes=False,
 ):
     config.load_env_file()
-    source = config.require("TGCLONE_SOURCE_ID", config.source_id())
+    source = config.require("CLONEGRAM_SOURCE_ID", config.source_id())
 
     explicit_split = (
         split is not None

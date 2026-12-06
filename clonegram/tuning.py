@@ -7,10 +7,10 @@ DEFAULTS = {"threads": 16, "pool": 16, "delay": "200ms", "limit": 2}
 LIMITS = {"threads": (1, 16), "pool": (1, 64), "limit": (1, 8)}
 DELAY_RE = re.compile(r"^(0|\d+(ms|s|m|h))$")
 ENV = {
-    "threads": "TGCLONE_TDL_THREADS",
-    "pool": "TGCLONE_TDL_POOL",
-    "delay": "TGCLONE_TDL_DELAY",
-    "limit": "TGCLONE_TDL_LIMIT",
+    "threads": "CLONEGRAM_TDL_THREADS",
+    "pool": "CLONEGRAM_TDL_POOL",
+    "delay": "CLONEGRAM_TDL_DELAY",
+    "limit": "CLONEGRAM_TDL_LIMIT",
 }
 
 

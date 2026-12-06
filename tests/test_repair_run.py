@@ -1,4 +1,4 @@
-from tgclone import repair
+from clonegram import repair
 
 
 class FakeBot:

@@ -22,9 +22,9 @@ def _env_int(name, default):
 
 
 STOP = False
-MAX_ATTEMPTS = _env_int("TGCLONE_MAX_ATTEMPTS", 10)
-RETRY_SLEEP = _env_int("TGCLONE_RETRY_SLEEP", 300)
-PART_TIMEOUT = _env_int("TGCLONE_PART_TIMEOUT", 3 * 3600)
+MAX_ATTEMPTS = _env_int("CLONEGRAM_MAX_ATTEMPTS", 10)
+RETRY_SLEEP = _env_int("CLONEGRAM_RETRY_SLEEP", 300)
+PART_TIMEOUT = _env_int("CLONEGRAM_PART_TIMEOUT", 3 * 3600)
 RAM_LIMIT = 100 << 20
 MEM_RESERVE = 1536 << 20
 TMP_MARGIN = 32 << 20
@@ -152,7 +152,7 @@ def build_queue(parts, topics, state, topic_bytes):
 
 
 def run(argv=None):
-    parser = argparse.ArgumentParser(prog="tgclone worker")
+    parser = argparse.ArgumentParser(prog="clonegram worker")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"])
@@ -160,8 +160,8 @@ def run(argv=None):
 
     config.load_env_file()
     if args.tmp_mode:
-        os.environ["TGCLONE_TMP_MODE"] = args.tmp_mode
-    tmp_mode = os.environ.get("TGCLONE_TMP_MODE", "auto")
+        os.environ["CLONEGRAM_TMP_MODE"] = args.tmp_mode
+    tmp_mode = os.environ.get("CLONEGRAM_TMP_MODE", "auto")
 
     options, problems = tuning.effective()
     for problem in problems:
@@ -173,7 +173,7 @@ def run(argv=None):
     )
     tune_label = tuning.label(options)
 
-    dest = str(config.require("TGCLONE_DEST_ID", config.dest_id()))
+    dest = str(config.require("CLONEGRAM_DEST_ID", config.dest_id()))
 
     if not os.path.exists(paths.MANIFEST):
         print(f"erro: {paths.MANIFEST} ausente", flush=True)

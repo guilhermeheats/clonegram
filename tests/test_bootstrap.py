@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from tgclone import bootstrap, paths
-from tgclone.bootstrap import _changed_sids, _topics_ready, block_bytes
+from clonegram import bootstrap, paths
+from clonegram.bootstrap import _changed_sids, _topics_ready, block_bytes
 
 
 def test_block_bytes_gb():
