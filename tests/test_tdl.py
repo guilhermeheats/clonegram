@@ -1,6 +1,6 @@
 import subprocess
 
-from tgclone.telegram import tdl
+from clonegram.telegram import tdl
 
 
 def _timeout(*args, **kwargs):

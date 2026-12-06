@@ -1,6 +1,6 @@
 import fcntl
 
-from tgclone.lock import WorkerLock
+from clonegram.lock import WorkerLock
 
 
 def test_conflict(tmp_path):

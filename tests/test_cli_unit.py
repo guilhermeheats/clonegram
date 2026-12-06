@@ -2,7 +2,7 @@ import json
 import os
 from types import SimpleNamespace
 
-from tgclone import cli
+from clonegram import cli
 
 
 def args(**kwargs):
@@ -218,7 +218,7 @@ class FakeBot:
 def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
     env_file = tmp_path / "env"
     token_file = tmp_path / "token"
-    env_file.write_text("TGCLONE_CHAT_ID=-1001\n", encoding="utf-8")
+    env_file.write_text("CLONEGRAM_CHAT_ID=-1001\n", encoding="utf-8")
     token_file.write_text("token", encoding="utf-8")
     os.chmod(env_file, 0o600)
     os.chmod(token_file, 0o600)
@@ -235,7 +235,7 @@ def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.config, "env_file_path", lambda: str(env_file))
     monkeypatch.setattr(cli.config, "chat_id", lambda: -1001)
     monkeypatch.setattr(cli.config, "raw_chat_id", lambda: -1001)
-    monkeypatch.setenv("TGCLONE_BOT_TOKEN_FILE", str(token_file))
+    monkeypatch.setenv("CLONEGRAM_BOT_TOKEN_FILE", str(token_file))
     monkeypatch.setattr(cli.shutil, "which", lambda binary: "/bin/" + binary)
     monkeypatch.setattr(
         cli.shutil,
@@ -257,40 +257,40 @@ def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
 
 
 def test_cmd_tune_shows_defaults(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     for name in (
-        "TGCLONE_TDL_THREADS",
-        "TGCLONE_TDL_POOL",
-        "TGCLONE_TDL_DELAY",
-        "TGCLONE_TDL_LIMIT",
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
     ):
         monkeypatch.delenv(name, raising=False)
     assert cli.cmd_tune(args(json=False)) == 0
     out = capsys.readouterr().out
     assert "config: 16/16/200ms/2" in out
-    assert "TGCLONE_TDL_THREADS" in out
+    assert "CLONEGRAM_TDL_THREADS" in out
 
 
 def test_cmd_tune_writes_values(monkeypatch, capsys, tmp_path):
     env = tmp_path / "env"
-    env.write_text("TGCLONE_SOURCE_ID=1\n", encoding="utf-8")
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
-    monkeypatch.delenv("TGCLONE_TDL_THREADS", raising=False)
+    env.write_text("CLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(env))
+    monkeypatch.delenv("CLONEGRAM_TDL_THREADS", raising=False)
     assert cli.cmd_tune(args(json=False, threads=8)) == 0
     text = env.read_text(encoding="utf-8")
-    assert "TGCLONE_TDL_THREADS=8" in text
-    assert "TGCLONE_SOURCE_ID=1" in text
+    assert "CLONEGRAM_TDL_THREADS=8" in text
+    assert "CLONEGRAM_SOURCE_ID=1" in text
     assert "aplicar com" in capsys.readouterr().out
 
 
 def test_cmd_tune_invalid_returns_error(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     assert cli.cmd_tune(args(threads=99, json=False)) == 1
     assert "fora de" in capsys.readouterr().err
 
 
 def test_cmd_tune_restart(monkeypatch, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     calls = []
     monkeypatch.setattr(
         cli.service, "request_restart", lambda: calls.append(True) or True
@@ -301,12 +301,12 @@ def test_cmd_tune_restart(monkeypatch, tmp_path):
 
 def test_cmd_tune_reset(monkeypatch, tmp_path):
     env = tmp_path / "env"
-    env.write_text("TGCLONE_TDL_THREADS=8\nTGCLONE_SOURCE_ID=1\n", encoding="utf-8")
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
+    env.write_text("CLONEGRAM_TDL_THREADS=8\nCLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(env))
     assert cli.cmd_tune(args(reset=True, restart=False, json=False)) == 0
     text = env.read_text(encoding="utf-8")
-    assert "TGCLONE_TDL_" not in text
-    assert "TGCLONE_SOURCE_ID=1" in text
+    assert "CLONEGRAM_TDL_" not in text
+    assert "CLONEGRAM_SOURCE_ID=1" in text
 
 
 def _bench_state():
@@ -331,7 +331,7 @@ def _bench_state():
 
 
 def test_cmd_bench_groups(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     manifest = [{"sid": 1, "name": "001.json", "bytes": 50 * 1024**2}]
     monkeypatch.setattr(cli, "load_state", lambda _path: _bench_state())
     monkeypatch.setattr(cli, "_json", lambda _path, default: manifest)
@@ -343,7 +343,7 @@ def test_cmd_bench_groups(monkeypatch, capsys, tmp_path):
 
 
 def test_cmd_bench_json_last(monkeypatch, capsys, tmp_path):
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(tmp_path / "env"))
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     monkeypatch.setattr(cli, "load_state", lambda _path: _bench_state())
     monkeypatch.setattr(cli, "_json", lambda _path, default: [])
     assert cli.cmd_bench(args(last=1, json=True)) == 0
@@ -425,7 +425,7 @@ def test_cmd_service_status(monkeypatch, capsys):
         cli.service,
         "service_state",
         lambda: {
-            "unit": "tgclone.service",
+            "unit": "clonegram.service",
             "installed": True,
             "active": True,
             "enabled": "enabled",

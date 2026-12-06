@@ -1,4 +1,4 @@
-from tgclone.repair import forward_payload, peer
+from clonegram.repair import forward_payload, peer
 
 
 def test_payload_uses_source():

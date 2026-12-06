@@ -1,4 +1,4 @@
-from tgclone.topics import create, normalize
+from clonegram.topics import create, normalize
 
 
 class FakeBot:

@@ -3,37 +3,37 @@
 Status: **merge e cutover concluídos** na `main`. O retry patch entrou em
 `fdd24f0` (`patch/retry`), CI verde; o primeiro retry real fechou com 0 falhas.
 Release atual: `v1.0.1`.
-Unit em `ExecStart=/usr/bin/python3 -u -m tgclone worker`. A janela de rollback
+Unit em `ExecStart=/usr/bin/python3 -u -m clonegram worker`. A janela de rollback
 foi encerrada e os artefatos antigos removidos; recuperação histórica fica no
 git/tag `v1.0.0`.
 
 ## Portado para o pacote
 
-- `tgclone/`: `config`, `paths`, `state`, `lock`, `parts`, `signatures`, `pairing`.
-- `tgclone/telegram/`: `tdl` (forward/export/download/chat ls) e `bot` (getMe,
+- `clonegram/`: `config`, `paths`, `state`, `lock`, `parts`, `signatures`, `pairing`.
+- `clonegram/telegram/`: `tdl` (forward/export/download/chat ls) e `bot` (getMe,
   getChat, getChatMember, tópicos, delete).
-- `tgclone/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
+- `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
   `--once` e `--dry-run`.
-- `tgclone/service.py`: running, pause/resume, start/stop (systemd), stop gracioso.
-- `tgclone/verify.py`: export do destino, pairing, relatório e exit codes 0/2/3.
-- `tgclone/repair.py`: apaga duplicadas via bot e reenvia faltantes via tdl.
-- `tgclone/deep.py`: download origem+destino e SHA-256.
-- `tgclone/reset.py`: apaga/recria o tópico e zera o estado do sid.
-- `tgclone/partition.py`: scan do export, partição com álbuns, max_bytes e manifesto de tópicos.
-- `tgclone/topics.py`: normalização de título e criação de tópicos com retry 429.
-- `tgclone/install.py`: env/token 600, validação do bot, unit, enable e linger.
-- `tgclone/bootstrap.py`: export, source-topics, assinaturas, blocos, max_bytes,
+- `clonegram/service.py`: running, pause/resume, start/stop (systemd), stop gracioso.
+- `clonegram/verify.py`: export do destino, pairing, relatório e exit codes 0/2/3.
+- `clonegram/repair.py`: apaga duplicadas via bot e reenvia faltantes via tdl.
+- `clonegram/deep.py`: download origem+destino e SHA-256.
+- `clonegram/reset.py`: apaga/recria o tópico e zera o estado do sid.
+- `clonegram/partition.py`: scan do export, partição com álbuns, max_bytes e manifesto de tópicos.
+- `clonegram/topics.py`: normalização de título e criação de tópicos com retry 429.
+- `clonegram/install.py`: env/token 600, validação do bot, unit, enable e linger.
+- `clonegram/bootstrap.py`: export, source-topics, assinaturas, blocos, max_bytes,
   manifesto de tópicos e criação no destino.
-- `tgclone/tui.py`: TUI curses sobre o status/CLI do pacote.
-- `tgclone.sh`: wrapper fino (`python -m tgclone`) e template do unit com
-  `ExecStart=python -u -m tgclone worker`.
-- `tgclone/cli.py`: `status [--json]`, `doctor`, `worker`, `start`, `stop`,
+- `clonegram/tui.py`: TUI curses sobre o status/CLI do pacote.
+- `clonegram.sh`: wrapper fino (`python -m clonegram`) e template do unit com
+  `ExecStart=python -u -m clonegram worker`.
+- `clonegram/cli.py`: `status [--json]`, `doctor`, `worker`, `start`, `stop`,
   `pause`, `resume`, `verify-topic`, `repair-topic`, `deep-verify`,
   `reset-topic`, `install`, `bootstrap`, `tui`.
 
 ## Pós-merge
 
-- Cutover concluído para `python -m tgclone worker`; rollback testado e
+- Cutover concluído para `python -m clonegram worker`; rollback testado e
   removido após o retry fechar com 0 falhas.
 - Scripts Python antigos removidos do repo; recuperação histórica pelo git/tag
   `v1.0.0`.
@@ -44,7 +44,7 @@ git/tag `v1.0.0`.
 
 - `Dockerfile` multi-stage (tdl v0.20.4 com checksum), `docker-compose.yml`,
   `.dockerignore` e `docs/container.md`.
-- Partes resolvidas a partir de `TGCLONE_DIR` (`paths.part_path`), permitindo
+- Partes resolvidas a partir de `CLONEGRAM_DIR` (`paths.part_path`), permitindo
   montar o estado em `/data` sem depender dos caminhos absolutos do manifesto.
 - Validação: build ok; `status`/`doctor` ok; `worker --dry-run` ok (estado vazio);
   bloco real em tópico de teste **100/100**, `exit=0`, 158s; scratch apagado e
@@ -52,13 +52,13 @@ git/tag `v1.0.0`.
 
 ## Runtime e modo de temp
 
-- `TGCLONE_TMP_MODE=auto|tmpfs|disk`:
+- `CLONEGRAM_TMP_MODE=auto|tmpfs|disk`:
   - `auto`: híbrido (RAM quando o maior arquivo ≤100 MiB, RAM ≥1,5 GiB e espaço);
   - `tmpfs`: sempre RAM; bloco falha com `exit=126` se não couber;
   - `disk`: sempre disco.
-- `tgclone deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
+- `clonegram deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
   Docker/Podman executam build+run; LXC exibe o guia; `--dry-run` mostra os comandos.
-- `./tgclone.sh` **sem argumentos** abre o seletor de runtime/temp; a TUI tem
+- `./clonegram.sh` **sem argumentos** abre o seletor de runtime/temp; a TUI tem
   "Escolher runtime / deploy" e "Bootstrap / blocos".
 - Bootstrap configurável: `--split --block-gb N --block-mb N` ou `--no-split`
   (um bloco por tópico); interativo quando sem flags.
@@ -75,8 +75,8 @@ git/tag `v1.0.0`.
 ## Testes
 
 ```bash
-cd ~/Projects/tg-clone-refactor
-~/Projects/tg-clone/.venv/bin/python -m pytest -q
+cd ~/Projects/clonegram-refactor
+~/Projects/clonegram/.venv/bin/python -m pytest -q
 ```
 
 118 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,

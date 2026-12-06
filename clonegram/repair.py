@@ -18,14 +18,14 @@ def peer(dest_id, thread):
 
 
 def _token_file():
-    return os.environ.get("TGCLONE_BOT_TOKEN_FILE") or os.path.join(
-        os.path.expanduser("~"), ".config/tgclone/bot.token"
+    return os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
+        os.path.expanduser("~"), ".config/clonegram/bot.token"
     )
 
 
 def run(sid, assume_yes=False, force_extras=False):
-    source = config.require("TGCLONE_SOURCE_ID", config.source_id())
-    dest = config.require("TGCLONE_DEST_ID", config.dest_id())
+    source = config.require("CLONEGRAM_SOURCE_ID", config.source_id())
+    dest = config.require("CLONEGRAM_DEST_ID", config.dest_id())
     data = verify.collect(sid)
     if data["pending"]:
         print(f"blocos_pendentes={data['pending']}")

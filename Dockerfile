@@ -20,16 +20,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=tdl /tmp/tdl /usr/local/bin/tdl
-RUN useradd --create-home --uid 1000 --user-group tgclone
+RUN useradd --create-home --uid 1000 --user-group clonegram
 
 WORKDIR /app
-COPY tgclone /app/tgclone
+COPY clonegram /app/clonegram
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    TGCLONE_DIR=/data \
-    HOME=/home/tgclone
+    CLONEGRAM_DIR=/data \
+    HOME=/home/clonegram
 
-USER tgclone
-ENTRYPOINT ["python", "-m", "tgclone"]
+USER clonegram
+ENTRYPOINT ["python", "-m", "clonegram"]
 CMD ["worker"]

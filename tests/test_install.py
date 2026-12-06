@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from tgclone import cli, install, service
+from clonegram import cli, install, service
 
 
 def test_deps_requires_only_tdl_and_python(monkeypatch):
@@ -26,26 +26,26 @@ def test_deps_fail_without_tdl(monkeypatch):
 
 def test_write_env_preserves_tuning_keys(tmp_path, monkeypatch):
     env = tmp_path / "env"
-    env.write_text("TGCLONE_TDL_THREADS=8\n", encoding="utf-8")
-    monkeypatch.setenv("TGCLONE_ENV_FILE", str(env))
+    env.write_text("CLONEGRAM_TDL_THREADS=8\n", encoding="utf-8")
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(env))
     install._write_env("1", "2", "-1003")
     text = env.read_text(encoding="utf-8")
-    assert "TGCLONE_TDL_THREADS=8" in text
-    assert "TGCLONE_SOURCE_ID=1" in text
-    assert "TGCLONE_CHAT_ID=-1003" in text
+    assert "CLONEGRAM_TDL_THREADS=8" in text
+    assert "CLONEGRAM_SOURCE_ID=1" in text
+    assert "CLONEGRAM_CHAT_ID=-1003" in text
 
 
 def test_unit_text_uses_repo_base_and_tmp_mode(tmp_path, monkeypatch):
-    template = tmp_path / "tgclone.service"
+    template = tmp_path / "clonegram.service"
     template.write_text(
         "\n".join(
             [
                 "[Service]",
-                "WorkingDirectory=%h/Projects/tg-clone",
-                "Environment=TGCLONE_DIR=%h/Projects/tg-clone",
-                "StandardOutput=append:%h/Projects/tg-clone/forward-run.log",
-                "StandardError=append:%h/Projects/tg-clone/forward-run.log",
-                "ExecStart=/usr/bin/python3 -u -m tgclone worker",
+                "WorkingDirectory=%h/Projects/clonegram",
+                "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
+                "StandardOutput=append:%h/Projects/clonegram/forward-run.log",
+                "StandardError=append:%h/Projects/clonegram/forward-run.log",
+                "ExecStart=/usr/bin/python3 -u -m clonegram worker",
             ]
         ),
         encoding="utf-8",
@@ -56,11 +56,11 @@ def test_unit_text_uses_repo_base_and_tmp_mode(tmp_path, monkeypatch):
 
     text = install._unit_text("custom.service", "disk")
     assert "WorkingDirectory=/repo" in text
-    assert "Environment=TGCLONE_DIR=/data" in text
-    assert "Environment=TGCLONE_TMP_MODE=disk" in text
+    assert "Environment=CLONEGRAM_DIR=/data" in text
+    assert "Environment=CLONEGRAM_TMP_MODE=disk" in text
     assert "StandardOutput=append:/data/forward-run.log" in text
     assert "StandardError=append:/data/forward-run.log" in text
-    assert f"{sys.executable} -u -m tgclone worker" in text
+    assert f"{sys.executable} -u -m clonegram worker" in text
 
 
 def test_set_unit_updates_service_and_cli(monkeypatch):

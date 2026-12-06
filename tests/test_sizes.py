@@ -1,6 +1,6 @@
 import pytest
 
-from tgclone.sizes import format_size, parse_size
+from clonegram.sizes import format_size, parse_size
 
 
 @pytest.mark.parametrize(

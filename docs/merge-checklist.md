@@ -1,11 +1,11 @@
 # Checklist de merge — refactor -> main (histórico)
 
-Épico: https://github.com/guilhermeheats/tg-clone/issues/15
+Épico: https://github.com/guilhermeheats/clonegram/issues/15
 Milestone: Pre-merge hardening
 
 **Status:** merge concluído em 2026-12-02 no commit `2a8955f`; CI da `main`
 verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
-`ExecStart=/usr/bin/python3 -u -m tgclone worker`, primeiro bloco novo
+`ExecStart=/usr/bin/python3 -u -m clonegram worker`, primeiro bloco novo
 (`sid=2447/1`) com `exit=0`/`errors=0`; retry validado com 0 falhas e janela de
 rollback encerrada.
 
@@ -41,10 +41,10 @@ rollback encerrada.
 ## Testes
 
 - [x] `python -m pytest -q` verde (118+)
-- [x] `python -m compileall -q tgclone tests scripts`
-- [x] `python -m ruff check tgclone tests`
-- [x] `bash -n tgclone.sh` e shellcheck
-- [x] smoke `python -m tgclone --help`, `start --help`, `deep-verify --help`
+- [x] `python -m compileall -q clonegram tests scripts`
+- [x] `python -m ruff check clonegram tests`
+- [x] `bash -n clonegram.sh` e shellcheck
+- [x] smoke `python -m clonegram --help`, `start --help`, `deep-verify --help`
 - [x] testes de env file, re-split, bootstrap, deploy, TUI args, status, tdl timeout, repair/reset
 - [x] CI matrix 3.10–3.13 verde
 - [x] Docker build no CI verde
@@ -65,23 +65,23 @@ rollback encerrada.
 
 ## Cutover (pós-merge)
 
-- [x] instalar/atualizar unit novo (`./tgclone.sh install`)
+- [x] instalar/atualizar unit novo (`./clonegram.sh install`)
 - [x] parar worker antigo com segurança
 - [x] iniciar worker novo e confirmar `status`
 - [x] `doctor` no host
 - [x] acompanhar primeiro bloco real (`sid=2447/1`, exit=0, errors=0)
 - [x] rollback testado, mantido por uma janela e removido após retry com 0 falhas
-- [x] remover os scripts Python legados do repo (mantido apenas `scripts/tgclone.service`)
+- [x] remover os scripts Python legados do repo (mantido apenas `scripts/clonegram.service`)
 
 ## Validação rápida
 
 ```bash
-cd ~/Projects/tg-clone
-~/Projects/tg-clone/.venv/bin/python -m pytest -q
-~/Projects/tg-clone/.venv/bin/python -m ruff check tgclone tests
-python3 -m compileall -q tgclone tests scripts
-bash -n tgclone.sh
-python3 -m tgclone --help
+cd ~/Projects/clonegram
+~/Projects/clonegram/.venv/bin/python -m pytest -q
+~/Projects/clonegram/.venv/bin/python -m ruff check clonegram tests
+python3 -m compileall -q clonegram tests scripts
+bash -n clonegram.sh
+python3 -m clonegram --help
 ```
 
 E2E Docker/Podman/LXC: pausar produção, usar `~/.tdl` exclusivo, rodar um bloco

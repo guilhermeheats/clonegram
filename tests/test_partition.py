@@ -1,7 +1,7 @@
 import io
 import json
 
-from tgclone.partition import (
+from clonegram.partition import (
     add_max_bytes,
     build_parts,
     is_filler,

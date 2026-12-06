@@ -1,7 +1,7 @@
 import os
 
 HOME = os.path.expanduser("~")
-BASE = os.environ.get("TGCLONE_DIR") or os.path.join(HOME, "Projects", "tg-clone")
+BASE = os.environ.get("CLONEGRAM_DIR") or os.path.join(HOME, "Projects", "clonegram")
 
 STATE = os.path.join(BASE, "forward-state.json")
 PID = os.path.join(BASE, "worker.pid")
@@ -17,11 +17,11 @@ LOG = os.path.join(BASE, "forward-run.log")
 LOG_DIR = os.path.join(BASE, "forward-logs")
 PAUSE = os.path.join(BASE, "pause")
 PAUSED = os.path.join(BASE, "paused")
-TMP_DISK = os.environ.get("TGCLONE_TMP_DISK") or os.path.join(BASE, "tmp")
-TMP_RAM = os.environ.get("TGCLONE_TMP_RAM") or "/dev/shm/tgclone"
+TMP_DISK = os.environ.get("CLONEGRAM_TMP_DISK") or os.path.join(BASE, "tmp")
+TMP_RAM = os.environ.get("CLONEGRAM_TMP_RAM") or "/dev/shm/clonegram"
 UNITS = os.path.join(BASE, "parts2-units.json")
-BOT_TOKEN = os.environ.get("TGCLONE_BOT_TOKEN_FILE") or os.path.join(
-    HOME, ".config/tgclone/bot.token"
+BOT_TOKEN = os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
+    HOME, ".config/clonegram/bot.token"
 )
 
 

@@ -1,4 +1,4 @@
-from tgclone.worker import choose_tmp
+from clonegram.worker import choose_tmp
 
 
 def test_disk_mode():

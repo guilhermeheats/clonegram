@@ -34,13 +34,13 @@ def container_args(runtime, tmp_mode):
         "run",
         "-d",
         "--name",
-        "tgclone",
+        "clonegram",
         "--restart",
         "unless-stopped",
         "--stop-timeout",
         "7200",
         "--health-cmd",
-        "python -m tgclone status --json",
+        "python -m clonegram status --json",
         "--health-interval",
         "60s",
         "--health-timeout",
@@ -50,26 +50,26 @@ def container_args(runtime, tmp_mode):
         "--user",
         f"{os.getuid()}:{os.getgid()}",
         "-e",
-        "TGCLONE_DIR=/data",
+        "CLONEGRAM_DIR=/data",
         "-e",
-        "TGCLONE_ENV_FILE=/config/env",
+        "CLONEGRAM_ENV_FILE=/config/env",
         "-e",
-        "TGCLONE_BOT_TOKEN_FILE=/config/bot.token",
+        "CLONEGRAM_BOT_TOKEN_FILE=/config/bot.token",
         "-e",
-        f"TGCLONE_TMP_MODE={tmp_mode}",
+        f"CLONEGRAM_TMP_MODE={tmp_mode}",
         "-e",
-        "HOME=/home/tgclone",
+        "HOME=/home/clonegram",
         "-v",
         f"{paths.BASE}:/data",
         "-v",
-        f"{os.path.expanduser('~')}/.tdl:/home/tgclone/.tdl",
+        f"{os.path.expanduser('~')}/.tdl:/home/clonegram/.tdl",
         "-v",
         f"{config.env_file_path()}:/config/env:ro",
         "-v",
         f"{paths.BOT_TOKEN}:/config/bot.token:ro",
         "--tmpfs",
         "/dev/shm:size=512m",
-        "tgclone:local",
+        "clonegram:local",
         "worker",
     ]
     if runtime == "podman":
@@ -101,7 +101,7 @@ def _preflight():
 def _container_exists(runtime):
     try:
         proc = subprocess.run(
-            [runtime, "container", "inspect", "tgclone"],
+            [runtime, "container", "inspect", "clonegram"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -139,12 +139,12 @@ def run(runtime=None, tmp_mode=None, yes=False, dry_run=False):
         return 1
     if not dry_run and _container_exists(runtime):
         print(
-            "erro: container 'tgclone' já existe; remova com "
-            f"'{runtime} rm -f tgclone' ou use outro nome"
+            "erro: container 'clonegram' já existe; remova com "
+            f"'{runtime} rm -f clonegram' ou use outro nome"
         )
         return 1
 
-    build = [runtime, "build", "-t", "tgclone:local", install.REPO]
+    build = [runtime, "build", "-t", "clonegram:local", install.REPO]
     if _run(build, dry_run) != 0:
         return 1
 

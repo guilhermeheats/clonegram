@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tgclone.worker import _env_int, build_queue, part_matches
+from clonegram.worker import _env_int, build_queue, part_matches
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,7 +48,7 @@ def setup(tmp_path, body="exit 0"):
     bin_dir.mkdir()
     tdl = bin_dir / "tdl"
     tdl.write_text(
-        f'#!/bin/sh\necho "$@" >> "$TGCLONE_TEST_MARKER"\n{body}\n',
+        f'#!/bin/sh\necho "$@" >> "$CLONEGRAM_TEST_MARKER"\n{body}\n',
         encoding="utf-8",
     )
     tdl.chmod(0o755)
@@ -57,15 +57,15 @@ def setup(tmp_path, body="exit 0"):
     env = os.environ.copy()
     env.update(
         {
-            "TGCLONE_DIR": str(base),
-            "TGCLONE_ENV_FILE": str(base / "env"),
-            "TGCLONE_DEST_ID": "999",
-            "TGCLONE_TMP_DISK": str(base / "disk"),
-            "TGCLONE_TMP_RAM": str(base / "ram"),
-            "TGCLONE_MAX_ATTEMPTS": "1",
-            "TGCLONE_RETRY_SLEEP": "1",
-            "TGCLONE_PART_TIMEOUT": "10",
-            "TGCLONE_TEST_MARKER": str(marker),
+            "CLONEGRAM_DIR": str(base),
+            "CLONEGRAM_ENV_FILE": str(base / "env"),
+            "CLONEGRAM_DEST_ID": "999",
+            "CLONEGRAM_TMP_DISK": str(base / "disk"),
+            "CLONEGRAM_TMP_RAM": str(base / "ram"),
+            "CLONEGRAM_MAX_ATTEMPTS": "1",
+            "CLONEGRAM_RETRY_SLEEP": "1",
+            "CLONEGRAM_PART_TIMEOUT": "10",
+            "CLONEGRAM_TEST_MARKER": str(marker),
             "PATH": f"{bin_dir}:{env.get('PATH', '')}",
         }
     )
@@ -74,7 +74,7 @@ def setup(tmp_path, body="exit 0"):
 
 def run(env, *args, timeout=30):
     return subprocess.run(
-        [sys.executable, "-m", "tgclone", "worker", *args],
+        [sys.executable, "-m", "clonegram", "worker", *args],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -103,7 +103,7 @@ def test_worker_marks_done(tmp_path):
 
 def test_worker_invalid_tuning_uses_default(tmp_path):
     env, marker = setup(tmp_path)
-    env["TGCLONE_TDL_THREADS"] = "99"
+    env["CLONEGRAM_TDL_THREADS"] = "99"
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
     assert "aviso: tuning" in (res.stdout + res.stderr)
@@ -114,7 +114,7 @@ def test_worker_invalid_tuning_uses_default(tmp_path):
 
 def test_worker_timeout(tmp_path):
     env, _ = setup(tmp_path, body="exec sleep 5")
-    env["TGCLONE_PART_TIMEOUT"] = "1"
+    env["CLONEGRAM_PART_TIMEOUT"] = "1"
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
     state = json.loads((tmp_path / "forward-state.json").read_text())
@@ -169,10 +169,10 @@ def test_build_queue_reprocesses_stale_done():
 
 
 def test_env_int_invalid_uses_default(monkeypatch):
-    monkeypatch.setenv("TGCLONE_TEST_INT", "abc")
-    assert _env_int("TGCLONE_TEST_INT", 7) == 7
-    monkeypatch.setenv("TGCLONE_TEST_INT", "9")
-    assert _env_int("TGCLONE_TEST_INT", 7) == 9
+    monkeypatch.setenv("CLONEGRAM_TEST_INT", "abc")
+    assert _env_int("CLONEGRAM_TEST_INT", 7) == 7
+    monkeypatch.setenv("CLONEGRAM_TEST_INT", "9")
+    assert _env_int("CLONEGRAM_TEST_INT", 7) == 9
 
 
 def test_worker_marks_failed_when_tdl_missing(tmp_path):
@@ -203,15 +203,15 @@ def test_worker_fails_with_missing_thread(tmp_path):
 
 
 def test_worker_retries_failed_part_within_pass(tmp_path):
-    body = """count=$(cat "$TGCLONE_TEST_COUNT" 2>/dev/null || echo 0)
+    body = """count=$(cat "$CLONEGRAM_TEST_COUNT" 2>/dev/null || echo 0)
 count=$((count + 1))
-echo "$count" > "$TGCLONE_TEST_COUNT"
+echo "$count" > "$CLONEGRAM_TEST_COUNT"
 if [ "$count" -lt 2 ]; then exit 1; fi
 exit 0"""
     env, marker = setup(tmp_path, body=body)
-    env["TGCLONE_MAX_ATTEMPTS"] = "3"
-    env["TGCLONE_RETRY_SLEEP"] = "1"
-    env["TGCLONE_TEST_COUNT"] = str(tmp_path / "attempts.txt")
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "3"
+    env["CLONEGRAM_RETRY_SLEEP"] = "1"
+    env["CLONEGRAM_TEST_COUNT"] = str(tmp_path / "attempts.txt")
     res = run(env, "--once", timeout=15)
     assert res.returncode == 0, res.stdout + res.stderr
     state = json.loads((tmp_path / "forward-state.json").read_text())
@@ -223,8 +223,8 @@ exit 0"""
 
 def test_worker_retry_exhausts_max_attempts(tmp_path):
     env, marker = setup(tmp_path, body="exit 1")
-    env["TGCLONE_MAX_ATTEMPTS"] = "2"
-    env["TGCLONE_RETRY_SLEEP"] = "1"
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "2"
+    env["CLONEGRAM_RETRY_SLEEP"] = "1"
     res = run(env, "--once", timeout=15)
     assert res.returncode == 0, res.stdout + res.stderr
     state = json.loads((tmp_path / "forward-state.json").read_text())
@@ -235,8 +235,8 @@ def test_worker_retry_exhausts_max_attempts(tmp_path):
 
 def test_worker_env_file_tmp_mode(tmp_path):
     env, _ = setup(tmp_path)
-    env.pop("TGCLONE_TMP_MODE", None)
-    (tmp_path / "env").write_text("TGCLONE_TMP_MODE=disk\n", encoding="utf-8")
+    env.pop("CLONEGRAM_TMP_MODE", None)
+    (tmp_path / "env").write_text("CLONEGRAM_TMP_MODE=disk\n", encoding="utf-8")
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
     state = json.loads((tmp_path / "forward-state.json").read_text())
@@ -245,8 +245,8 @@ def test_worker_env_file_tmp_mode(tmp_path):
 
 def test_worker_env_file_part_timeout(tmp_path):
     env, _ = setup(tmp_path, body="exec sleep 5")
-    env.pop("TGCLONE_PART_TIMEOUT", None)
-    (tmp_path / "env").write_text("TGCLONE_PART_TIMEOUT=1\n", encoding="utf-8")
+    env.pop("CLONEGRAM_PART_TIMEOUT", None)
+    (tmp_path / "env").write_text("CLONEGRAM_PART_TIMEOUT=1\n", encoding="utf-8")
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
     state = json.loads((tmp_path / "forward-state.json").read_text())
@@ -264,7 +264,7 @@ def test_worker_dry_run_fails_when_tdl_fails(tmp_path):
 
 def test_worker_dry_run_timeout(tmp_path):
     env, _ = setup(tmp_path, body="exec sleep 5")
-    env["TGCLONE_PART_TIMEOUT"] = "1"
+    env["CLONEGRAM_PART_TIMEOUT"] = "1"
     res = run(env, "--dry-run")
     assert res.returncode == 124, res.stdout + res.stderr
     assert "dry-run: tdl timeout" in res.stdout
@@ -286,7 +286,7 @@ def test_worker_tmp_modes(tmp_path):
         base = tmp_path / mode
         base.mkdir()
         env, _ = setup(base)
-        env["TGCLONE_TMP_MODE"] = mode
+        env["CLONEGRAM_TMP_MODE"] = mode
         res = run(env, "--once")
         assert res.returncode == 0, res.stdout + res.stderr
         state = json.loads((base / "forward-state.json").read_text())

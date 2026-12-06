@@ -9,7 +9,7 @@ from . import config, paths, service
 from .telegram.bot import Bot
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UNIT_TEMPLATE = os.path.join(REPO, "scripts", "tgclone.service")
+UNIT_TEMPLATE = os.path.join(REPO, "scripts", "clonegram.service")
 HOME = os.path.expanduser("~")
 
 
@@ -38,22 +38,22 @@ def _set_unit(unit_name):
 def _write_env(source, dest, chat):
     config.update_env(
         {
-            "TGCLONE_SOURCE_ID": source,
-            "TGCLONE_DEST_ID": dest,
-            "TGCLONE_CHAT_ID": chat,
-            "TGCLONE_RAW_CHAT_ID": dest,
+            "CLONEGRAM_SOURCE_ID": source,
+            "CLONEGRAM_DEST_ID": dest,
+            "CLONEGRAM_CHAT_ID": chat,
+            "CLONEGRAM_RAW_CHAT_ID": dest,
         }
     )
-    os.environ["TGCLONE_SOURCE_ID"] = str(source)
-    os.environ["TGCLONE_DEST_ID"] = str(dest)
-    os.environ["TGCLONE_CHAT_ID"] = str(chat)
-    os.environ["TGCLONE_RAW_CHAT_ID"] = str(dest)
+    os.environ["CLONEGRAM_SOURCE_ID"] = str(source)
+    os.environ["CLONEGRAM_DEST_ID"] = str(dest)
+    os.environ["CLONEGRAM_CHAT_ID"] = str(chat)
+    os.environ["CLONEGRAM_RAW_CHAT_ID"] = str(dest)
 
 
 def _prompt_env():
-    source = input("TGCLONE_SOURCE_ID (origem, sem -100): ").strip()
-    dest = input("TGCLONE_DEST_ID (destino, sem -100): ").strip()
-    chat = input("TGCLONE_CHAT_ID (destino, -100...): ").strip()
+    source = input("CLONEGRAM_SOURCE_ID (origem, sem -100): ").strip()
+    dest = input("CLONEGRAM_DEST_ID (destino, sem -100): ").strip()
+    chat = input("CLONEGRAM_CHAT_ID (destino, -100...): ").strip()
     if not source.isdigit() or not dest.isdigit():
         raise SystemExit("erro: source/dest devem ser numéricos")
     if not chat.startswith("-100") or not chat[4:].isdigit():
@@ -63,7 +63,7 @@ def _prompt_env():
 
 def _validate_bot(chat_id):
     if not chat_id:
-        raise SystemExit("erro: TGCLONE_CHAT_ID vazio")
+        raise SystemExit("erro: CLONEGRAM_CHAT_ID vazio")
     bot = Bot.from_file(paths.BOT_TOKEN, chat_id)
     me = bot.get_me()
     if not me.get("ok"):
@@ -84,27 +84,27 @@ def _validate_bot(chat_id):
 def _unit_text(unit_name, tmp_mode):
     text = Path(UNIT_TEMPLATE).read_text(encoding="utf-8")
     text = text.replace(
-        "WorkingDirectory=%h/Projects/tg-clone", f"WorkingDirectory={REPO}"
+        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
     )
     text = text.replace(
-        "Environment=TGCLONE_DIR=%h/Projects/tg-clone",
-        f"Environment=TGCLONE_DIR={paths.BASE}",
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}",
     )
     text = text.replace(
-        f"Environment=TGCLONE_DIR={paths.BASE}",
-        f"Environment=TGCLONE_DIR={paths.BASE}\n"
-        f"Environment=TGCLONE_TMP_MODE={tmp_mode}",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}\n"
+        f"Environment=CLONEGRAM_TMP_MODE={tmp_mode}",
     )
     text = text.replace(
-        "/usr/bin/python3 -u -m tgclone worker",
-        f"{sys.executable} -u -m tgclone worker",
+        "/usr/bin/python3 -u -m clonegram worker",
+        f"{sys.executable} -u -m clonegram worker",
     )
     text = text.replace(
-        "StandardOutput=append:%h/Projects/tg-clone",
+        "StandardOutput=append:%h/Projects/clonegram",
         f"StandardOutput=append:{paths.BASE}",
     )
     text = text.replace(
-        "StandardError=append:%h/Projects/tg-clone",
+        "StandardError=append:%h/Projects/clonegram",
         f"StandardError=append:{paths.BASE}",
     )
     return text
@@ -114,7 +114,7 @@ def run(
     start=False,
     force=False,
     dry_run=False,
-    unit_name="tgclone.service",
+    unit_name="clonegram.service",
     tmp_mode="auto",
 ):
     config.load_env_file()

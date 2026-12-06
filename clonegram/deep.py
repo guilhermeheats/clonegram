@@ -44,8 +44,8 @@ def _find_file(root):
 
 
 def run(sid, max_mb=200, limit=5, all_=False):
-    source = config.require("TGCLONE_SOURCE_ID", config.source_id())
-    dest = config.require("TGCLONE_DEST_ID", config.dest_id())
+    source = config.require("CLONEGRAM_SOURCE_ID", config.source_id())
+    dest = config.require("CLONEGRAM_DEST_ID", config.dest_id())
     data = verify.collect(sid)
     if data["pending"]:
         print(f"blocos_pendentes={data['pending']}")

@@ -16,7 +16,7 @@ from .cli import collect_status
 locale.setlocale(locale.LC_ALL, "")
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ACTION = [sys.executable, "-m", "tgclone"]
+ACTION = [sys.executable, "-m", "clonegram"]
 BASE = paths.BASE
 MANIFEST = paths.MANIFEST
 LOG = paths.LOG
@@ -286,7 +286,7 @@ def draw_main(win, st, sel):
     h, w = screen_size(win)
     if h <= 0 or w <= 0:
         return
-    header(win, "tgclone — gerenciador do clone do Telegram")
+    header(win, "CloneGram — gerenciador do clone do Telegram")
     if h < 4:
         win.refresh()
         return
@@ -707,7 +707,7 @@ def _bootstrap_preview(target, split):
         cmd = [
             sys.executable,
             "-m",
-            "tgclone",
+            "clonegram",
             "bootstrap",
             "--dry-run",
             "--json",
@@ -718,7 +718,7 @@ def _bootstrap_preview(target, split):
         cmd = [
             sys.executable,
             "-m",
-            "tgclone",
+            "clonegram",
             "bootstrap",
             "--dry-run",
             "--json",
@@ -927,7 +927,7 @@ def service_screen(win):
             )
             if not state.get("installed"):
                 safe_addstr(
-                    win, 10, 2, "unit não instalada; rode tgclone install", cp(2)
+                    win, 10, 2, "unit não instalada; rode clonegram install", cp(2)
                 )
             if message:
                 safe_addstr(win, 11, 2, message, cp(3))

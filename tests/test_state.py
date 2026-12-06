@@ -1,4 +1,4 @@
-from tgclone.state import done_keys, load, save
+from clonegram.state import done_keys, load, save
 
 
 def test_roundtrip(tmp_path):

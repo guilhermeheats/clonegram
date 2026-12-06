@@ -1,4 +1,4 @@
-from tgclone.pairing import pair
+from clonegram.pairing import pair
 
 A = ("a", "", 1)
 B = ("b", "", 2)

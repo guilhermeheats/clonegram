@@ -26,8 +26,8 @@ from .state import load as load_state
 from .telegram.bot import Bot
 
 HOME = os.path.expanduser("~")
-UNIT = os.environ.get("TGCLONE_UNIT", "tgclone.service")
-SESSION = os.environ.get("TGCLONE_SESSION", "tgclone")
+UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
+SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
 
 
 def _run(args, timeout=10):
@@ -61,7 +61,7 @@ def _pid():
             return None
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             cmdline = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
-        if "tgclone" not in cmdline:
+        if "clonegram" not in cmdline:
             return None
         return pid
     except Exception:
@@ -257,7 +257,7 @@ def _tune_apply_or_report(restart):
             return 1
         print("restart agendado; aplica após o bloco atual")
         return 0
-    print("aplicar com: tgclone restart  (ou use --restart)")
+    print("aplicar com: clonegram restart  (ou use --restart)")
     return 0
 
 
@@ -636,8 +636,8 @@ def cmd_doctor(_args):
 
     print("== configuração ==")
     env_file = config.env_file_path()
-    token_file = os.environ.get("TGCLONE_BOT_TOKEN_FILE") or os.path.join(
-        HOME, ".config/tgclone/bot.token"
+    token_file = os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
+        HOME, ".config/clonegram/bot.token"
     )
     if os.path.exists(env_file):
         mode = oct(os.stat(env_file).st_mode & 0o777)[2:]
@@ -645,7 +645,7 @@ def cmd_doctor(_args):
         if config.chat_id() and config.raw_chat_id():
             ok("ids do destino configurados")
         else:
-            fail(f"TGCLONE_CHAT_ID/TGCLONE_RAW_CHAT_ID vazios em {env_file}")
+            fail(f"CLONEGRAM_CHAT_ID/CLONEGRAM_RAW_CHAT_ID vazios em {env_file}")
     else:
         fail(f"env ausente: {env_file}")
 
@@ -783,12 +783,12 @@ def main(argv=None):
     if not argv:
         if not sys.stdin.isatty():
             print(
-                "uso: tgclone <comando>; o modo interativo exige um TTY",
+                "uso: clonegram <comando>; o modo interativo exige um TTY",
                 file=sys.stderr,
             )
             return 2
         return deploy.run()
-    parser = argparse.ArgumentParser(prog="tgclone")
+    parser = argparse.ArgumentParser(prog="clonegram")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("status")
@@ -836,7 +836,7 @@ def main(argv=None):
     p.add_argument("--start", action="store_true")
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--unit-name", default="tgclone.service")
+    p.add_argument("--unit-name", default="clonegram.service")
     p.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"], default="auto")
     p.set_defaults(func=cmd_install)
 

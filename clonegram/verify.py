@@ -17,7 +17,7 @@ def _load(path):
 def _raw_chat():
     raw = config.raw_chat_id() or abs(config.chat_id())
     if not raw:
-        raise SystemExit("erro: TGCLONE_RAW_CHAT_ID/TGCLONE_CHAT_ID vazios")
+        raise SystemExit("erro: CLONEGRAM_RAW_CHAT_ID/CLONEGRAM_CHAT_ID vazios")
     return raw
 
 

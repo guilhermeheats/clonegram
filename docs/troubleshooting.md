@@ -3,23 +3,23 @@
 Comece sempre por:
 
 ```bash
-./tgclone.sh doctor
-./tgclone.sh status
-./tgclone.sh status --json | jq .   # exit 1 quando parado
+./clonegram.sh doctor
+./clonegram.sh status
+./clonegram.sh status --json | jq .   # exit 1 quando parado
 ```
 
 ## O worker não sobe
 
 ```bash
-systemctl --user status tgclone.service --no-pager -n 30
+systemctl --user status clonegram.service --no-pager -n 30
 ```
 
 - `FileNotFoundError: tdl` → `~/.local/bin` fora do `PATH` do unit. Rode
-  `./tgclone.sh install` para regravar o unit.
-- `defina TGCLONE_DEST_ID` → env ausente/incompleto. Rode `install`.
+  `./clonegram.sh install` para regravar o unit.
+- `defina CLONEGRAM_DEST_ID` → env ausente/incompleto. Rode `install`.
 - `outro worker já está rodando (worker.lock)` → há outro worker. Pare com
-  `./tgclone.sh stop` antes de iniciar de novo.
-- Serviço em `activating (auto-restart)` → veja `journalctl --user -u tgclone`.
+  `./clonegram.sh stop` antes de iniciar de novo.
+- Serviço em `activating (auto-restart)` → veja `journalctl --user -u clonegram`.
 
 ## "Current database is used by another process"
 
@@ -27,9 +27,9 @@ O bolt do tdl (`~/.tdl/data`) é exclusivo. Pare o worker antes de rodar qualque
 comando tdl manual:
 
 ```bash
-./tgclone.sh stop
+./clonegram.sh stop
 tdl chat ls
-./tgclone.sh start
+./clonegram.sh start
 ```
 
 ## tdl não autenticado
@@ -50,16 +50,16 @@ sozinho depois (systemd `Restart=always`).
 | `CHAT_WRITE_FORBIDDEN` | conta sem permissão no destino | admin no grupo |
 | `FLOOD_WAIT_X` | limite do Telegram | automático; aumente `--delay` se persistir |
 | `FILE_REFERENCE_EXPIRED` | referência antiga | retry do bloco resolve |
-| `TOPIC_ID_INVALID` | thread errado | `./tgclone.sh reset-topic <sid>` |
+| `TOPIC_ID_INVALID` | thread errado | `./clonegram.sh reset-topic <sid>` |
 
 ## Blocos faltando ou duplicados
 
 ```bash
-./tgclone.sh verify-topic <sid>
+./clonegram.sh verify-topic <sid>
 ```
 
 - `faltando=0 extra=0` → íntegro.
-- `faltando=N` → `./tgclone.sh repair-topic <sid> -y`.
+- `faltando=N` → `./clonegram.sh repair-topic <sid> -y`.
 - `blocos_pendentes=N` → o tópico ainda não terminou; espere.
 - `extra=N` → `repair-topic` lista os IDs e **não apaga** por padrão. Use
   `--force-extras` só se tiver certeza de que são mensagens do clone; extras
@@ -74,7 +74,7 @@ sozinho depois (systemd `Restart=always`).
 
 ## Stop demora
 
-`./tgclone.sh stop` espera o bloco atual terminar (até 2h). É intencional para
+`./clonegram.sh stop` espera o bloco atual terminar (até 2h). É intencional para
 não duplicar. Para inspecionar sem parar, use `pause` (assíncrono) ou
 `pause --wait`.
 
@@ -88,7 +88,7 @@ não duplicar. Para inspecionar sem parar, use `pause` (assíncrono) ou
 ## Reset de um tópico
 
 ```bash
-./tgclone.sh reset-topic <sid> -y
+./clonegram.sh reset-topic <sid> -y
 ```
 
 Apaga e recria o tópico e refaz todos os blocos. Use quando o estrago for grande
@@ -97,7 +97,7 @@ demais para o repair.
 ## Deep-verify
 
 ```bash
-./tgclone.sh deep-verify <sid> --max-mb 100 --limit 5 -y
+./clonegram.sh deep-verify <sid> --max-mb 100 --limit 5 -y
 ```
 
 Baixa origem e destino e compara SHA-256. Custa 2x o tamanho dos arquivos
@@ -106,10 +106,10 @@ analisados. Relatório em `deep-verify-<sid>.json`.
 ## Logs
 
 ```bash
-./tgclone.sh logs 100
-./tgclone.sh logs -f
-journalctl --user -u tgclone.service -f   # systemd
-docker logs -f tgclone                    # container
+./clonegram.sh logs 100
+./clonegram.sh logs -f
+journalctl --user -u clonegram.service -f   # systemd
+docker logs -f clonegram                    # container
 ```
 
 ## Status pausado
