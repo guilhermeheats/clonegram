@@ -418,3 +418,56 @@ def test_cmd_bootstrap_rejects_size_and_legacy(capsys):
     )
     assert result == 2
     assert "não ambos" in capsys.readouterr().err
+
+
+def test_cmd_service_status(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli.service,
+        "service_state",
+        lambda: {
+            "unit": "tgclone.service",
+            "installed": True,
+            "active": True,
+            "enabled": "enabled",
+            "linger": True,
+        },
+    )
+    assert cli.cmd_service(args(action="status", now=False)) == 0
+    out = capsys.readouterr().out
+    assert "ativo:    sim" in out
+    assert "boot:     habilitado" in out
+    assert "linger:   sim" in out
+
+
+def test_cmd_service_not_installed(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli.service,
+        "service_state",
+        lambda: {
+            "unit": "u",
+            "installed": False,
+            "active": False,
+            "enabled": "unknown",
+            "linger": None,
+        },
+    )
+    assert cli.cmd_service(args(action="status", now=False)) == 1
+    assert "instalada: não" in capsys.readouterr().out
+
+
+def test_cmd_service_now_only_for_actions(capsys):
+    assert cli.cmd_service(args(action="status", now=True)) == 2
+    assert "--now" in capsys.readouterr().err
+
+
+def test_cmd_service_on_off(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.service, "enable", lambda now: calls.append(("on", now)) or 0
+    )
+    monkeypatch.setattr(
+        cli.service, "disable", lambda now: calls.append(("off", now)) or 0
+    )
+    assert cli.cmd_service(args(action="on", now=True)) == 0
+    assert cli.cmd_service(args(action="off", now=False)) == 0
+    assert calls == [("on", True), ("off", False)]

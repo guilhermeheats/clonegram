@@ -99,6 +99,9 @@ O unit usa `EnvironmentFile=-~/.config/tgclone/env` e
 ./tgclone.sh start --dry-run  # simula um bloco, sem gravar estado
 ./tgclone.sh stop             # gracioso: termina o bloco atual
 ./tgclone.sh restart          # stop + start
+./tgclone.sh service          # unit, ativo, boot e linger
+./tgclone.sh service on --now # habilita no boot e inicia
+./tgclone.sh service off --now# desabilita e para
 ./tgclone.sh pause            # pausa assíncrona ao fim do bloco
 ./tgclone.sh pause --wait     # espera o worker pausar
 ./tgclone.sh resume

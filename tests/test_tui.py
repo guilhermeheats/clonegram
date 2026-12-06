@@ -563,7 +563,7 @@ def test_draw_main_with_strict_curses():
 
 def test_draw_main_compact_and_scroll():
     win = StrictWin(size=(11, 40))
-    tui.draw_main(win, _main_status(), 10)
+    tui.draw_main(win, _main_status(), 11)
     text = " ".join(str(item) for args in win.texts for item in args)
     assert "Worker:" in text
     assert "Progresso:" in text
@@ -657,3 +657,59 @@ def test_main_ignores_enter_when_actions_hidden(monkeypatch):
     win = FakeWin(size=(4, 20), keys=[10, ord("q")])
     tui.main(win)
     assert seen == []
+
+
+def test_actions_include_service():
+    assert ("Serviço (systemd)", "service") in tui.ACTIONS
+
+
+def test_service_lines():
+    on = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
+    assert tui.service_lines(on) == [
+        ("Ativo", "RODANDO"),
+        ("No boot", "HABILITADO"),
+        ("Linger", "ON"),
+    ]
+    off = {"installed": True, "active": False, "enabled": "disabled", "linger": False}
+    assert tui.service_lines(off) == [
+        ("Ativo", "PARADO"),
+        ("No boot", "DESABILITADO"),
+        ("Linger", "OFF"),
+    ]
+    missing = {"installed": False, "enabled": "unknown", "linger": None}
+    assert tui.service_lines(missing)[0] == ("Ativo", "?")
+
+
+def test_run_selected_service(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tui, "service_screen", lambda win: seen.append(True))
+    assert tui.run_selected(None, "service") is True
+    assert seen == [True]
+
+
+def test_service_screen_actions(monkeypatch):
+    state = {"installed": True, "active": False, "enabled": "enabled", "linger": True}
+    monkeypatch.setattr(tui.service, "service_state", lambda: state)
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
+    calls = []
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.service_screen(FakeWin(keys=[ord("s"), ord("b"), ord("q")]))
+    assert calls == [["start"], ["service", "off"]]
+
+
+def test_service_screen_stop_confirmation(monkeypatch):
+    state = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
+    monkeypatch.setattr(tui.service, "service_state", lambda: state)
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
+    calls = []
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.service_screen(FakeWin(keys=[ord("s"), ord("q")]))
+    assert calls == [["stop"]]
+
+
+def test_service_screen_small(monkeypatch):
+    state = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
+    monkeypatch.setattr(tui.service, "service_state", lambda: state)
+    win = StrictWin(size=(8, 30), keys=[ord("q")])
+    tui.service_screen(win)
+    assert win.timeouts[-1] == 1000

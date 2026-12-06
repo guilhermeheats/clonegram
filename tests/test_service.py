@@ -72,6 +72,7 @@ def test_stop_without_own_worker_does_not_pkill(monkeypatch):
 
 def test_start_rejects_active_tdl(monkeypatch):
     monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
     monkeypatch.setattr(service, "tdl_running", lambda: True)
     assert service.start() == 1
 
@@ -87,3 +88,122 @@ def test_start_requires_active_service(monkeypatch):
     monkeypatch.setattr(service, "systemd_active", lambda: False)
     monkeypatch.setattr(service.time, "sleep", lambda _: None)
     assert service.start() == 1
+
+
+def _result(returncode=0, stdout="", stderr=""):
+    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def test_is_enabled_and_unknown(monkeypatch):
+    monkeypatch.setattr(service, "_run", lambda *a, **k: _result(stdout="enabled\n"))
+    assert service.is_enabled() == "enabled"
+    monkeypatch.setattr(service, "_run", lambda *a, **k: None)
+    assert service.is_enabled() == "unknown"
+
+
+def test_linger_enabled(monkeypatch):
+    monkeypatch.setenv("USER", "u")
+    for value, expected in (("yes", True), ("no", False), ("?", None)):
+        monkeypatch.setattr(
+            service, "_run", lambda *a, v=value, **k: _result(stdout=v + "\n")
+        )
+        assert service.linger_enabled() is expected
+
+
+def test_enable_already_enabled(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "is_enabled", lambda: "enabled")
+    monkeypatch.setattr(service, "linger_enabled", lambda: True)
+    monkeypatch.setattr(service, "start", lambda: 7)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or _result()
+    )
+    assert service.enable(now=True) == 7
+    assert calls == []
+    assert "já habilitado" in capsys.readouterr().out
+
+
+def test_enable_now_and_failure(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "is_enabled", lambda: "disabled")
+    monkeypatch.setattr(service, "linger_enabled", lambda: True)
+    monkeypatch.setattr(service, "start", lambda: 3)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or _result()
+    )
+    assert service.enable(now=True) == 3
+    assert "enable" in calls[0] and service.UNIT in calls[0]
+
+    monkeypatch.setattr(service, "start", lambda: 0)
+    monkeypatch.setattr(
+        service, "_run", lambda *a, **k: _result(returncode=1, stderr="masked")
+    )
+    assert service.enable() == 1
+
+
+def test_disable_idempotent_and_now(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "is_enabled", lambda: "disabled")
+    monkeypatch.setattr(service, "stop", lambda: 0)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or _result()
+    )
+    assert service.disable() == 0
+    assert calls == []
+    assert "já desabilitado" in capsys.readouterr().out
+
+    monkeypatch.setattr(service, "is_enabled", lambda: "enabled")
+    assert service.disable(now=True) == 0
+    assert "disable" in calls[0] and service.UNIT in calls[0]
+
+
+def test_service_state(monkeypatch):
+    monkeypatch.setattr(service, "systemd_installed", lambda: False)
+    state = service.service_state()
+    assert state["installed"] is False
+    assert state["active"] is False
+    assert state["enabled"] == "unknown"
+
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "systemd_active", lambda: True)
+    monkeypatch.setattr(service, "is_enabled", lambda: "enabled")
+    monkeypatch.setattr(service, "linger_enabled", lambda: True)
+    state = service.service_state()
+    assert state == {
+        "unit": service.UNIT,
+        "installed": True,
+        "active": True,
+        "enabled": "enabled",
+        "linger": True,
+    }
+
+
+def test_start_is_noop_when_active(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(service, "systemd_active", lambda: True)
+    monkeypatch.setattr(service, "tdl_running", lambda: True)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or _result()
+    )
+    assert service.start() == 0
+    assert calls == []
+
+
+def test_stop_systemd_resumes_only_on_success(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "systemd_active", lambda: True)
+    monkeypatch.setattr(service, "resume", lambda: calls.append("resume"))
+    monkeypatch.setattr(service, "_run", lambda args, timeout=10: _result(returncode=0))
+    assert service.stop() == 0
+    assert calls == ["resume"]
+
+    calls.clear()
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=7200: _result(returncode=1)
+    )
+    assert service.stop() == 1
+    assert calls == []

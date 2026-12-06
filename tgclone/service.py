@@ -61,6 +61,106 @@ def request_restart():
     return bool(r and r.returncode == 0)
 
 
+def is_enabled():
+    """Estado de boot: enabled, disabled, masked, static, not-found..."""
+    r = _run(["systemctl", "--user", "is-enabled", UNIT])
+    if not r:
+        return "unknown"
+    value = (r.stdout or "").strip().splitlines()
+    return value[0] if value else "unknown"
+
+
+def linger_enabled():
+    user = os.environ.get("USER", "")
+    if not user:
+        return None
+    r = _run(["loginctl", "show-user", user, "-p", "Linger", "--value"])
+    if not r or r.returncode != 0:
+        return None
+    value = (r.stdout or "").strip()
+    if value == "yes":
+        return True
+    if value == "no":
+        return False
+    return None
+
+
+def enable(now=False):
+    if not systemd_installed():
+        print("erro: unit systemd não instalada; use tgclone install", file=sys.stderr)
+        return 1
+    state = is_enabled()
+    if state.startswith("enabled"):
+        print("já habilitado no boot")
+    else:
+        r = _run(["systemctl", "--user", "enable", UNIT])
+        if not r or r.returncode != 0:
+            detail = (r.stderr or r.stdout).strip() if r else "systemctl falhou"
+            print(f"erro: enable: {detail}", file=sys.stderr)
+            return 1
+        print("habilitado no boot")
+    if linger_enabled() is False:
+        print(
+            "aviso: linger desabilitado; o serviço só sobe após login",
+            file=sys.stderr,
+        )
+    if now:
+        return start()
+    return 0
+
+
+def disable(now=False):
+    if not systemd_installed():
+        print("erro: unit systemd não instalada; use tgclone install", file=sys.stderr)
+        return 1
+    state = is_enabled()
+    if state in ("disabled", "not-found"):
+        print("já desabilitado no boot")
+    else:
+        r = _run(["systemctl", "--user", "disable", UNIT])
+        if not r or r.returncode != 0:
+            detail = (r.stderr or r.stdout).strip() if r else "systemctl falhou"
+            print(f"erro: disable: {detail}", file=sys.stderr)
+            return 1
+        print("desabilitado no boot")
+    if now:
+        rc = stop()
+        if rc != 0:
+            print(
+                "aviso: desabilitado, mas o serviço não parou",
+                file=sys.stderr,
+            )
+        return rc
+    return 0
+
+
+def service_state():
+    installed = systemd_installed()
+    return {
+        "unit": UNIT,
+        "installed": installed,
+        "active": systemd_active() if installed else False,
+        "enabled": is_enabled() if installed else "unknown",
+        "linger": linger_enabled() if installed else None,
+    }
+
+
+BOOT_LABELS = {
+    "enabled": "habilitado",
+    "enabled-runtime": "habilitado (runtime)",
+    "disabled": "desabilitado",
+    "masked": "mascarado",
+    "masked-runtime": "mascarado (runtime)",
+    "static": "estático",
+    "not-found": "não encontrado",
+    "unknown": "?",
+}
+
+
+def boot_label(state):
+    return BOOT_LABELS.get(state, state)
+
+
 def resume():
     for path in (paths.PAUSE, paths.PAUSED):
         try:
@@ -113,6 +213,8 @@ def start():
             file=sys.stderr,
         )
         return 1
+    if systemd_active():
+        return 0
     if tdl_running():
         print("erro: já existe um tdl ativo; pare antes de iniciar", file=sys.stderr)
         return 1
@@ -129,7 +231,10 @@ def start():
 def stop():
     if systemd_active():
         r = _run(["systemctl", "--user", "stop", UNIT], timeout=7200)
-        return 0 if r and r.returncode == 0 else 1
+        rc = 0 if r and r.returncode == 0 else 1
+        if rc == 0:
+            resume()
+        return rc
     value = pid()
     if value:
         try:
