@@ -471,3 +471,41 @@ def test_cmd_service_on_off(monkeypatch):
     assert cli.cmd_service(args(action="on", now=True)) == 0
     assert cli.cmd_service(args(action="off", now=False)) == 0
     assert calls == [("on", True), ("off", False)]
+
+
+def test_cmd_status_metrics_and_boot(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(rate_mbps=2.5, eta_hours=19.0, boot="enabled"),
+    )
+    assert cli.cmd_status(args(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "taxa:     2.50 MB/s | ETA 19h" in out
+    assert "boot:     habilitado" in out
+
+
+def test_collect_status_rate_and_eta(monkeypatch):
+    state = {
+        "1:001.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 2},
+        "1:002.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 1},
+    }
+    manifest = [
+        {"sid": 1, "name": "001.json", "bytes": 2 << 20},
+        {"sid": 1, "name": "002.json", "bytes": 2 << 20},
+        {"sid": 1, "name": "003.json", "bytes": 1024 << 20},
+    ]
+    monkeypatch.setattr(cli, "load_state", lambda _path: state)
+    monkeypatch.setattr(cli, "_json", lambda _path, default: manifest)
+    monkeypatch.setattr(cli, "_systemd_active", lambda: True)
+    monkeypatch.setattr(cli, "_tmux_active", lambda: False)
+    monkeypatch.setattr(cli, "_pid", lambda: None)
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
+    monkeypatch.setattr(cli, "_latest_log", lambda: None)
+    monkeypatch.setattr(cli.service, "is_enabled_cached", lambda: "enabled")
+    monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
+    status_data = cli.collect_status()
+    assert status_data["rate_mbps"] == 0.2
+    assert status_data["eta_hours"] > 0
+    assert status_data["boot"] == "enabled"
+    assert status_data["linger"] is True

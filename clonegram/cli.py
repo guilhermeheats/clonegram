@@ -168,6 +168,18 @@ def collect_status():
 
     percent = (done_bytes / total_bytes * 100) if total_bytes else 0
 
+    recent = [
+        rec
+        for rec in state.values()
+        if rec.get("status") == "done" and (rec.get("seconds") or 0) > 0
+    ]
+    recent.sort(key=lambda rec: rec.get("ts", 0), reverse=True)
+    recent = recent[:10]
+    seconds = sum(rec["seconds"] for rec in recent)
+    rate = sum(rec.get("bytes", 0) for rec in recent) / seconds if seconds else 0
+    remaining = max(total_bytes - done_bytes, 0)
+    eta_hours = remaining / rate / 3600 if rate else 0
+
     tune_values, _ = tuning.effective({**tuning.file_values(), **os.environ})
     tune_config = tuning.label(tune_values)
     latest = max(
@@ -197,6 +209,10 @@ def collect_status():
         "tune": tune_config,
         "tune_running": tune_running,
         "tune_block": tune_block,
+        "rate_mbps": round(rate / 1024**2, 2),
+        "eta_hours": round(eta_hours, 1),
+        "boot": service.is_enabled_cached(),
+        "linger": service.linger_enabled_cached(),
     }
 
 
@@ -221,6 +237,11 @@ def cmd_status(args):
             f"{st['total_bytes'] / 1024**4:.2f} TiB"
         )
         print(f"falhas:   {st['failed_parts']} partes")
+        if st.get("rate_mbps"):
+            print(f"taxa:     {st['rate_mbps']:.2f} MB/s | ETA {st['eta_hours']:.0f}h")
+        boot = st.get("boot")
+        if boot and boot != "unknown":
+            print(f"boot:     {service.boot_label(boot)}")
         if st.get("tune"):
             origin = "env" if tuning.file_values() else "default"
             print(f"upload:   config {st['tune']} ({origin})")
