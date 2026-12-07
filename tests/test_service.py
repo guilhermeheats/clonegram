@@ -207,3 +207,12 @@ def test_stop_systemd_resumes_only_on_success(monkeypatch):
     )
     assert service.stop() == 1
     assert calls == []
+
+
+def test_enabled_cache(monkeypatch):
+    monkeypatch.setattr(service, "_CACHE", {})
+    calls = []
+    monkeypatch.setattr(service, "is_enabled", lambda: calls.append(1) or "enabled")
+    assert service.is_enabled_cached(60) == "enabled"
+    assert service.is_enabled_cached(60) == "enabled"
+    assert calls == [1]

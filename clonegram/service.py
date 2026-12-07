@@ -166,6 +166,27 @@ def boot_label(state):
     return BOOT_LABELS.get(state, state)
 
 
+_CACHE = {}
+
+
+def _cached(key, fn, ttl=10):
+    now = time.monotonic()
+    entry = _CACHE.get(key)
+    if entry and now - entry[0] < ttl:
+        return entry[1]
+    value = fn()
+    _CACHE[key] = (now, value)
+    return value
+
+
+def is_enabled_cached(ttl=10):
+    return _cached("enabled", is_enabled, ttl)
+
+
+def linger_enabled_cached(ttl=10):
+    return _cached("linger", linger_enabled, ttl)
+
+
 def resume():
     for path in (paths.PAUSE, paths.PAUSED):
         try:
