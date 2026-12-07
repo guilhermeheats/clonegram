@@ -210,6 +210,10 @@ def header(win, text):
     safe_addstr(win, 0, 0, (" " + text).ljust(w - 1), curses.A_REVERSE)
 
 
+def screen_header(win, title):
+    header(win, f"CloneGram v{VERSION}  ·  {title}")
+
+
 def box(win, y, x, h, w, title):
     sh, sw = screen_size(win)
     if h < 2 or w < 4 or y < 0 or x < 0 or y + h > sh or x + w > sw:
@@ -400,7 +404,7 @@ def footer(tab_key, density):
     return f" {GLYPHS['updown']} navegar   Enter executar   Tab abas   q sair "
 
 
-def draw_ui(win, st, tab, sels, density, log_top, lines):
+def draw_ui(win, st, tab, sels, density, log_top, lines, toast=""):
     win.erase()
     h, w = screen_size(win)
     if h <= 0 or w <= 0:
@@ -441,7 +445,19 @@ def draw_ui(win, st, tab, sels, density, log_top, lines):
             w,
         )
 
-    safe_addstr(win, h - 1, 0, footer(tab_key, density), curses.A_REVERSE)
+    if toast:
+        text = f" {toast} "
+        attr = cp(3) | curses.A_REVERSE
+    elif tab_key == "logs":
+        page = max(1, content_h - 2)
+        start = min(log_top + 1, len(lines)) if lines else 0
+        end = min(log_top + page, len(lines))
+        text = f" {start}-{end}/{len(lines)} · ↑↓ rolar · g/G · Tab abas · q sair "
+        attr = curses.A_REVERSE
+    else:
+        text = footer(tab_key, density)
+        attr = curses.A_REVERSE
+    safe_addstr(win, h - 1, 0, text, attr)
     win.refresh()
 
 
@@ -487,7 +503,7 @@ def choose(win, title, options):
     try:
         while True:
             win.erase()
-            header(win, title)
+            screen_header(win, title)
             h, w = screen_size(win)
             for i, (_, label) in enumerate(options):
                 y = 2 + i
@@ -524,14 +540,14 @@ def run_action(win, title, argv):
         )
     except Exception as e:
         win.erase()
-        header(win, title)
+        screen_header(win, title)
         h, w = screen_size(win)
         safe_addstr(win, 2, 2, f"erro ao executar: {e}")
         safe_addstr(win, h - 1, 0, " enter para voltar ", curses.A_REVERSE)
         win.timeout(-1)
         win.getch()
         win.timeout(1000)
-        return
+        return 1
 
     q = queue.Queue()
 
@@ -562,7 +578,7 @@ def run_action(win, title, argv):
             finished = True
 
         win.erase()
-        header(win, title)
+        screen_header(win, title)
         h, w = screen_size(win)
         maxl = max(1, h - 4)
         for i, line in enumerate(list(lines)[-maxl:]):
@@ -604,7 +620,7 @@ def run_action(win, title, argv):
 
     win.timeout(-1)
     win.erase()
-    header(win, title)
+    screen_header(win, title)
     h, w = screen_size(win)
     maxl = max(1, h - 4)
     for i, line in enumerate(list(lines)[-maxl:]):
@@ -615,6 +631,7 @@ def run_action(win, title, argv):
     win.refresh()
     win.getch()
     win.timeout(1000)
+    return proc.returncode
 
 
 def current_log():
@@ -634,43 +651,53 @@ def current_log():
 def run_deploy(win):
     runtime = choose(win, "Runtime", deploy.RUNTIMES)
     if not runtime:
-        return
+        return None
     mode = choose(win, "Modo de temp", deploy.MODES)
     if not mode:
-        return
-    if confirm(
+        return None
+    if not confirm(
         win,
         f"Deploy {runtime} / {mode}? O worker do host pode ser parado.",
     ):
-        run_action(
-            win,
-            f"deploy {runtime}",
-            ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
-        )
+        return None
+    rc = run_action(
+        win,
+        f"deploy {runtime}",
+        ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
+    )
+    return f"deploy {runtime}: {'ok' if rc == 0 else f'falhou ({rc})'}"
 
 
 def run_maintenance(win, key):
     sid = prompt_input(win, "sid do tópico:")
     if not sid.isdigit():
-        return
+        return None
     if key == "verify":
-        run_action(win, f"verificar {sid}", ["verify-topic", sid])
-    elif key == "repair":
-        if confirm(win, f"reenviar faltantes do sid {sid}?"):
-            force = confirm(
-                win,
-                "apagar também extras? isso pode apagar mensagens de usuários",
-            )
-            argv = ["repair-topic", sid, "-y"]
-            if force:
-                argv.append("--force-extras")
-            run_action(win, f"reparar {sid}", argv)
-    elif key == "deep":
-        if confirm(win, f"deep-verify {sid} (5 arquivos até 200 MB)?"):
-            run_action(win, f"deep-verify {sid}", ["deep-verify", sid, "-y"])
-    elif key == "reset":
-        if confirm(win, f"APAGAR e recriar o tópico {sid}?"):
-            run_action(win, f"reset {sid}", ["reset-topic", sid, "-y"])
+        rc = run_action(win, f"verificar {sid}", ["verify-topic", sid])
+        return f"verificar {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    if key == "repair":
+        if not confirm(win, f"reenviar faltantes do sid {sid}?"):
+            return None
+        force = confirm(
+            win,
+            "apagar também extras? isso pode apagar mensagens de usuários",
+        )
+        argv = ["repair-topic", sid, "-y"]
+        if force:
+            argv.append("--force-extras")
+        rc = run_action(win, f"reparar {sid}", argv)
+        return f"reparar {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    if key == "deep":
+        if not confirm(win, f"deep-verify {sid} (5 arquivos até 200 MB)?"):
+            return None
+        rc = run_action(win, f"deep-verify {sid}", ["deep-verify", sid, "-y"])
+        return f"deep-verify {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    if key == "reset":
+        if not confirm(win, f"APAGAR e recriar o tópico {sid}?"):
+            return None
+        rc = run_action(win, f"reset {sid}", ["reset-topic", sid, "-y"])
+        return f"reset {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    return None
 
 
 def dispatch_action(win, tab_key, key):
@@ -682,17 +709,20 @@ def dispatch_action(win, tab_key, key):
             "resume": "retomar",
         }
         if key == "stop" and not confirm(win, "Parar o worker agora?"):
-            return
-        run_action(win, labels[key], [key])
-    elif tab_key == "settings":
+            return None
+        rc = run_action(win, labels[key], [key])
+        return f"{labels[key]}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    if tab_key == "settings":
         if key == "perf":
             perf_screen(win)
         elif key == "bootstrap":
             bootstrap_screen(win)
-    elif tab_key == "maintenance":
-        run_maintenance(win, key)
-    elif tab_key == "system" and key == "deploy":
-        run_deploy(win)
+        return None
+    if tab_key == "maintenance":
+        return run_maintenance(win, key)
+    if tab_key == "system" and key == "deploy":
+        return run_deploy(win)
+    return None
 
 
 def perf_rows(values):
@@ -715,15 +745,8 @@ def perf_screen(win):
             rows = perf_rows(values)
             win.erase()
             h, w = screen_size(win)
-            header(win, "Performance do upload (tdl)")
+            screen_header(win, "Performance do upload (tdl)")
             safe_addstr(win, 2, 2, f"config: {tuning.label(values)}")
-            safe_addstr(
-                win,
-                3,
-                2,
-                "Enter edita | s salva e reinicia | r restaura defaults | q volta",
-                curses.A_DIM,
-            )
             visible = max(0, min(len(rows), h - 6))
             start = 0
             if visible and sel >= visible:
@@ -736,6 +759,13 @@ def perf_screen(win):
                 safe_addstr(win, 5 + i, 2, text, attr)
             if message and 5 + visible < h - 1:
                 safe_addstr(win, 5 + visible, 2, message, cp(3))
+            safe_addstr(
+                win,
+                h - 1,
+                0,
+                " Enter edita   s salva e reinicia   r defaults   q volta ",
+                curses.A_REVERSE,
+            )
             win.refresh()
             win.timeout(-1)
             ch = win.getch()
@@ -867,7 +897,7 @@ def bootstrap_screen(win):
                     break
             win.erase()
             h, w = screen_size(win)
-            header(win, "Bootstrap / blocos")
+            screen_header(win, "Bootstrap / blocos")
             safe_addstr(
                 win,
                 2,
@@ -1003,6 +1033,13 @@ def main(win):
     density = tui_config.load_density()
     log_top = 0
     lines = []
+    toast_text = ""
+    toast_until = 0.0
+
+    def show_toast(message, secs=3):
+        nonlocal toast_text, toast_until
+        toast_text = message
+        toast_until = time.time() + secs
 
     def select_tab(index):
         nonlocal tab, log_top, lines
@@ -1014,9 +1051,11 @@ def main(win):
             log_top = max(0, len(lines) - page)
 
     while True:
+        if toast_text and time.time() > toast_until:
+            toast_text = ""
         st = get_status()
         try:
-            draw_ui(win, st, tab, sels, density, log_top, lines)
+            draw_ui(win, st, tab, sels, density, log_top, lines, toast_text)
         except curses.error:
             try:
                 win.erase()
@@ -1054,6 +1093,9 @@ def main(win):
                     tui_config.save_density(density)
                 except OSError:
                     pass
+                show_toast(f"densidade: {density}")
+            elif ch == ord("l"):
+                select_tab(5)
             elif ch == ord("r"):
                 load_totals()
         elif tab_key == "logs":
@@ -1074,19 +1116,25 @@ def main(win):
             elif ch == ord("r"):
                 lines = log_lines()
                 log_top = max(0, len(lines) - page)
+                show_toast("log atualizado")
         elif tab_key == "system":
             if ch == ord("s"):
                 if st["running"]:
                     if confirm(win, "Parar o worker agora?"):
-                        run_action(win, "parar", ["stop"])
+                        rc = run_action(win, "parar", ["stop"])
+                        show_toast(f"parar: {'ok' if rc == 0 else f'falhou ({rc})'}")
                 else:
-                    run_action(win, "iniciar", ["start"])
+                    rc = run_action(win, "iniciar", ["start"])
+                    show_toast(f"iniciar: {'ok' if rc == 0 else f'falhou ({rc})'}")
             elif ch == ord("b"):
                 action = (
                     "off" if str(st.get("boot", "")).startswith("enabled") else "on"
                 )
                 if confirm(win, f"Serviço no boot: {action}?"):
-                    run_action(win, f"service {action}", ["service", action])
+                    rc = run_action(win, f"service {action}", ["service", action])
+                    show_toast(
+                        f"service {action}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+                    )
             else:
                 actions = TAB_ACTIONS["system"]
                 sel = sels.get("system", 0)
@@ -1095,7 +1143,9 @@ def main(win):
                 elif ch in (curses.KEY_DOWN, ord("j")):
                     sel = (sel + 1) % len(actions)
                 elif ch in (curses.KEY_ENTER, 10, 13):
-                    dispatch_action(win, "system", actions[sel][1])
+                    message = dispatch_action(win, "system", actions[sel][1])
+                    if message:
+                        show_toast(message)
                 sels["system"] = sel
         else:
             actions = TAB_ACTIONS[tab_key]
@@ -1105,7 +1155,9 @@ def main(win):
             elif ch in (curses.KEY_DOWN, ord("j")):
                 sel = (sel + 1) % len(actions)
             elif ch in (curses.KEY_ENTER, 10, 13):
-                dispatch_action(win, tab_key, actions[sel][1])
+                message = dispatch_action(win, tab_key, actions[sel][1])
+                if message:
+                    show_toast(message)
             sels[tab_key] = sel
 
 

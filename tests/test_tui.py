@@ -594,3 +594,73 @@ def test_run_wraps_curses(monkeypatch):
     monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
     monkeypatch.setattr(tui.curses, "wrapper", lambda fn: fn(FakeWin([ord("q")])))
     assert tui.run() == 0
+
+
+class FakePopen:
+    def __init__(self, returncode=0):
+        self.stdout = []
+        self.returncode = returncode
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def terminate(self):
+        pass
+
+    def kill(self):
+        pass
+
+
+def test_run_action_returns_code(monkeypatch):
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: FakePopen(0))
+    win = FakeWin([ord("q"), ord("q")])
+    assert tui.run_action(win, "status", ["status"]) == 0
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: FakePopen(2))
+    assert tui.run_action(win, "status", ["status"]) == 2
+
+
+def test_dispatch_worker_returns_message(monkeypatch):
+    monkeypatch.setattr(tui, "run_action", lambda *a: 0)
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: False)
+    assert tui.dispatch_action(None, "worker", "start") == "iniciar: ok"
+    assert tui.dispatch_action(None, "worker", "stop") is None
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
+    monkeypatch.setattr(tui, "run_action", lambda *a: 2)
+    assert tui.dispatch_action(None, "worker", "stop") == "parar: falhou (2)"
+
+
+def test_dispatch_maintenance_returns_message(monkeypatch):
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
+    monkeypatch.setattr(tui, "run_action", lambda *a: 0)
+    assert tui.run_maintenance(None, "verify") == "verificar 42: ok"
+
+
+def test_draw_ui_toast(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [], "salvo")
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "salvo" in text
+
+
+def test_draw_ui_logs_footer(monkeypatch):
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(win, _main_status(), 5, {}, "full", 10, ["x"] * 100)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "11-" in text
+    assert "/100" in text
+
+
+def test_main_l_opens_logs(monkeypatch):
+    seen = []
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda win, st, tab, *args: seen.append(tab),
+        log_lines=lambda: ["x"],
+    )
+    tui.main(FakeWin([ord("l"), ord("q")]))
+    assert seen[:2] == [0, 5]
