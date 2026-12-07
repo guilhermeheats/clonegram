@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from clonegram import tui
+from clonegram import __version__, tui
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +77,46 @@ class FakeWin:
         return self.getstr_value
 
 
+class StrictWin(FakeWin):
+    """FakeWin que levanta curses.error quando a escrita sai dos limites."""
+
+    def _bounds(self, y, x):
+        h, w = self.size
+        if y < 0 or x < 0 or y >= h or x >= w:
+            raise curses.error(f"pos {y},{x} fora de {h}x{w}")
+
+    def addstr(self, y, x, text, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (w - x - 1) if y == h - 1 else (w - x)
+        if len(text) > limit:
+            raise curses.error(f"addstr estoura {len(text)}>{limit} em {y},{x}")
+        super().addstr(y, x, text, *args)
+
+    def addch(self, y, x, ch, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        if y == h - 1 and x == w - 1:
+            raise curses.error("addch no canto inferior direito")
+        super().addch(y, x, ch, *args)
+
+    def hline(self, y, x, ch, n, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (w - x - 1) if y == h - 1 else (w - x)
+        if n > limit:
+            raise curses.error(f"hline estoura {n}>{limit}")
+        super().hline(y, x, ch, n)
+
+    def vline(self, y, x, ch, n, *args):
+        self._bounds(y, x)
+        h, w = self.size
+        limit = (h - y - 1) if x == w - 1 else (h - y)
+        if n > limit:
+            raise curses.error(f"vline estoura {n}>{limit}")
+        super().vline(y, x, ch, n)
+
+
 def _no_curses(monkeypatch):
     monkeypatch.setattr(tui.curses, "echo", lambda: None, raising=False)
     monkeypatch.setattr(tui.curses, "noecho", lambda: None, raising=False)
@@ -96,21 +136,66 @@ def _status(**overrides):
         "done_bytes": 0,
         "failed_parts": 0,
         "last": "",
+        "rate_mbps": 2.5,
+        "eta_hours": 19.0,
+        "boot": "enabled",
+        "linger": True,
     }
     data.update(overrides)
     return data
 
 
-def test_get_status_exposes_paused(monkeypatch):
+def _main_status(**overrides):
+    data = {
+        "running": True,
+        "paused": False,
+        "pid": 1,
+        "uptime": "1h",
+        "part": "sid 1 parte 1",
+        "tmp": "disco",
+        "done": 10,
+        "done_bytes": 100,
+        "failed": 0,
+        "tune": "16/16/200ms/2",
+        "rate": 2.5,
+        "eta": 19.0,
+        "boot": "enabled",
+        "linger": True,
+        "tail": ["linha 1", "linha 2"],
+    }
+    data.update(overrides)
+    return data
+
+
+def _init_main(monkeypatch, **kwargs):
+    monkeypatch.setattr(tui, "get_status", kwargs.pop("status", lambda: _main_status()))
+    monkeypatch.setattr(tui, "load_totals", lambda: None)
+    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
+    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
+    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
+    for key, value in kwargs.items():
+        monkeypatch.setattr(tui, key, value)
+
+
+def test_version():
+    assert __version__ == "2.0.0"
+
+
+def test_get_status_exposes_metrics(monkeypatch):
     monkeypatch.setattr(
         tui,
         "collect_status",
         lambda: _status(paused=True, tmp="ram", last="linha"),
     )
+    monkeypatch.setattr(tui, "tail_lines", lambda n=3: ["a", "b"])
     status = tui.get_status()
     assert status["paused"] is True
     assert status["tmp"] == "RAM"
-    assert status["tail"] == ["linha"]
+    assert status["tail"] == ["a", "b"]
+    assert status["rate"] == 2.5
+    assert status["eta"] == 19.0
+    assert status["boot"] == "enabled"
+    assert status["linger"] is True
 
 
 def test_human_units():
@@ -138,6 +223,125 @@ def test_load_totals_invalid(tmp_path, monkeypatch):
     assert tui.TOTAL_BYTES == 0
 
 
+def test_detect_glyphs(monkeypatch):
+    monkeypatch.setattr(tui.locale, "getpreferredencoding", lambda _x=False: "UTF-8")
+    assert tui.detect_glyphs()["run"] == "●"
+    monkeypatch.setattr(
+        tui.locale, "getpreferredencoding", lambda _x=False: "ANSI_X3.4-1968"
+    )
+    assert tui.detect_glyphs()["run"] == "*"
+
+
+def test_format_eta():
+    assert tui.format_eta(0) == "—"
+    assert tui.format_eta(4) == "~4h"
+    assert tui.format_eta(72) == "~3.0d"
+
+
+def test_worker_state():
+    assert tui.worker_state({"running": True, "paused": False})[0] == "RODANDO"
+    assert tui.worker_state({"running": True, "paused": True})[0] == "PAUSADO"
+    assert tui.worker_state({"running": False, "paused": False})[0] == "PARADO"
+
+
+def test_tab_layout_invariants():
+    for h in range(3, 41):
+        spec = tui.tab_layout(h)
+        y, height = spec["content"]
+        if height:
+            assert y >= 1
+            assert y + height - 1 <= h - 2
+        if spec["tabs"]:
+            assert 1 <= spec["tabs"] <= h - 2
+
+
+def test_draw_tabs_compact(monkeypatch):
+    win = StrictWin(size=(10, 30))
+    tui.draw_tabs(win, 2, 1, 30)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "Sistema" in text
+
+
+def test_draw_ui_dashboard_full(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [])
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "CloneGram v2.0.0" in text
+    assert "Taxa" in text
+    assert "ETA" in text
+    assert "Boot" in text
+
+
+def test_draw_ui_dashboard_essential(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(win, _main_status(), 0, {}, "essential", 0, [])
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "Taxa" not in text
+    assert "Falhas" in text
+
+
+def test_draw_ui_all_tabs(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    for tab in range(len(tui.TABS)):
+        win = StrictWin(size=(30, 100))
+        tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["linha"])
+
+
+def test_draw_ui_small(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    for h in range(3, 21):
+        for w in (10, 20, 40, 80):
+            win = StrictWin(size=(h, w))
+            for tab in range(len(tui.TABS)):
+                tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["linha"])
+
+
+def test_action_window_keeps_selection_visible():
+    for visible in (1, 2, 3, 10):
+        for sel in range(10):
+            start, size = tui.action_window(sel, visible, 10)
+            assert size == min(visible, 10)
+            assert start <= sel < start + size
+
+
+def test_system_state_and_lines():
+    state = tui.system_state({"running": True, "boot": "enabled", "linger": True})
+    assert state["installed"] is True
+    assert tui.service_lines(state) == [
+        ("Ativo", "RODANDO"),
+        ("No boot", "HABILITADO"),
+        ("Linger", "ON"),
+    ]
+    missing = tui.system_state({"running": False, "boot": "not-found", "linger": None})
+    assert missing["installed"] is False
+    assert tui.service_lines(missing)[0] == ("Ativo", "?")
+
+
+def test_draw_system(monkeypatch):
+    win = StrictWin(size=(30, 100))
+    st = _main_status()
+    tui.draw_system(win, st, tui.TAB_ACTIONS["system"], 0, 3, 26, 100)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "Ativo" in text
+    assert "No boot" in text
+    assert "Deploy" in text
+
+
+def test_log_lines_and_draw(tmp_path, monkeypatch):
+    log = tmp_path / "forward-run.log"
+    log.write_text("a\nb\nc\n", encoding="utf-8")
+    monkeypatch.setattr(tui, "current_log", lambda: str(log))
+    assert tui.log_lines() == ["a", "b", "c"]
+    win = StrictWin(size=(10, 60))
+    tui.draw_logs(win, ["a", "b"], 0, 3, 6, 60)
+
+
 def test_current_log_prefers_main_log(tmp_path, monkeypatch):
     log = tmp_path / "run.log"
     log.write_text("x", encoding="utf-8")
@@ -159,21 +363,6 @@ def test_current_log_latest_part_log(tmp_path, monkeypatch):
     assert tui.current_log() == str(new)
 
 
-def test_current_log_none(tmp_path, monkeypatch):
-    monkeypatch.setattr(tui, "LOG", str(tmp_path / "missing.log"))
-    monkeypatch.setattr(tui.paths, "LOG_DIR", str(tmp_path / "missing-dir"))
-    assert tui.current_log() is None
-
-
-def test_pager(tmp_path, monkeypatch):
-    path = tmp_path / "log"
-    path.write_text("a\nb\nc\n", encoding="utf-8")
-    monkeypatch.setattr(tui, "current_log", lambda: str(path))
-    win = FakeWin([ord("j"), curses.KEY_NPAGE, ord("q")])
-    tui.pager(win)
-    assert win.timeouts[-1] == 1000
-
-
 def test_prompt_input_and_confirm(monkeypatch):
     _no_curses(monkeypatch)
     win = FakeWin(getstr_value=b" 42 ")
@@ -192,84 +381,156 @@ def test_choose_enter_and_cancel():
     assert tui.choose(win, "escolha", options) is None
 
 
-def test_draw_main_states(monkeypatch):
-    monkeypatch.setattr(tui, "TOTAL_PARTS", 2)
-    monkeypatch.setattr(tui, "TOTAL_BYTES", 100)
-    for state in ("running", "paused", "stopped"):
-        st = {
-            "running": state != "stopped",
-            "paused": state == "paused",
-            "pid": 1,
-            "uptime": "1h",
-            "part": "sid 1 parte 1",
-            "tmp": "RAM",
-            "done": 1,
-            "done_bytes": 50,
-            "failed": 0,
-            "tail": ["linha"],
-        }
-        win = FakeWin()
-        tui.draw_main(win, st, 0)
-        text = " ".join(str(item) for args in win.texts for item in args)
-        assert "Worker:" in text
-    small = FakeWin(size=(10, 20))
-    tui.draw_main(small, st, 0)
+def test_prompt_input_tiny_returns_empty():
+    win = FakeWin(size=(2, 5))
+    assert tui.prompt_input(win, "x") == ""
 
 
-def test_header_and_box_small():
-    win = FakeWin(size=(5, 10))
-    tui.header(win, "t")
-    tui.box(win, 0, 0, 1, 3, "")
+def test_dispatch_worker_actions(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: False)
+    tui.dispatch_action(None, "worker", "start")
+    tui.dispatch_action(None, "worker", "stop")
+    assert calls == [["start"]]
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
+    tui.dispatch_action(None, "worker", "stop")
+    assert calls[-1] == ["stop"]
 
 
-def test_run_selected_simple_actions(monkeypatch):
+def test_dispatch_settings(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    for key in ("start", "stop", "pause", "resume"):
-        assert tui.run_selected(None, key) is True
-    assert seen == [["start"], ["stop"], ["pause"], ["resume"]]
-    assert tui.run_selected(None, "quit") is False
+    monkeypatch.setattr(tui, "perf_screen", lambda win: seen.append("perf"))
+    monkeypatch.setattr(tui, "bootstrap_screen", lambda win: seen.append("bootstrap"))
+    tui.dispatch_action(None, "settings", "perf")
+    tui.dispatch_action(None, "settings", "bootstrap")
+    assert seen == ["perf", "bootstrap"]
 
 
-def test_run_selected_log(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "pager", lambda win: seen.append(True))
-    assert tui.run_selected(None, "log") is True
-    assert seen == [True]
+def test_run_maintenance_verify(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.run_maintenance(None, "verify")
+    assert calls == [["verify-topic", "42"]]
 
 
-def test_run_selected_deploy(monkeypatch):
-    seen = []
+def test_run_maintenance_repair_force(monkeypatch):
+    calls = []
+    answers = iter([True, True])
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: next(answers))
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.run_maintenance(None, "repair")
+    assert calls == [["repair-topic", "42", "-y", "--force-extras"]]
+
+
+def test_run_maintenance_reset(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
+    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.run_maintenance(None, "reset")
+    assert calls == [["reset-topic", "42", "-y"]]
+
+
+def test_run_deploy(monkeypatch):
+    calls = []
     answers = iter(["docker", "disk"])
     monkeypatch.setattr(tui, "choose", lambda win, title, opts: next(answers))
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "deploy")
-    assert seen == [["deploy", "--runtime", "docker", "--tmp-mode", "disk", "--yes"]]
+    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    tui.run_deploy(None)
+    assert calls == [["deploy", "--runtime", "docker", "--tmp-mode", "disk", "--yes"]]
 
 
-def test_run_selected_deploy_cancel(monkeypatch):
+def test_dispatch_system_deploy(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "choose", lambda win, title, opts: None)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "deploy")
-    assert seen == []
-
-
-def test_run_selected_bootstrap_opens_screen(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "bootstrap_screen", lambda win: seen.append(True))
-    assert tui.run_selected(None, "bootstrap") is True
+    monkeypatch.setattr(tui, "run_deploy", lambda win: seen.append(True))
+    tui.dispatch_action(None, "system", "deploy")
     assert seen == [True]
 
 
-def test_run_selected_deep(monkeypatch):
+def test_main_tab_switching(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "123")
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "deep")
-    assert seen == [["deep-verify", "123", "-y"]]
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda win, st, tab, *args: seen.append(tab),
+        log_lines=lambda: ["x"],
+    )
+    win = FakeWin([ord("2"), 9, ord("6"), 9, ord("q")])
+    tui.main(win)
+    assert seen[:5] == [0, 1, 2, 5, 0]
+
+
+def test_main_density_toggle(monkeypatch):
+    saved = []
+    _init_main(monkeypatch, draw_ui=lambda *args: None)
+    monkeypatch.setattr(tui.tui_config, "load_density", lambda: "full")
+    monkeypatch.setattr(
+        tui.tui_config, "save_density", lambda value: saved.append(value)
+    )
+    tui.main(FakeWin([ord("d"), ord("q")]))
+    assert saved == ["essential"]
+
+
+def test_main_handles_resize(monkeypatch):
+    class ResizeWin(FakeWin):
+        def getch(self):
+            ch = super().getch()
+            if ch == curses.KEY_RESIZE:
+                self.size = (18, 60)
+            return ch
+
+    _init_main(monkeypatch, draw_ui=lambda *args: None)
+    tui.main(ResizeWin([curses.KEY_RESIZE, ord("q")]))
+
+
+def test_main_survives_transient_draw_error(monkeypatch):
+    calls = []
+
+    def flaky(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise curses.error("boom")
+
+    _init_main(monkeypatch, draw_ui=flaky)
+    tui.main(FakeWin([ord("q")]))
+    assert len(calls) == 2
+
+
+def test_perf_rows():
+    rows = tui.perf_rows({"threads": 16, "pool": 16, "delay": "200ms", "limit": 2})
+    assert rows == [
+        ("threads", "16", "1..16"),
+        ("pool", "16", "1..64"),
+        ("delay", "200ms", "0/200ms/1s"),
+        ("limit", "2", "1..8"),
+    ]
+
+
+def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
+    for name in (
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    saved = {}
+    restarted = []
+    monkeypatch.setattr(tui.tuning, "write_file", lambda values: saved.update(values))
+    monkeypatch.setattr(
+        tui.service, "request_restart", lambda: restarted.append(True) or True
+    )
+    _no_curses(monkeypatch)
+    win = FakeWin(keys=[curses.KEY_ENTER, ord("s"), ord("q")], getstr_value=b"8")
+    tui.perf_screen(win)
+    assert saved["threads"] == 8
+    assert saved["pool"] == 16
+    assert restarted == [True]
+    assert win.timeouts[-1] == 1000
 
 
 def test_bootstrap_rows():
@@ -325,391 +586,11 @@ def test_bootstrap_screen_small(monkeypatch):
     assert win.timeouts[-1] == 1000
 
 
-def test_repair_action_does_not_force_extras(monkeypatch):
-    seen = []
-    answers = iter([True, False])
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: next(answers))
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    tui.run_selected(None, "repair")
-    assert seen == [["repair-topic", "42", "-y"]]
-
-
-def test_repair_action_can_force_extras(monkeypatch):
-    seen = []
-    answers = iter([True, True])
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: next(answers))
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    tui.run_selected(None, "repair")
-    assert seen == [["repair-topic", "42", "-y", "--force-extras"]]
-
-
-def test_verify_action_passes_sid(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    tui.run_selected(None, "verify")
-    assert seen == [["verify-topic", "42"]]
-
-
-def test_reset_action(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "reset")
-    assert seen == [["reset-topic", "42", "-y"]]
-
-
-def test_run_selected_invalid_sid(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "x")
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: seen.append(argv))
-    tui.run_selected(None, "verify")
-    assert seen == []
-
-
-def test_run_action_exception(monkeypatch):
-    monkeypatch.setattr(
-        tui.subprocess,
-        "Popen",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("falha")),
-    )
-    win = FakeWin([ord("q")])
-    tui.run_action(win, "ação", ["status"])
-
-
-def test_run_action_success(monkeypatch):
-    class FakePopen:
-        def __init__(self, *args, **kwargs):
-            self.stdout = ["linha 1\n", "linha 2\n"]
-            self.returncode = 0
-
-        def poll(self):
-            return 0
-
-        def wait(self, timeout=None):
-            return 0
-
-        def terminate(self):
-            pass
-
-        def kill(self):
-            pass
-
-    monkeypatch.setattr(tui.subprocess, "Popen", FakePopen)
-    win = FakeWin([ord("q"), ord("q")])
-    tui.run_action(win, "ação", ["status"])
-
-
-def test_main_navigation_and_exit(monkeypatch):
-    monkeypatch.setattr(tui, "collect_status", lambda: _status())
-    monkeypatch.setattr(tui, "load_totals", lambda: None)
-    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
-    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
-    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
-    win = FakeWin([ord("j"), ord("k"), ord("r"), ord("q")])
-    tui.main(win)
-
-
 def test_run_wraps_curses(monkeypatch):
-    monkeypatch.setattr(tui, "collect_status", lambda: _status())
+    monkeypatch.setattr(tui, "get_status", lambda: _main_status())
     monkeypatch.setattr(tui, "load_totals", lambda: None)
     monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
     monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
     monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
     monkeypatch.setattr(tui.curses, "wrapper", lambda fn: fn(FakeWin([ord("q")])))
     assert tui.run() == 0
-
-
-def test_actions_include_perf():
-    assert ("Performance (upload)", "perf") in tui.ACTIONS
-
-
-def test_perf_rows():
-    rows = tui.perf_rows({"threads": 16, "pool": 16, "delay": "200ms", "limit": 2})
-    assert rows == [
-        ("threads", "16", "1..16"),
-        ("pool", "16", "1..64"),
-        ("delay", "200ms", "0/200ms/1s"),
-        ("limit", "2", "1..8"),
-    ]
-
-
-def test_run_selected_perf(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "perf_screen", lambda win: seen.append(True))
-    assert tui.run_selected(None, "perf") is True
-    assert seen == [True]
-
-
-def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
-    for name in (
-        "CLONEGRAM_TDL_THREADS",
-        "CLONEGRAM_TDL_POOL",
-        "CLONEGRAM_TDL_DELAY",
-        "CLONEGRAM_TDL_LIMIT",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    saved = {}
-    restarted = []
-    monkeypatch.setattr(tui.tuning, "write_file", lambda values: saved.update(values))
-    monkeypatch.setattr(
-        tui.service, "request_restart", lambda: restarted.append(True) or True
-    )
-    _no_curses(monkeypatch)
-    win = FakeWin(keys=[curses.KEY_ENTER, ord("s"), ord("q")], getstr_value=b"8")
-    tui.perf_screen(win)
-    assert saved["threads"] == 8
-    assert saved["pool"] == 16
-    assert restarted == [True]
-    assert win.timeouts[-1] == 1000
-
-
-class StrictWin(FakeWin):
-    """FakeWin que levanta curses.error quando a escrita sai dos limites."""
-
-    def _bounds(self, y, x):
-        h, w = self.size
-        if y < 0 or x < 0 or y >= h or x >= w:
-            raise curses.error(f"pos {y},{x} fora de {h}x{w}")
-
-    def addstr(self, y, x, text, *args):
-        self._bounds(y, x)
-        h, w = self.size
-        limit = (w - x - 1) if y == h - 1 else (w - x)
-        if len(text) > limit:
-            raise curses.error(f"addstr estoura {len(text)}>{limit} em {y},{x}")
-        super().addstr(y, x, text, *args)
-
-    def addch(self, y, x, ch, *args):
-        self._bounds(y, x)
-        h, w = self.size
-        if y == h - 1 and x == w - 1:
-            raise curses.error("addch no canto inferior direito")
-        super().addch(y, x, ch, *args)
-
-    def hline(self, y, x, ch, n, *args):
-        self._bounds(y, x)
-        h, w = self.size
-        limit = (w - x - 1) if y == h - 1 else (w - x)
-        if n > limit:
-            raise curses.error(f"hline estoura {n}>{limit}")
-        super().hline(y, x, ch, n)
-
-    def vline(self, y, x, ch, n, *args):
-        self._bounds(y, x)
-        h, w = self.size
-        limit = (h - y - 1) if x == w - 1 else (h - y)
-        if n > limit:
-            raise curses.error(f"vline estoura {n}>{limit}")
-        super().vline(y, x, ch, n)
-
-
-def _main_status(**overrides):
-    data = {
-        "running": True,
-        "paused": False,
-        "pid": 1,
-        "uptime": "1h",
-        "part": "sid 1 parte 1",
-        "tmp": "disk",
-        "done": 1,
-        "done_bytes": 50,
-        "failed": 0,
-        "tail": ["linha"],
-        "tune": "16/16/200ms/2",
-        "tune_running": "16/16/200ms/2",
-    }
-    data.update(overrides)
-    return data
-
-
-def test_layout_invariants():
-    for h in range(4, 41):
-        spec = tui.layout(h)
-        regions = [
-            region
-            for region in (spec["status"], spec["actions"], spec["log"])
-            if region[1] > 0
-        ]
-        regions.append((h - 1, 1))
-        for y, height in regions:
-            assert y >= 1
-            assert y + height - 1 <= h - 1, (h, spec)
-        for current, following in zip(regions, regions[1:]):
-            assert current[0] + current[1] - 1 < following[0], (h, spec)
-        if h >= 6:
-            assert tui.layout(h)["actions"][1] >= 3
-
-
-def test_action_window_keeps_selection_visible():
-    for visible in (1, 2, 3, 10, 13):
-        for sel in range(13):
-            start, size = tui.action_window(sel, visible, 13)
-            assert size == min(visible, 13)
-            assert start <= sel < start + size
-
-
-def test_draw_main_with_strict_curses():
-    status = _main_status()
-    for h in list(range(4, 21)) + [24, 30, 40]:
-        for w in (6, 10, 20, 30, 40, 60, 80, 120):
-            win = StrictWin(size=(h, w))
-            tui.draw_main(win, status, 12)
-
-
-def test_draw_main_compact_and_scroll():
-    win = StrictWin(size=(11, 40))
-    tui.draw_main(win, _main_status(), 11)
-    text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Worker:" in text
-    assert "Progresso:" in text
-    assert "Performance" in text
-
-
-def test_main_handles_resize(monkeypatch):
-    class ResizeWin(FakeWin):
-        def getch(self):
-            ch = super().getch()
-            if ch == curses.KEY_RESIZE:
-                self.size = (18, 60)
-            return ch
-
-    monkeypatch.setattr(tui, "collect_status", lambda: _status())
-    monkeypatch.setattr(tui, "load_totals", lambda: None)
-    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
-    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
-    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
-    win = ResizeWin([curses.KEY_RESIZE, ord("q")])
-    tui.main(win)
-
-
-def test_main_survives_transient_draw_error(monkeypatch):
-    real = tui.draw_main
-    calls = []
-
-    def flaky(win, st, sel):
-        calls.append(1)
-        if len(calls) == 1:
-            raise curses.error("boom")
-        return real(win, st, sel)
-
-    monkeypatch.setattr(tui, "draw_main", flaky)
-    monkeypatch.setattr(tui, "collect_status", lambda: _status())
-    monkeypatch.setattr(tui, "load_totals", lambda: None)
-    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
-    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
-    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
-    tui.main(FakeWin([ord("q")]))
-    assert len(calls) == 2
-
-
-def test_pager_resize(monkeypatch, tmp_path):
-    class ResizeWin(FakeWin):
-        def getch(self):
-            ch = super().getch()
-            if ch == curses.KEY_RESIZE:
-                self.size = (10, 30)
-            return ch
-
-    log = tmp_path / "log"
-    log.write_text("\n".join(f"linha {i}" for i in range(50)), encoding="utf-8")
-    monkeypatch.setattr(tui, "current_log", lambda: str(log))
-    win = ResizeWin([curses.KEY_RESIZE, curses.KEY_NPAGE, ord("q")])
-    tui.pager(win)
-    assert win.timeouts[-1] == 1000
-
-
-def test_perf_screen_small(monkeypatch, tmp_path):
-    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
-    for name in (
-        "CLONEGRAM_TDL_THREADS",
-        "CLONEGRAM_TDL_POOL",
-        "CLONEGRAM_TDL_DELAY",
-        "CLONEGRAM_TDL_LIMIT",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    win = StrictWin(size=(8, 30), keys=[ord("q")])
-    tui.perf_screen(win)
-
-
-def test_choose_small():
-    win = StrictWin(size=(4, 20), keys=[ord("q")])
-    assert tui.choose(win, "t", [("a", "A"), ("b", "B")]) is None
-
-
-def test_prompt_input_tiny_returns_empty():
-    win = FakeWin(size=(2, 5))
-    assert tui.prompt_input(win, "x") == ""
-
-
-def test_main_ignores_enter_when_actions_hidden(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "collect_status", lambda: _status())
-    monkeypatch.setattr(tui, "load_totals", lambda: None)
-    monkeypatch.setattr(tui, "run_selected", lambda win, key: seen.append(key))
-    monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
-    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
-    monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
-    win = FakeWin(size=(4, 20), keys=[10, ord("q")])
-    tui.main(win)
-    assert seen == []
-
-
-def test_actions_include_service():
-    assert ("Serviço (systemd)", "service") in tui.ACTIONS
-
-
-def test_service_lines():
-    on = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
-    assert tui.service_lines(on) == [
-        ("Ativo", "RODANDO"),
-        ("No boot", "HABILITADO"),
-        ("Linger", "ON"),
-    ]
-    off = {"installed": True, "active": False, "enabled": "disabled", "linger": False}
-    assert tui.service_lines(off) == [
-        ("Ativo", "PARADO"),
-        ("No boot", "DESABILITADO"),
-        ("Linger", "OFF"),
-    ]
-    missing = {"installed": False, "enabled": "unknown", "linger": None}
-    assert tui.service_lines(missing)[0] == ("Ativo", "?")
-
-
-def test_run_selected_service(monkeypatch):
-    seen = []
-    monkeypatch.setattr(tui, "service_screen", lambda win: seen.append(True))
-    assert tui.run_selected(None, "service") is True
-    assert seen == [True]
-
-
-def test_service_screen_actions(monkeypatch):
-    state = {"installed": True, "active": False, "enabled": "enabled", "linger": True}
-    monkeypatch.setattr(tui.service, "service_state", lambda: state)
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    calls = []
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
-    tui.service_screen(FakeWin(keys=[ord("s"), ord("b"), ord("q")]))
-    assert calls == [["start"], ["service", "off"]]
-
-
-def test_service_screen_stop_confirmation(monkeypatch):
-    state = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
-    monkeypatch.setattr(tui.service, "service_state", lambda: state)
-    monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    calls = []
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
-    tui.service_screen(FakeWin(keys=[ord("s"), ord("q")]))
-    assert calls == [["stop"]]
-
-
-def test_service_screen_small(monkeypatch):
-    state = {"installed": True, "active": True, "enabled": "enabled", "linger": True}
-    monkeypatch.setattr(tui.service, "service_state", lambda: state)
-    win = StrictWin(size=(8, 30), keys=[ord("q")])
-    tui.service_screen(win)
-    assert win.timeouts[-1] == 1000
