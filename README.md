@@ -109,6 +109,14 @@ O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
 ./clonegram.sh logs -f          # acompanha
 ```
 
+### TUI
+
+A TUI tem seis abas: Dashboard, Worker, Sistema, Ajustes, Manutenção e Logs.
+`Tab`/`Shift+Tab` ou `1..6` alternam; `q` sai. No Dashboard, `d` alterna a
+densidade (`full`/`essential`), persistida em `~/.config/clonegram/tui.json`
+(default via `CLONEGRAM_TUI_DENSITY`); `l` abre o log. O rodapé mostra
+mensagens transitórias das ações. Mouse não é suportado.
+
 ### Performance do upload
 
 ```bash
