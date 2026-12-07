@@ -10,7 +10,8 @@ import threading
 import time
 from collections import deque
 
-from . import deploy, paths, service, sizes, tuning
+from . import __version__ as VERSION
+from . import deploy, paths, service, sizes, tui_config, tuning
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -21,22 +22,62 @@ BASE = paths.BASE
 MANIFEST = paths.MANIFEST
 LOG = paths.LOG
 
-ACTIONS = [
-    ("Iniciar worker", "start"),
-    ("Parar worker", "stop"),
-    ("Pausar worker", "pause"),
-    ("Retomar worker", "resume"),
-    ("Serviço (systemd)", "service"),
-    ("Escolher runtime / deploy", "deploy"),
-    ("Bootstrap / blocos", "bootstrap"),
-    ("Verificar tópico", "verify"),
-    ("Reparar tópico", "repair"),
-    ("Deep-verify (SHA-256)", "deep"),
-    ("Resetar tópico", "reset"),
-    ("Performance (upload)", "perf"),
-    ("Ver log completo", "log"),
-    ("Sair", "quit"),
+TABS = [
+    ("Dashboard", "dashboard"),
+    ("Worker", "worker"),
+    ("Sistema", "system"),
+    ("Ajustes", "settings"),
+    ("Manutenção", "maintenance"),
+    ("Logs", "logs"),
 ]
+
+TAB_ACTIONS = {
+    "worker": [
+        ("Iniciar worker", "start"),
+        ("Parar worker", "stop"),
+        ("Pausar worker", "pause"),
+        ("Retomar worker", "resume"),
+    ],
+    "system": [
+        ("Deploy (runtime/temp)", "deploy"),
+    ],
+    "settings": [
+        ("Performance (upload)", "perf"),
+        ("Bootstrap / blocos", "bootstrap"),
+    ],
+    "maintenance": [
+        ("Verificar tópico", "verify"),
+        ("Reparar tópico", "repair"),
+        ("Deep-verify (SHA-256)", "deep"),
+        ("Resetar tópico", "reset"),
+    ],
+}
+
+
+def detect_glyphs():
+    encoding = (locale.getpreferredencoding(False) or "").upper()
+    if "UTF-8" in encoding or "UTF8" in encoding:
+        return {
+            "run": "●",
+            "stop": "○",
+            "pause": "⏸",
+            "arrow": "▸",
+            "updown": "↑↓",
+            "left": "‹",
+            "right": "›",
+        }
+    return {
+        "run": "*",
+        "stop": "o",
+        "pause": "||",
+        "arrow": ">",
+        "updown": "^v",
+        "left": "<",
+        "right": ">",
+    }
+
+
+GLYPHS = detect_glyphs()
 
 TOTAL_PARTS = 0
 TOTAL_BYTES = 0
@@ -65,6 +106,17 @@ def load_totals():
     TOTAL_BYTES = sum(p.get("bytes", 0) for p in m)
 
 
+def tail_lines(n=3):
+    path = current_log()
+    if not path:
+        return []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return [line.rstrip("\n") for line in deque(f, maxlen=n)]
+    except OSError:
+        return []
+
+
 def get_status():
     st = collect_status()
     part = f"sid {st['sid']} parte {st['part']}" if st["sid"] else ""
@@ -80,7 +132,11 @@ def get_status():
         "failed": st["failed_parts"],
         "tune": st.get("tune", ""),
         "tune_running": st.get("tune_running", ""),
-        "tail": [st["last"]] if st["last"] else [],
+        "rate": st.get("rate_mbps", 0),
+        "eta": st.get("eta_hours", 0),
+        "boot": st.get("boot", "unknown"),
+        "linger": st.get("linger"),
+        "tail": tail_lines() or ([st["last"]] if st["last"] else []),
     }
 
 
@@ -178,38 +234,10 @@ def box(win, y, x, h, w, title):
             pass
 
 
-def layout(h, n_actions=None):
-    n = len(ACTIONS) if n_actions is None else n_actions
+def tab_layout(h):
     if h < 6:
-        return {
-            "mode": "min",
-            "status": (1, 1),
-            "actions": (0, 0),
-            "log": (0, 0),
-        }
-    if h >= 16:
-        status = (2, 9)
-        actions_y = 11
-        actions_h = max(3, min(n + 2, h - 1 - actions_y))
-        log_y = actions_y + actions_h
-        log_h = h - 1 - log_y
-        if log_h < 5:
-            log_h = 0
-        return {
-            "mode": "full",
-            "status": status,
-            "actions": (actions_y, actions_h),
-            "log": (log_y, log_h),
-        }
-    lines = min(5, max(1, h - 6))
-    actions_y = 1 + lines
-    actions_h = max(3, h - 1 - actions_y)
-    return {
-        "mode": "compact",
-        "status": (1, lines),
-        "actions": (actions_y, actions_h),
-        "log": (0, 0),
-    }
+        return {"tabs": 0, "content": (1, max(0, h - 2))}
+    return {"tabs": 1, "content": (3, max(0, h - 4))}
 
 
 def action_window(sel, visible, total):
@@ -220,110 +248,200 @@ def action_window(sel, visible, total):
     return start, visible
 
 
-def status_lines(st, w, full):
-    if st["running"] and st["paused"]:
-        status, attr = "PAUSADO", cp(3) | curses.A_BOLD
-    elif st["running"]:
-        status, attr = "RODANDO", cp(1) | curses.A_BOLD
-    else:
-        status, attr = "PARADO", cp(2) | curses.A_BOLD
-    uptime = f"  ({st['uptime']})" if st.get("uptime") else ""
-    worker = (f"Worker: {status}{uptime}", attr)
+def draw_tabs(win, active, y, w):
+    labels = [label for label, _ in TABS]
+    total = sum(len(label) + 2 for label in labels) + len(labels) - 1
+    if total > w - 2:
+        text = (
+            f"{GLYPHS['left']} {labels[active]} {GLYPHS['right']} "
+            f"{active + 1}/{len(labels)}"
+        )
+        safe_addstr(win, y, 1, text, curses.A_REVERSE | curses.A_BOLD)
+        return
+    x = 1
+    for i, label in enumerate(labels):
+        part = f" {label} "
+        attr = curses.A_REVERSE | curses.A_BOLD if i == active else curses.A_DIM
+        if safe_addstr(win, y, x, part, attr):
+            x += len(part) + 1
+
+
+def worker_state(st):
+    if st["running"] and st.get("paused"):
+        return "PAUSADO", cp(3) | curses.A_BOLD, GLYPHS["pause"]
+    if st["running"]:
+        return "RODANDO", cp(1) | curses.A_BOLD, GLYPHS["run"]
+    return "PARADO", cp(2) | curses.A_BOLD, GLYPHS["stop"]
+
+
+def format_eta(hours):
+    if not hours:
+        return "—"
+    if hours >= 48:
+        return f"~{hours / 24:.1f}d"
+    return f"~{hours:.0f}h"
+
+
+def draw_dashboard(win, st, density, y, h, w):
+    status, attr, glyph = worker_state(st)
+    uptime = f" há {st['uptime']}" if st.get("uptime") else ""
+    safe_addstr(win, y, 2, f"{glyph} {status}{uptime}", attr)
 
     pct = (st["done_bytes"] / TOTAL_BYTES * 100) if TOTAL_BYTES else 0
-    if full and w >= 40:
-        barw = max(10, w - 34)
+    if w >= 70:
+        barw = max(10, min(30, w - 48))
         filled = int(pct / 100 * barw)
-        bar = "#" * filled + "-" * (barw - filled)
-        progress = (f"Progresso: [{bar}] {pct:5.2f}%", 0)
-    elif w >= 40:
-        progress = (f"Progresso: {pct:5.2f}% ({st['done']}/{TOTAL_PARTS})", 0)
+        bar = f"[{'#' * filled}{'-' * (barw - filled)}] {pct:5.2f}%"
+        safe_addstr(win, y, max(2, w - len(bar) - 3), bar)
     else:
-        progress = (f"Progresso: {pct:5.2f}%", 0)
+        safe_addstr(win, y, 2, f"{pct:5.2f}%")
 
-    failures = (f"Falhas: {st['failed']}", cp(2) if st["failed"] else cp(1))
-    tune = st.get("tune")
-    upload = ("", 0)
-    if tune:
-        running = st.get("tune_running")
-        extra = f" (rodando {running})" if running and running != tune else ""
-        upload = (f"Upload: {tune}{extra}", curses.A_DIM)
+    part = st["part"] or "-"
+    tmp = f" · {st['tmp']}" if st["tmp"] else ""
+    safe_addstr(win, y + 1, 2, f"Parte   {part}{tmp}")
 
-    part = st.get("part") or "-"
-    tmp = f"  (temp: {st['tmp']})" if st.get("tmp") else ""
-    part_line = (f"Parte atual: {part}{tmp}", 0)
-
-    if full:
-        if st.get("paused"):
-            hint = ("worker pausado", cp(3))
-        elif st.get("running"):
-            hint = (
-                "use 'Pausar' antes de inspecionar sem duplicar blocos",
-                curses.A_DIM,
-            )
+    if density == "full":
+        safe_addstr(win, y + 2, 2, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
+        eta = f"ETA     {format_eta(st['eta'])}"
+        offset = 0
+        if w >= 60:
+            safe_addstr(win, y + 2, max(2, w - len(eta) - 3), eta)
         else:
-            hint = ("worker parado", cp(3))
-        return [
-            worker,
-            progress,
-            (
-                f"{st['done']}/{TOTAL_PARTS} blocos | "
-                f"{human(st['done_bytes'])} / {human(TOTAL_BYTES)}",
-                0,
-            ),
-            part_line,
-            failures,
-            hint,
-            upload,
-        ]
+            safe_addstr(win, y + 3, 2, eta)
+            offset = 1
+        boot = service.boot_label(st.get("boot", "unknown"))
+        linger = (
+            "ON" if st.get("linger") else "OFF" if st.get("linger") is False else "?"
+        )
+        line = (
+            f"Falhas  {st['failed']} · Upload {st['tune'] or '-'} · "
+            f"Boot {boot} · Linger {linger}"
+        )
+        safe_addstr(win, y + 3 + offset, 2, line, cp(2) if st["failed"] else 0)
+        tail_y = y + 5 + offset
+    else:
+        safe_addstr(
+            win, y + 2, 2, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0
+        )
+        tail_y = y + 4
 
-    lines = [worker, progress, failures, upload, part_line]
-    return [(text, attr) for text, attr in lines if text]
+    if h > tail_y - y + 1:
+        safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
+        for i, line in enumerate(st["tail"][: max(0, h - (tail_y - y) - 1)]):
+            safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
 
 
-def draw_main(win, st, sel):
+def draw_actions(win, title, actions, sel, y, h, w):
+    if h < 3:
+        return
+    box(win, y, 1, h, w - 2, title)
+    start, visible = action_window(sel, h - 2, len(actions))
+    for i in range(visible):
+        idx = start + i
+        label = actions[idx][0]
+        text = f" {GLYPHS['arrow']} {label} " if idx == sel else f"   {label} "
+        attr = curses.A_REVERSE if idx == sel else 0
+        safe_addstr(win, y + 1 + i, 3, text, attr)
+
+
+def system_state(st):
+    boot = str(st.get("boot", "unknown"))
+    return {
+        "installed": boot not in ("unknown", "not-found"),
+        "active": st["running"],
+        "enabled": boot,
+        "linger": st.get("linger"),
+    }
+
+
+def draw_system(win, st, actions, sel, y, h, w):
+    if h < 4:
+        return
+    box(win, y, 1, min(7, h), w - 2, "Sistema")
+    for i, (label, value) in enumerate(service_lines(system_state(st))):
+        safe_addstr(win, y + 1 + i, 3, f"{label:<9} {value}")
+    safe_addstr(
+        win,
+        y + 5,
+        3,
+        "s iniciar/parar · b boot on/off · Enter deploy",
+        curses.A_DIM,
+    )
+    if h > 8:
+        draw_actions(win, "Ações", actions, sel, y + 7, h - 7, w)
+
+
+def log_lines(limit=2000):
+    path = current_log()
+    if not path:
+        return ["sem log"]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return [line.rstrip("\n") for line in deque(f, maxlen=limit)]
+    except OSError:
+        return ["log indisponível"]
+
+
+def draw_logs(win, lines, top, y, h, w):
+    if h < 3:
+        return
+    box(win, y, 1, h, w - 2, "Log")
+    for i, line in enumerate(lines[top : top + h - 2]):
+        safe_addstr(win, y + 1 + i, 3, line)
+
+
+def footer(tab_key, density):
+    if tab_key == "dashboard":
+        return f" d densidade ({density})   Tab abas   q sair "
+    if tab_key == "system":
+        return " s iniciar/parar   b boot   Enter deploy   Tab abas   q sair "
+    if tab_key == "logs":
+        return " ↑↓ rolar   PgUp/PgDn   g topo   G fim   Tab abas   q sair "
+    return f" {GLYPHS['updown']} navegar   Enter executar   Tab abas   q sair "
+
+
+def draw_ui(win, st, tab, sels, density, log_top, lines):
     win.erase()
     h, w = screen_size(win)
     if h <= 0 or w <= 0:
         return
-    header(win, "CloneGram — gerenciador do clone do Telegram")
-    if h < 4:
+    status, _, _ = worker_state(st)
+    linger = "on" if st.get("linger") else "off" if st.get("linger") is False else "?"
+    header(
+        win,
+        f"CloneGram v{VERSION}  ·  {status.lower()}  ·  "
+        f"boot {service.boot_label(st.get('boot', 'unknown'))}  ·  linger {linger}",
+    )
+    if h < 3:
+        safe_addstr(win, h - 1, 0, " q sair ", curses.A_REVERSE)
         win.refresh()
         return
 
-    spec = layout(h)
-    sy, sh_ = spec["status"]
-    if sh_ > 0:
-        if spec["mode"] == "full":
-            box(win, sy, 1, sh_, w - 2, "Status")
-            for i, (text, attr) in enumerate(status_lines(st, w, True)[: sh_ - 2]):
-                safe_addstr(win, sy + 1 + i, 3, text, attr)
-        else:
-            for i, (text, attr) in enumerate(status_lines(st, w, False)[:sh_]):
-                safe_addstr(win, sy + i, 1, text, attr)
+    spec = tab_layout(h)
+    if spec["tabs"]:
+        draw_tabs(win, tab, spec["tabs"], w)
+    y, content_h = spec["content"]
+    tab_key = TABS[tab][1]
+    if tab_key == "dashboard":
+        draw_dashboard(win, st, density, y, content_h, w)
+    elif tab_key == "logs":
+        draw_logs(win, lines, log_top, y, content_h, w)
+    elif tab_key == "system":
+        draw_system(
+            win, st, TAB_ACTIONS["system"], sels.get("system", 0), y, content_h, w
+        )
+    else:
+        draw_actions(
+            win,
+            TABS[tab][0],
+            TAB_ACTIONS[tab_key],
+            sels.get(tab_key, 0),
+            y,
+            content_h,
+            w,
+        )
 
-    ay, ah = spec["actions"]
-    if ah >= 3:
-        box(win, ay, 1, ah, w - 2, "Ações")
-        start, visible = action_window(sel, ah - 2, len(ACTIONS))
-        for i in range(visible):
-            idx = start + i
-            attr = curses.A_REVERSE if idx == sel else 0
-            safe_addstr(win, ay + 1 + i, 3, f" {ACTIONS[idx][0]} ", attr)
-
-    ly, lh = spec["log"]
-    if lh >= 5:
-        box(win, ly, 1, lh, w - 2, "Log")
-        for i, line in enumerate(st["tail"][-(lh - 2) :]):
-            safe_addstr(win, ly + 1 + i, 3, line, curses.A_DIM)
-
-    safe_addstr(
-        win,
-        h - 1,
-        0,
-        " ↑↓/jk navega   Enter executa   r atualiza   q sai ",
-        curses.A_REVERSE,
-    )
+    safe_addstr(win, h - 1, 0, footer(tab_key, density), curses.A_REVERSE)
     win.refresh()
 
 
@@ -513,92 +631,28 @@ def current_log():
     return max(logs, key=os.path.getmtime) if logs else None
 
 
-def pager(win):
-    path = current_log()
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()[-3000:]
-    except Exception:
-        lines = ["sem log"]
-    if not lines:
-        lines = ["log vazio"]
-    h, _ = screen_size(win)
-    top = max(0, len(lines) - max(1, h - 2))
-    win.timeout(-1)
-    while True:
-        h, w = screen_size(win)
-        page = max(1, h - 2)
-        top = min(top, max(0, len(lines) - page))
-        win.erase()
-        header(win, "log — ↑↓/PgUp/PgDn, q volta")
-        for i, line in enumerate(lines[top : top + page]):
-            safe_addstr(win, i + 1, 0, line)
-        footer = f" {top + 1}-{min(top + page, len(lines))}/{len(lines)} "
-        safe_addstr(win, h - 1, 0, footer, curses.A_REVERSE)
-        win.refresh()
-        ch = win.getch()
-        if ch in (ord("q"), 27):
-            break
-        if ch == curses.KEY_RESIZE:
-            continue
-        if ch in (curses.KEY_UP, ord("k")):
-            top = max(0, top - 1)
-        elif ch in (curses.KEY_DOWN, ord("j")):
-            top = min(max(0, len(lines) - page), top + 1)
-        elif ch == curses.KEY_PPAGE:
-            top = max(0, top - page)
-        elif ch == curses.KEY_NPAGE:
-            top = min(max(0, len(lines) - page), top + page)
-    win.timeout(1000)
-
-
-def labels():
-    return {key: label for label, key in ACTIONS}
-
-
-def run_selected(win, key):
-    lab = labels()
-    if key == "quit":
-        return False
-    if key in ("start", "stop", "pause", "resume"):
-        run_action(win, lab[key], [key])
-        return True
-    if key == "service":
-        service_screen(win)
-        return True
-    if key == "log":
-        pager(win)
-        return True
-    if key == "perf":
-        perf_screen(win)
-        return True
-
-    if key == "deploy":
-        runtime = choose(win, "Runtime", deploy.RUNTIMES)
-        if not runtime:
-            return True
-        mode = choose(win, "Modo de temp", deploy.MODES)
-        if not mode:
-            return True
-        if confirm(
+def run_deploy(win):
+    runtime = choose(win, "Runtime", deploy.RUNTIMES)
+    if not runtime:
+        return
+    mode = choose(win, "Modo de temp", deploy.MODES)
+    if not mode:
+        return
+    if confirm(
+        win,
+        f"Deploy {runtime} / {mode}? O worker do host pode ser parado.",
+    ):
+        run_action(
             win,
-            f"Deploy {runtime} / {mode}? O worker do host pode ser parado.",
-        ):
-            run_action(
-                win,
-                f"deploy {runtime}",
-                ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
-            )
-        return True
+            f"deploy {runtime}",
+            ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
+        )
 
-    if key == "bootstrap":
-        bootstrap_screen(win)
-        return True
 
+def run_maintenance(win, key):
     sid = prompt_input(win, "sid do tópico:")
     if not sid.isdigit():
-        return True
-
+        return
     if key == "verify":
         run_action(win, f"verificar {sid}", ["verify-topic", sid])
     elif key == "repair":
@@ -617,7 +671,28 @@ def run_selected(win, key):
     elif key == "reset":
         if confirm(win, f"APAGAR e recriar o tópico {sid}?"):
             run_action(win, f"reset {sid}", ["reset-topic", sid, "-y"])
-    return True
+
+
+def dispatch_action(win, tab_key, key):
+    if tab_key == "worker":
+        labels = {
+            "start": "iniciar",
+            "stop": "parar",
+            "pause": "pausar",
+            "resume": "retomar",
+        }
+        if key == "stop" and not confirm(win, "Parar o worker agora?"):
+            return
+        run_action(win, labels[key], [key])
+    elif tab_key == "settings":
+        if key == "perf":
+            perf_screen(win)
+        elif key == "bootstrap":
+            bootstrap_screen(win)
+    elif tab_key == "maintenance":
+        run_maintenance(win, key)
+    elif tab_key == "system" and key == "deploy":
+        run_deploy(win)
 
 
 def perf_rows(values):
@@ -906,71 +981,6 @@ def service_lines(state):
     return [("Ativo", active), ("No boot", boot), ("Linger", linger_text)]
 
 
-def service_screen(win):
-    message = ""
-    win.timeout(-1)
-    try:
-        while True:
-            state = service.service_state()
-            win.erase()
-            h, w = screen_size(win)
-            header(win, "Serviço (systemd)")
-            safe_addstr(win, 2, 2, f"Unit: {state.get('unit', '?')}")
-            for i, (label, value) in enumerate(service_lines(state)):
-                safe_addstr(win, 4 + i, 2, f"{label:<9} {value}")
-            safe_addstr(
-                win,
-                8,
-                2,
-                "s iniciar/parar | b boot on/off | r atualiza | q volta",
-                curses.A_DIM,
-            )
-            if not state.get("installed"):
-                safe_addstr(
-                    win, 10, 2, "unit não instalada; rode clonegram install", cp(2)
-                )
-            if message:
-                safe_addstr(win, 11, 2, message, cp(3))
-            safe_addstr(
-                win,
-                h - 1,
-                0,
-                " s start/stop   b boot   r atualiza   q volta ",
-                curses.A_REVERSE,
-            )
-            win.refresh()
-            win.timeout(-1)
-            ch = win.getch()
-            if ch in (ord("q"), 27):
-                break
-            if ch == ord("r"):
-                continue
-            if ch == ord("s"):
-                if not state.get("installed"):
-                    message = "unit não instalada"
-                    continue
-                if state.get("active"):
-                    if confirm(win, "Parar o worker agora?"):
-                        message = ""
-                        run_action(win, "parar", ["stop"])
-                else:
-                    message = ""
-                    run_action(win, "iniciar", ["start"])
-            elif ch == ord("b"):
-                if not state.get("installed"):
-                    message = "unit não instalada"
-                    continue
-                if state.get("enabled", "").startswith("enabled"):
-                    action, title = "off", "service off"
-                else:
-                    action, title = "on", "service on"
-                if confirm(win, f"Serviço no boot: {action}?"):
-                    message = ""
-                    run_action(win, title, ["service", action])
-    finally:
-        win.timeout(1000)
-
-
 def main(win):
     try:
         curses.curs_set(0)
@@ -988,12 +998,25 @@ def main(win):
     load_totals()
     win.keypad(True)
     win.timeout(1000)
-    sel = 0
+    tab = 0
+    sels = {key: 0 for key in TAB_ACTIONS}
+    density = tui_config.load_density()
+    log_top = 0
+    lines = []
+
+    def select_tab(index):
+        nonlocal tab, log_top, lines
+        tab = index % len(TABS)
+        if TABS[tab][1] == "logs":
+            lines = log_lines()
+            h, _ = screen_size(win)
+            page = max(1, tab_layout(h)["content"][1] - 2)
+            log_top = max(0, len(lines) - page)
 
     while True:
         st = get_status()
         try:
-            draw_main(win, st, sel)
+            draw_ui(win, st, tab, sels, density, log_top, lines)
         except curses.error:
             try:
                 win.erase()
@@ -1006,26 +1029,84 @@ def main(win):
             continue
         if ch in (ord("q"), 27):
             break
-        if ch in (curses.KEY_UP, ord("k")):
-            sel = (sel - 1) % len(ACTIONS)
-        elif ch in (curses.KEY_DOWN, ord("j")):
-            sel = (sel + 1) % len(ACTIONS)
-        elif ch in (curses.KEY_ENTER, 10, 13):
-            h, _ = screen_size(win)
-            if layout(h)["actions"][1] < 3:
-                continue
-            if not run_selected(win, ACTIONS[sel][1]):
-                break
-        elif ch == curses.KEY_RESIZE:
+        if ch == 9:
+            select_tab(tab + 1)
+            continue
+        if ch == getattr(curses, "KEY_BTAB", -1):
+            select_tab(tab - 1)
+            continue
+        if ord("1") <= ch <= ord("6"):
+            select_tab(ch - ord("1"))
+            continue
+        if ch == curses.KEY_RESIZE:
             try:
                 if hasattr(curses, "update_lines_cols"):
                     curses.update_lines_cols()
             except curses.error:
                 pass
-            sel = min(sel, len(ACTIONS) - 1)
             continue
-        elif ch == ord("r"):
-            load_totals()
+
+        tab_key = TABS[tab][1]
+        if tab_key == "dashboard":
+            if ch == ord("d"):
+                density = tui_config.toggle_density(density)
+                try:
+                    tui_config.save_density(density)
+                except OSError:
+                    pass
+            elif ch == ord("r"):
+                load_totals()
+        elif tab_key == "logs":
+            h, _ = screen_size(win)
+            page = max(1, tab_layout(h)["content"][1] - 2)
+            if ch in (curses.KEY_UP, ord("k")):
+                log_top = max(0, log_top - 1)
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                log_top = min(max(0, len(lines) - page), log_top + 1)
+            elif ch == curses.KEY_PPAGE:
+                log_top = max(0, log_top - page)
+            elif ch == curses.KEY_NPAGE:
+                log_top = min(max(0, len(lines) - page), log_top + page)
+            elif ch == ord("g"):
+                log_top = 0
+            elif ch == ord("G"):
+                log_top = max(0, len(lines) - page)
+            elif ch == ord("r"):
+                lines = log_lines()
+                log_top = max(0, len(lines) - page)
+        elif tab_key == "system":
+            if ch == ord("s"):
+                if st["running"]:
+                    if confirm(win, "Parar o worker agora?"):
+                        run_action(win, "parar", ["stop"])
+                else:
+                    run_action(win, "iniciar", ["start"])
+            elif ch == ord("b"):
+                action = (
+                    "off" if str(st.get("boot", "")).startswith("enabled") else "on"
+                )
+                if confirm(win, f"Serviço no boot: {action}?"):
+                    run_action(win, f"service {action}", ["service", action])
+            else:
+                actions = TAB_ACTIONS["system"]
+                sel = sels.get("system", 0)
+                if ch in (curses.KEY_UP, ord("k")):
+                    sel = (sel - 1) % len(actions)
+                elif ch in (curses.KEY_DOWN, ord("j")):
+                    sel = (sel + 1) % len(actions)
+                elif ch in (curses.KEY_ENTER, 10, 13):
+                    dispatch_action(win, "system", actions[sel][1])
+                sels["system"] = sel
+        else:
+            actions = TAB_ACTIONS[tab_key]
+            sel = sels.get(tab_key, 0)
+            if ch in (curses.KEY_UP, ord("k")):
+                sel = (sel - 1) % len(actions)
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = (sel + 1) % len(actions)
+            elif ch in (curses.KEY_ENTER, 10, 13):
+                dispatch_action(win, tab_key, actions[sel][1])
+            sels[tab_key] = sel
 
 
 def run():
