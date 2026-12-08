@@ -101,6 +101,42 @@ def test_worker_marks_done(tmp_path):
     assert "tune=16/16/200ms/2" in res.stdout
 
 
+def test_worker_auth_error_pauses_without_state(tmp_path):
+    env, marker = setup(
+        tmp_path,
+        body='echo "Error: not authorized. please login first"; exit 1',
+    )
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "auth perdida" in res.stdout
+    assert "tdl login" in res.stdout
+    assert (tmp_path / "pause").exists()
+    assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
+    assert len(marker.read_text().splitlines()) == 1
+
+
+def test_worker_auth_error_keeps_attempts(tmp_path):
+    env, _ = setup(
+        tmp_path,
+        body='echo "Error: not authorized. please login first"; exit 1',
+    )
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "10"
+    state = {
+        "100:001.json": {
+            "status": "failed",
+            "attempts": 6,
+            "sid": 100,
+            "part": 1,
+        }
+    }
+    (tmp_path / "forward-state.json").write_text(json.dumps(state), encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    saved = json.loads((tmp_path / "forward-state.json").read_text())
+    assert saved["100:001.json"]["attempts"] == 6
+    assert saved["100:001.json"]["status"] == "failed"
+
+
 def test_worker_invalid_tuning_uses_default(tmp_path):
     env, marker = setup(tmp_path)
     env["CLONEGRAM_TDL_THREADS"] = "99"
@@ -227,10 +263,11 @@ def test_worker_retry_exhausts_max_attempts(tmp_path):
     env["CLONEGRAM_RETRY_SLEEP"] = "1"
     res = run(env, "--once", timeout=15)
     assert res.returncode == 0, res.stdout + res.stderr
-    state = json.loads((tmp_path / "forward-state.json").read_text())
-    assert state["100:001.json"]["status"] == "failed"
-    assert state["100:001.json"]["attempts"] == 2
+    saved = json.loads((tmp_path / "forward-state.json").read_text())
+    assert saved["100:001.json"]["status"] == "failed"
+    assert saved["100:001.json"]["attempts"] == 2
     assert len(marker.read_text().splitlines()) == 2
+    assert not (tmp_path / "pause").exists()
 
 
 def test_worker_env_file_tmp_mode(tmp_path):
