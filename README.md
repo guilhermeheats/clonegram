@@ -134,6 +134,23 @@ Chaves em `~/.config/clonegram/env`: `CLONEGRAM_TDL_THREADS` (1..16),
 configuração e projeta o ETA. A TUI expõe a mesma tela em
 **Performance (upload)**.
 
+### Alertas
+
+O bot já usado nos tópicos também envia alertas para o seu DM. Na primeira vez,
+abra o bot no Telegram e envie `/start`.
+
+```bash
+clonegram alert setup      # captura o DM (ou --forum para um tópico)
+clonegram alert install    # timer systemd a cada 5 min
+clonegram alert test       # teste de entrega
+clonegram alert status
+clonegram alert check --dry-run
+```
+
+Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o último
+check) e ausência de bloco concluído por mais de 4h. O `install` habilita o
+timer por padrão; use `--no-alerts` para pular.
+
 ### Bootstrap e blocos
 
 ```bash

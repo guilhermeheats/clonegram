@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from . import (
+    alert,
     bootstrap,
     config,
     deep,
@@ -577,9 +578,38 @@ def cmd_tui(_args):
     return tui.run()
 
 
+def cmd_alert_check(args):
+    return alert.check(dry_run=getattr(args, "dry_run", False))
+
+
+def cmd_alert_test(_args):
+    return alert.test()
+
+
+def cmd_alert_status(_args):
+    return alert.status()
+
+
+def cmd_alert_setup(args):
+    return alert.setup(forum=getattr(args, "forum", False))
+
+
+def cmd_alert_install(_args):
+    return alert.install()
+
+
+def cmd_alert_uninstall(_args):
+    return alert.uninstall()
+
+
 def cmd_install(args):
     return install.run(
-        args.start, args.force, args.dry_run, args.unit_name, args.tmp_mode
+        args.start,
+        args.force,
+        args.dry_run,
+        args.unit_name,
+        args.tmp_mode,
+        alerts=not getattr(args, "no_alerts", False),
     )
 
 
@@ -853,12 +883,30 @@ def main(argv=None):
     p.add_argument("-f", "--follow", action="store_true")
     p.set_defaults(func=cmd_logs)
 
+    p = sub.add_parser("alert")
+    ap = p.add_subparsers(dest="alert_action", required=True)
+    sp = ap.add_parser("check")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_alert_check)
+    sp = ap.add_parser("test")
+    sp.set_defaults(func=cmd_alert_test)
+    sp = ap.add_parser("status")
+    sp.set_defaults(func=cmd_alert_status)
+    sp = ap.add_parser("setup")
+    sp.add_argument("--forum", action="store_true")
+    sp.set_defaults(func=cmd_alert_setup)
+    sp = ap.add_parser("install")
+    sp.set_defaults(func=cmd_alert_install)
+    sp = ap.add_parser("uninstall")
+    sp.set_defaults(func=cmd_alert_uninstall)
+
     p = sub.add_parser("install")
     p.add_argument("--start", action="store_true")
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--unit-name", default="clonegram.service")
     p.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"], default="auto")
+    p.add_argument("--no-alerts", action="store_true")
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("bootstrap")

@@ -33,6 +33,22 @@ class Bot:
     def get_me(self):
         return self.call("getMe")
 
+    def send_message(self, text, chat_id=None, thread_id=None):
+        params = {
+            "chat_id": chat_id or self.chat_id,
+            "text": text,
+            "disable_web_page_preview": "true",
+        }
+        if thread_id:
+            params["message_thread_id"] = str(thread_id)
+        return self.call("sendMessage", params)
+
+    def get_updates(self, offset=None, limit=100, timeout=0):
+        params = {"limit": limit, "timeout": timeout}
+        if offset is not None:
+            params["offset"] = offset
+        return self.call("getUpdates", params)
+
     def get_chat(self, chat_id=None):
         return self.call("getChat", {"chat_id": chat_id or self.chat_id})
 

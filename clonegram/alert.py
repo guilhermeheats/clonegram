@@ -1,0 +1,364 @@
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+from . import config, paths, service
+from .state import load as load_state
+from .telegram.bot import Bot
+
+HOME = os.path.expanduser("~")
+UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVICE_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.service")
+TIMER_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.timer")
+
+COOLDOWNS = {
+    "down": 30 * 60,
+    "auth": 6 * 3600,
+    "failures": 3600,
+    "stalled": 4 * 3600,
+}
+FAILURE_DELTA = 5
+FAILURE_TOTAL = 20
+STALL_SECONDS = 4 * 3600
+AUTH_MARKERS = (
+    "not authorized",
+    "auth_key",
+    "please login",
+    "unauthorized",
+    "session revoked",
+)
+
+
+def _tail(path, n):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return list(deque(f, maxlen=n))
+    except OSError:
+        return []
+
+
+def _last_line(path):
+    lines = _tail(path, 1)
+    return lines[0].strip() if lines else ""
+
+
+def auth_error():
+    lines = []
+    logs = glob.glob(os.path.join(paths.LOG_DIR, "*.log"))
+    if logs:
+        latest = max(logs, key=os.path.getmtime)
+        lines += _tail(latest, 80)
+    lines += _tail(paths.LOG, 20)
+    for line in reversed(lines):
+        low = line.lower()
+        if any(marker in low for marker in AUTH_MARKERS):
+            return line.strip()
+    return ""
+
+
+def snapshot(now=None):
+    now = int(now if now is not None else time.time())
+    state = load_state(paths.STATE)
+    failed = sum(1 for value in state.values() if value.get("status") == "failed")
+    done_values = [value for value in state.values() if value.get("status") == "done"]
+    return {
+        "now": now,
+        "failed": failed,
+        "done": len(done_values),
+        "done_ts": max((value.get("ts", 0) for value in done_values), default=0),
+        "enabled": service.is_enabled(),
+        "installed": service.systemd_installed(),
+        "active": service.running(),
+        "paused": os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED),
+        "auth": auth_error(),
+        "last_line": _last_line(paths.LOG),
+    }
+
+
+def conditions(snap, now):
+    down = bool(
+        snap["installed"]
+        and str(snap["enabled"]).startswith("enabled")
+        and not snap["active"]
+        and not snap["paused"]
+    )
+    auth = bool(snap["auth"])
+    stalled = bool(
+        snap["active"]
+        and not snap["paused"]
+        and snap["done_ts"]
+        and now - snap["done_ts"] > STALL_SECONDS
+    )
+    return {"down": down, "auth": auth, "stalled": stalled}
+
+
+def evaluate(snap, prev, now):
+    sent = prev.get("sent", {})
+    active = prev.get("active", {})
+    last = prev.get("last", {})
+    current = conditions(snap, now)
+    rules = []
+    for name, value in current.items():
+        if value and now - int(sent.get(name, 0)) >= COOLDOWNS[name]:
+            rules.append(name)
+        elif not value and active.get(name):
+            rules.append(f"recovered:{name}")
+    delta = snap["failed"] - int(last.get("failed", snap["failed"]))
+    failures = delta >= FAILURE_DELTA or (snap["failed"] >= FAILURE_TOTAL and delta > 0)
+    if failures and not current["auth"]:
+        if now - int(sent.get("failures", 0)) >= COOLDOWNS["failures"]:
+            rules.append("failures")
+    return rules
+
+
+def format_message(snap, rules):
+    lines = []
+    for rule in rules:
+        if rule == "down":
+            lines.append("⚠️ CloneGram: worker PARADO")
+            lines.append("A unit está habilitada, mas o worker não está ativo.")
+        elif rule == "auth":
+            lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
+            lines.append(f"Log: {snap['auth'][:200]}")
+            lines.append("Rode: tdl login")
+        elif rule == "failures":
+            lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
+        elif rule == "stalled":
+            lines.append("⏸ CloneGram: sem bloco concluído há mais de 4h")
+        elif rule.startswith("recovered:"):
+            name = rule.split(":", 1)[1]
+            lines.append(f"✅ CloneGram: recuperado ({name})")
+    lines.append("")
+    lines.append(f"Progresso: {snap['done']} partes, {snap['failed']} falhas")
+    if snap["last_line"]:
+        lines.append(f"Último: {snap['last_line'][:200]}")
+    return "\n".join(lines)
+
+
+def load_state_file(path=None):
+    try:
+        with open(path or paths.ALERT_STATE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_state_file(data, path=None):
+    path = path or paths.ALERT_STATE
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _run(args, timeout=30):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except Exception as exc:
+        return False, str(exc)
+    return result.returncode == 0, (result.stdout or result.stderr).strip()
+
+
+def _systemctl(*args):
+    ok, output = _run(["systemctl", "--user", *args])
+    return ok, output
+
+
+def check(dry_run=False):
+    config.load_env_file()
+    now = int(time.time())
+    snap = snapshot(now)
+    prev = load_state_file()
+    rules = evaluate(snap, prev, now)
+    text = format_message(snap, rules) if rules else "sem alertas"
+    if dry_run:
+        print(text)
+        return 0
+
+    new_state = {
+        "last": {
+            "failed": snap["failed"],
+            "done": snap["done"],
+            "done_ts": snap["done_ts"],
+        },
+        "sent": dict(prev.get("sent", {})),
+        "active": conditions(snap, now),
+    }
+    if rules:
+        chat = config.alert_chat_id()
+        thread = config.alert_thread_id()
+        if not chat:
+            print("aviso: chat de alerta não configurado; alerta não enviado")
+            return 0
+        bot = Bot.from_file(paths.BOT_TOKEN, chat)
+        result = bot.send_message(text, chat_id=chat, thread_id=thread or None)
+        if not result.get("ok"):
+            print(
+                f"erro: sendMessage: {result.get('description')}",
+                file=sys.stderr,
+            )
+            return 1
+        for rule in rules:
+            if rule in COOLDOWNS:
+                new_state["sent"][rule] = now
+        print("alerta enviado: " + ", ".join(rules))
+    save_state_file(new_state)
+    return 0
+
+
+def test():
+    config.load_env_file()
+    chat = config.alert_chat_id()
+    if not chat:
+        print(
+            "erro: nenhum chat de alerta; rode clonegram alert setup",
+            file=sys.stderr,
+        )
+        return 1
+    bot = Bot.from_file(paths.BOT_TOKEN, chat)
+    result = bot.send_message(
+        "✅ CloneGram: teste de alerta",
+        chat_id=chat,
+        thread_id=config.alert_thread_id() or None,
+    )
+    if not result.get("ok"):
+        print(f"erro: {result.get('description')}", file=sys.stderr)
+        return 1
+    print("teste enviado")
+    return 0
+
+
+def status():
+    config.load_env_file()
+    state = load_state_file()
+    ok, timer = _systemctl("is-active", "clonegram-alert.timer")
+    print(f"chat:     {config.alert_chat_id() or '-'}")
+    print(f"thread:   {config.alert_thread_id() or '-'}")
+    print(f"timer:    {timer or '?'}")
+    print(f"last:     {state.get('last', {})}")
+    print(f"sent:     {state.get('sent', {})}")
+    print(f"active:   {state.get('active', {})}")
+    return 0 if ok or timer == "inactive" else 1
+
+
+def setup(forum=False):
+    config.load_env_file()
+    explicit = os.environ.get("CLONEGRAM_ALERT_CHAT_ID")
+    if explicit and not forum:
+        bot = Bot.from_file(paths.BOT_TOKEN, explicit)
+        chat = bot.get_chat(explicit)
+        if chat.get("ok"):
+            info = chat["result"]
+            name = info.get("username") or info.get("title") or explicit
+            print(f"chat de alerta atual: {info.get('type')} {name}")
+            return 0
+        print("aviso: chat configurado inválido; tentando o DM", file=sys.stderr)
+
+    bot = Bot.from_file(paths.BOT_TOKEN, config.chat_id())
+    if forum:
+        result = bot.create_topic("CloneGram Alertas")
+        if not result.get("ok"):
+            print(
+                f"erro: createForumTopic: {result.get('description')}",
+                file=sys.stderr,
+            )
+            return 1
+        thread = result["result"]["message_thread_id"]
+        config.update_env(
+            {
+                "CLONEGRAM_ALERT_CHAT_ID": str(config.chat_id()),
+                "CLONEGRAM_ALERT_THREAD_ID": str(thread),
+            }
+        )
+        os.environ["CLONEGRAM_ALERT_CHAT_ID"] = str(config.chat_id())
+        os.environ["CLONEGRAM_ALERT_THREAD_ID"] = str(thread)
+        print(f"tópico criado: thread {thread}")
+        return 0
+
+    updates = bot.get_updates(limit=100)
+    if not updates.get("ok"):
+        print(
+            f"erro: getUpdates: {updates.get('description')}",
+            file=sys.stderr,
+        )
+        return 1
+    for update in reversed(updates.get("result", [])):
+        message = update.get("message") or update.get("edited_message") or {}
+        chat = message.get("chat") or {}
+        if chat.get("type") != "private":
+            continue
+        chat_id = chat["id"]
+        config.update_env(
+            {"CLONEGRAM_ALERT_CHAT_ID": str(chat_id)},
+            remove=("CLONEGRAM_ALERT_THREAD_ID",),
+        )
+        os.environ["CLONEGRAM_ALERT_CHAT_ID"] = str(chat_id)
+        os.environ.pop("CLONEGRAM_ALERT_THREAD_ID", None)
+        print(f"DM capturado: @{chat.get('username', '?')} ({chat_id})")
+        return 0
+
+    me = bot.get_me()
+    username = (me.get("result") or {}).get("username", "seu_bot")
+    print("não encontrei um /start recente.", file=sys.stderr)
+    print(
+        f"abra https://t.me/{username} no Telegram, envie /start e rode de novo:",
+        file=sys.stderr,
+    )
+    print("  clonegram alert setup", file=sys.stderr)
+    return 1
+
+
+def _unit_text(path):
+    text = Path(path).read_text(encoding="utf-8")
+    text = text.replace("%h/Projects/clonegram", paths.BASE)
+    text = text.replace("/usr/bin/python3", sys.executable)
+    return text
+
+
+def install():
+    os.makedirs(UNIT_DIR, exist_ok=True)
+    for name, template in (
+        ("clonegram-alert.service", SERVICE_TEMPLATE),
+        ("clonegram-alert.timer", TIMER_TEMPLATE),
+    ):
+        Path(os.path.join(UNIT_DIR, name)).write_text(
+            _unit_text(template), encoding="utf-8"
+        )
+    ok, detail = _systemctl("daemon-reload")
+    if not ok:
+        print(f"erro: daemon-reload: {detail}", file=sys.stderr)
+        return 1
+    ok, detail = _systemctl("enable", "--now", "clonegram-alert.timer")
+    if not ok:
+        print(f"erro: enable timer: {detail}", file=sys.stderr)
+        return 1
+    config.load_env_file()
+    if not os.environ.get("CLONEGRAM_ALERT_CHAT_ID"):
+        print("aviso: sem chat de alerta definido.", file=sys.stderr)
+        print(
+            "abra o bot, envie /start e rode: clonegram alert setup",
+            file=sys.stderr,
+        )
+    print("timer de alertas instalado (5 min)")
+    return 0
+
+
+def uninstall():
+    _systemctl("disable", "--now", "clonegram-alert.timer")
+    for name in ("clonegram-alert.service", "clonegram-alert.timer"):
+        try:
+            os.remove(os.path.join(UNIT_DIR, name))
+        except OSError:
+            pass
+    _systemctl("daemon-reload")
+    print("timer de alertas removido")
+    return 0

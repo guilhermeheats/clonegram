@@ -158,7 +158,7 @@ def test_cmd_install_bootstrap_deploy(monkeypatch):
     monkeypatch.setattr(
         cli.install,
         "run",
-        lambda *a: calls.append(("i", a)) or 0,
+        lambda *a, **k: calls.append(("i", a, k)) or 0,
     )
     monkeypatch.setattr(cli, "_with_pause", lambda fn: fn())
     monkeypatch.setattr(
@@ -188,6 +188,8 @@ def test_cmd_install_bootstrap_deploy(monkeypatch):
         == 0
     )
     assert calls[0][0] == "i"
+    assert calls[0][1] == (True, False, True, "u", "disk")
+    assert calls[0][2] == {"alerts": True}
     assert calls[1][0] == "b"
     assert calls[1][1] == (True, True, True, 1, 2)
     assert calls[1][2] == {"size": None, "yes": False}
@@ -509,3 +511,54 @@ def test_collect_status_rate_and_eta(monkeypatch):
     assert status_data["eta_hours"] > 0
     assert status_data["boot"] == "enabled"
     assert status_data["linger"] is True
+
+
+def test_cmd_install_no_alerts(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.install, "run", lambda *a, **k: calls.append((a, k)) or 0
+    )
+    assert (
+        cli.cmd_install(
+            args(
+                start=False,
+                force=False,
+                dry_run=True,
+                unit_name="u",
+                tmp_mode="auto",
+                no_alerts=True,
+            )
+        )
+        == 0
+    )
+    assert calls[0][1] == {"alerts": False}
+
+
+def test_cmd_alert_actions(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.alert, "check", lambda dry_run=False: calls.append(("check", dry_run)) or 0
+    )
+    monkeypatch.setattr(cli.alert, "test", lambda: calls.append(("test",)) or 0)
+    monkeypatch.setattr(cli.alert, "status", lambda: calls.append(("status",)) or 0)
+    monkeypatch.setattr(
+        cli.alert, "setup", lambda forum=False: calls.append(("setup", forum)) or 0
+    )
+    monkeypatch.setattr(cli.alert, "install", lambda: calls.append(("install",)) or 0)
+    monkeypatch.setattr(
+        cli.alert, "uninstall", lambda: calls.append(("uninstall",)) or 0
+    )
+    assert cli.cmd_alert_check(args(dry_run=True)) == 0
+    assert cli.cmd_alert_test(None) == 0
+    assert cli.cmd_alert_status(None) == 0
+    assert cli.cmd_alert_setup(args(forum=True)) == 0
+    assert cli.cmd_alert_install(None) == 0
+    assert cli.cmd_alert_uninstall(None) == 0
+    assert calls == [
+        ("check", True),
+        ("test",),
+        ("status",),
+        ("setup", True),
+        ("install",),
+        ("uninstall",),
+    ]
