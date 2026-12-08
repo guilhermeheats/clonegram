@@ -185,11 +185,17 @@ tópico passa de 4 GiB.
 ./clonegram.sh deep-verify <sid> --max-mb 100 --limit 10 --all
 ./clonegram.sh reset-topic <sid>               # recria o tópico e zera o estado
 ./clonegram.sh reset-topic <sid> --force --no-restart
+./clonegram.sh retry --auth --dry-run          # lista falhas de auth
+./clonegram.sh retry --auth -y                 # reseta attempts dessas falhas
 ```
 
 `repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
 mensagens. Use `--force-extras` apenas quando tiver certeza de que as extras são
 do clone e não conversas de usuários.
+
+`retry --auth` pausa o worker no fim do bloco, zera `attempts` somente das
+partes cujo último log tem erro de auth e retoma. Falhas genéricas não são
+tocadas; use `--dry-run` para conferir a lista antes.
 
 ## Funcionamento
 
