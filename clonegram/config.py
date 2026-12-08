@@ -81,6 +81,14 @@ def raw_chat_id():
     return _int("CLONEGRAM_RAW_CHAT_ID")
 
 
+def alert_chat_id():
+    return _int("CLONEGRAM_ALERT_CHAT_ID")
+
+
+def alert_thread_id():
+    return _int("CLONEGRAM_ALERT_THREAD_ID")
+
+
 def require(name, value):
     if not value:
         raise SystemExit(f"erro: defina {name} em ~/.config/clonegram/env")
