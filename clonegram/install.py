@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, paths, service
+from . import alert, config, paths, service
 from .telegram.bot import Bot
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -116,6 +116,7 @@ def run(
     dry_run=False,
     unit_name="clonegram.service",
     tmp_mode="auto",
+    alerts=True,
 ):
     config.load_env_file()
     _deps()
@@ -151,6 +152,13 @@ def run(
     if dry_run:
         print(f"[dry] validaria bot e escreveria ~/.config/systemd/user/{unit_name}")
         print("[dry] daemon-reload, enable e linger")
+        if alerts:
+            print(
+                "[dry] alertas: timer 5 min; aviso para enviar /start ao bot "
+                "e rodar clonegram alert setup"
+            )
+        else:
+            print("[dry] alertas: desabilitados (--no-alerts)")
         if start:
             print("[dry] iniciaria o serviço")
         return 0
@@ -186,6 +194,16 @@ def run(
     _set_unit(unit_name)
     print(f"unit instalada: {unit_path}")
     print(f"bot: @{me['result'].get('username')}")
+
+    if alerts:
+        username = (me.get("result") or {}).get("username", "seu_bot")
+        print("alertas: timer a cada 5 min")
+        print(f"aviso: abra https://t.me/{username} e envie /start para receber")
+        print("       depois rode: clonegram alert setup")
+        if alert.install() != 0:
+            print("aviso: timer de alertas não instalado", file=sys.stderr)
+    else:
+        print("alertas: desabilitados (--no-alerts)")
 
     if start:
         return service.start()
