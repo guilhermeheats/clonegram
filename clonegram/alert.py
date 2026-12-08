@@ -10,6 +10,7 @@ from pathlib import Path
 from . import config, paths, service
 from .state import load as load_state
 from .telegram.bot import Bot
+from .telegram.tdl import auth_error_line
 
 HOME = os.path.expanduser("~")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
@@ -26,13 +27,6 @@ COOLDOWNS = {
 FAILURE_DELTA = 5
 FAILURE_TOTAL = 20
 STALL_SECONDS = 4 * 3600
-AUTH_MARKERS = (
-    "not authorized",
-    "auth_key",
-    "please login",
-    "unauthorized",
-    "session revoked",
-)
 
 
 def _tail(path, n):
@@ -56,9 +50,9 @@ def auth_error():
         lines += _tail(latest, 80)
     lines += _tail(paths.LOG, 20)
     for line in reversed(lines):
-        low = line.lower()
-        if any(marker in low for marker in AUTH_MARKERS):
-            return line.strip()
+        found = auth_error_line(line)
+        if found:
+            return found
     return ""
 
 

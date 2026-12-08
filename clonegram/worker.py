@@ -7,11 +7,11 @@ import signal
 import time
 from collections import deque
 
-from . import config, paths, tuning
+from . import config, paths, service, tuning
 from .lock import WorkerLock
 from .state import load as load_state
 from .state import save as save_state
-from .telegram.tdl import forward
+from .telegram.tdl import auth_error_line, forward
 
 
 def _env_int(name, default):
@@ -240,6 +240,7 @@ def run(argv=None):
 
             pending_queue = deque(queue)
             retries = []
+            auth_blocked = False
             n = 0
             while pending_queue or retries:
                 if not wait_if_paused():
@@ -352,12 +353,24 @@ def run(argv=None):
                     return 0
 
                 errors = 0
+                text = ""
                 try:
                     with open(log_path, encoding="utf-8", errors="replace") as log:
                         text = log.read()
                     errors = text.count("ERROR") + text.count("error")
                 except OSError:
                     pass
+
+                auth_line = auth_error_line(text) if rc != 0 else ""
+                if auth_line:
+                    print(
+                        f"auth perdida: {auth_line[:200]}; pausando worker "
+                        "(rode: tdl login && clonegram resume)",
+                        flush=True,
+                    )
+                    service.request_pause()
+                    auth_blocked = True
+                    break
 
                 state = load_state(paths.STATE)
                 record = {
@@ -420,6 +433,10 @@ def run(argv=None):
 
             if STOP:
                 break
+            if auth_blocked:
+                if args.once:
+                    break
+                continue
             if args.once:
                 print("pass único concluído; encerrando", flush=True)
                 break

@@ -151,6 +151,10 @@ Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o últi
 check) e ausência de bloco concluído por mais de 4h. O `install` habilita o
 timer por padrão; use `--no-alerts` para pular.
 
+Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
+falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e
+depois `clonegram resume`.
+
 ### Bootstrap e blocos
 
 ```bash

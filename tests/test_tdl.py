@@ -68,3 +68,12 @@ def test_forward_custom_options(monkeypatch, tmp_path):
     assert cmd[cmd.index("--pool") + 1] == "8"
     assert cmd[cmd.index("--limit") + 1] == "3"
     assert cmd[cmd.index("--delay") + 1] == "1s"
+
+
+def test_auth_error_line():
+    assert "not authorized" in tdl.auth_error_line(
+        "Error: not authorized. please login first"
+    )
+    assert tdl.auth_error_line("AUTH_KEY_UNREGISTERED") == "AUTH_KEY_UNREGISTERED"
+    assert tdl.auth_error_line("erro qualquer") == ""
+    assert tdl.auth_error_line("") == ""
