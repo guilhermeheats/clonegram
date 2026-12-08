@@ -3,6 +3,23 @@ import subprocess
 
 from .. import tuning
 
+AUTH_MARKERS = (
+    "not authorized",
+    "auth_key",
+    "please login",
+    "unauthorized",
+    "session revoked",
+)
+
+
+def auth_error_line(text):
+    """Devolve a linha que indica perda de autorização, se houver."""
+    for line in (text or "").splitlines():
+        low = line.lower()
+        if any(marker in low for marker in AUTH_MARKERS):
+            return line.strip()
+    return ""
+
 
 def forward(
     part_path,
