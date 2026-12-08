@@ -250,11 +250,11 @@ def test_uninstall_removes_units(monkeypatch, tmp_path):
     assert not (tmp_path / "clonegram-alert.timer").exists()
 
 
-def test_check_without_chat_saves_and_does_not_fail(monkeypatch, tmp_path, capsys):
+def test_check_without_chat_does_not_fail(monkeypatch, tmp_path, capsys):
     _fake_env(monkeypatch, chat=0)
     monkeypatch.setattr(paths, "ALERT_STATE", str(tmp_path / "alert.json"))
     monkeypatch.setattr(alert, "snapshot", lambda now=None: snap(auth="not authorized"))
     monkeypatch.setattr(alert, "load_state_file", lambda path=None: {})
     assert alert.check() == 0
     assert "não configurado" in capsys.readouterr().out
-    assert (tmp_path / "alert.json").exists()
+    assert not (tmp_path / "alert.json").exists()

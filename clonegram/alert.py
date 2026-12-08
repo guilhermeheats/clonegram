@@ -198,7 +198,6 @@ def check(dry_run=False):
         thread = config.alert_thread_id()
         if not chat:
             print("aviso: chat de alerta não configurado; alerta não enviado")
-            save_state_file(new_state)
             return 0
         bot = Bot.from_file(paths.BOT_TOKEN, chat)
         result = bot.send_message(text, chat_id=chat, thread_id=thread or None)
