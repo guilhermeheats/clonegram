@@ -1,0 +1,122 @@
+import json
+
+from clonegram import paths, retry
+
+
+def _setup(tmp_path, monkeypatch, records):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    state_path = tmp_path / "state.json"
+    state_path.write_text(json.dumps(records), encoding="utf-8")
+    monkeypatch.setattr(paths, "STATE", str(state_path))
+    monkeypatch.setattr(paths, "LOG_DIR", str(logs))
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    return state_path, logs
+
+
+def _record(sid, part, status="failed", attempts=6):
+    return {
+        "status": status,
+        "attempts": attempts,
+        "sid": sid,
+        "part": part,
+    }
+
+
+def test_retry_auth_resets_only_auth_failures(tmp_path, monkeypatch, capsys):
+    state_path, logs = _setup(
+        tmp_path,
+        monkeypatch,
+        {
+            "1:001.json": _record(1, 1),
+            "1:002.json": _record(1, 2),
+            "1:003.json": _record(1, 3, status="done", attempts=1),
+            "1:004.json": _record(1, 4, attempts=5),
+        },
+    )
+    (logs / "1-1.log").write_text(
+        "Error: not authorized. please login\n", encoding="utf-8"
+    )
+    (logs / "1-2.log").write_text("Error: timeout\n", encoding="utf-8")
+    (logs / "1-3.log").write_text("Error: not authorized\n", encoding="utf-8")
+
+    monkeypatch.setattr(retry.service, "pause_and_wait", lambda: False)
+    assert retry.run(assume_yes=True) == 0
+
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["1:001.json"]["attempts"] == 0
+    assert saved["1:002.json"]["attempts"] == 6
+    assert saved["1:003.json"]["attempts"] == 1
+    assert saved["1:004.json"]["attempts"] == 5
+    assert "tentativas resetadas: 1" in capsys.readouterr().out
+
+
+def test_retry_auth_dry_run_does_not_write_or_pause(tmp_path, monkeypatch):
+    state_path, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or False
+    )
+
+    assert retry.run(dry_run=True) == 0
+    assert calls == []
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["1:001.json"]["attempts"] == 6
+
+
+def test_retry_auth_resumes_after_pause(tmp_path, monkeypatch):
+    state_path, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or True
+    )
+    monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
+
+    assert retry.run(assume_yes=True) == 0
+    assert calls == ["pause", "resume"]
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["1:001.json"]["attempts"] == 0
+
+
+def test_retry_auth_keeps_existing_pause(tmp_path, monkeypatch):
+    _, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or True
+    )
+    monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
+
+    assert retry.run(assume_yes=True) == 0
+    assert calls == ["pause"]
+
+
+def test_retry_auth_without_auth_failures(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    calls = []
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or False
+    )
+
+    assert retry.run(assume_yes=True) == 0
+    assert calls == []
+    assert "nada a resetar" in capsys.readouterr().out
+
+
+def test_retry_auth_user_declines(tmp_path, monkeypatch):
+    state_path, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or False
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+
+    assert retry.run() == 0
+    assert calls == []
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["1:001.json"]["attempts"] == 6

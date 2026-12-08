@@ -18,6 +18,7 @@ from . import (
     paths,
     repair,
     reset,
+    retry,
     service,
     tuning,
     verify,
@@ -515,6 +516,10 @@ def cmd_reset(args):
             service.resume()
 
 
+def cmd_retry(args):
+    return retry.run(args.yes, args.dry_run)
+
+
 def cmd_service(args):
     action = getattr(args, "action", "status") or "status"
     now = getattr(args, "now", False)
@@ -978,6 +983,12 @@ def main(argv=None):
     p.add_argument("--no-restart", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_reset)
+
+    p = sub.add_parser("retry")
+    p.add_argument("--auth", action="store_true", required=True)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("-y", "--yes", action="store_true")
+    p.set_defaults(func=cmd_retry)
 
     args = parser.parse_args(argv)
     return args.func(args)

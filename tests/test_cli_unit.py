@@ -515,9 +515,7 @@ def test_collect_status_rate_and_eta(monkeypatch):
 
 def test_cmd_install_no_alerts(monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        cli.install, "run", lambda *a, **k: calls.append((a, k)) or 0
-    )
+    monkeypatch.setattr(cli.install, "run", lambda *a, **k: calls.append((a, k)) or 0)
     assert (
         cli.cmd_install(
             args(
@@ -562,3 +560,15 @@ def test_cmd_alert_actions(monkeypatch):
         ("install",),
         ("uninstall",),
     ]
+
+
+def test_cmd_retry_auth(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.retry,
+        "run",
+        lambda yes=False, dry_run=False: calls.append((yes, dry_run)) or 0,
+    )
+    assert cli.cmd_retry(args(yes=True, dry_run=False)) == 0
+    assert cli.cmd_retry(args(yes=False, dry_run=True)) == 0
+    assert calls == [(True, False), (False, True)]
