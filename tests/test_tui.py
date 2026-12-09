@@ -173,6 +173,9 @@ def _init_main(monkeypatch, **kwargs):
     monkeypatch.setattr(tui.curses, "curs_set", lambda _value: None)
     monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
     monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
+    if hasattr(tui.curses, "mousemask"):
+        monkeypatch.setattr(tui.curses, "mousemask", lambda _mask: None)
+    monkeypatch.setattr(tui.tui_config, "load_theme", lambda: "dark")
     for key, value in kwargs.items():
         monkeypatch.setattr(tui, key, value)
 
@@ -342,6 +345,63 @@ def test_log_lines_and_draw(tmp_path, monkeypatch):
     tui.draw_logs(win, ["a", "b"], 0, 3, 6, 60)
 
 
+def test_draw_logs_search_and_footer(monkeypatch):
+    win = FakeWin(size=(10, 60))
+    tui.draw_logs(win, ["erro", "ok"], 0, 3, 6, 60, search="erro", current=0)
+    assert win.texts
+    win = FakeWin(size=(30, 100))
+    tui.draw_ui(
+        win,
+        _main_status(),
+        5,
+        {},
+        "full",
+        0,
+        ["erro", "ok"],
+        search="erro",
+        current_match=0,
+    )
+    assert any("busca:" in str(args) for args in win.texts)
+
+
+def test_find_matches():
+    lines = ["Error A", "ok", "error b"]
+    assert tui.find_matches(lines, "ERROR") == [0, 2]
+    assert tui.find_matches(lines, "") == []
+    assert tui.find_matches(lines, "nada") == []
+
+
+def test_tab_spans_and_mouse_target():
+    spans = tui.tab_spans(100)
+    assert [index for _, _, index in spans] == [0, 1, 2, 3, 4, 5]
+    assert tui.tab_spans(10) == []
+    win = FakeWin(size=(30, 100))
+    assert tui.mouse_target(0, {}, win, 1, spans[1][0]) == ("tab", 1)
+    assert tui.mouse_target(1, {}, win, 4, 4) == ("action", 0)
+
+
+def test_main_mouse_tab(monkeypatch):
+    seen = []
+    _init_main(monkeypatch, draw_ui=lambda win, st, tab, *args: seen.append(tab))
+    spans = tui.tab_spans(100)
+    button = getattr(tui.curses, "BUTTON1_CLICKED", 1)
+    monkeypatch.setattr(tui.curses, "getmouse", lambda: (0, spans[1][0], 1, 0, button))
+    tui.main(FakeWin([tui.curses.KEY_MOUSE, ord("q")]))
+    assert 1 in seen
+
+
+def test_main_log_search(monkeypatch):
+    seen = []
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *args: seen.append(args),
+        log_lines=lambda: ["ok", "Error", "error"],
+    )
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "error")
+    tui.main(FakeWin([ord("6"), ord("/"), ord("n"), ord("N"), 27, ord("q")]))
+    assert any(len(args) > 8 and args[8] == "error" for args in seen)
+
+
 def test_current_log_prefers_main_log(tmp_path, monkeypatch):
     log = tmp_path / "run.log"
     log.write_text("x", encoding="utf-8")
@@ -472,6 +532,30 @@ def test_main_density_toggle(monkeypatch):
     )
     tui.main(FakeWin([ord("d"), ord("q")]))
     assert saved == ["essential"]
+
+
+def test_set_theme(monkeypatch):
+    old = tui.THEME
+    pairs = []
+    monkeypatch.setattr(tui.curses, "use_default_colors", lambda: None)
+    monkeypatch.setattr(tui.curses, "init_pair", lambda *args: pairs.append(args))
+    try:
+        assert tui.set_theme("mono") == "mono"
+        assert tui.cp(1) == 0
+        assert tui.set_theme("invalido") == "dark"
+        assert pairs
+    finally:
+        tui.THEME = old
+
+
+def test_main_theme_toggle(monkeypatch):
+    saved = []
+    _init_main(monkeypatch, draw_ui=lambda *args: None)
+    monkeypatch.setattr(tui.tui_config, "load_theme", lambda: "dark")
+    monkeypatch.setattr(tui.tui_config, "save_theme", lambda value: saved.append(value))
+    monkeypatch.setattr(tui, "set_theme", lambda theme: theme)
+    tui.main(FakeWin([ord("t"), ord("q")]))
+    assert saved == ["light"]
 
 
 def test_main_handles_resize(monkeypatch):

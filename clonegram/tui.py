@@ -141,10 +141,46 @@ def get_status():
 
 
 def cp(pair):
+    if THEME == "mono":
+        return 0
     try:
         return curses.color_pair(pair)
     except Exception:
         return 0
+
+
+THEME = "dark"
+THEME_COLORS = {
+    "dark": {
+        1: curses.COLOR_GREEN,
+        2: curses.COLOR_RED,
+        3: curses.COLOR_YELLOW,
+        4: curses.COLOR_CYAN,
+    },
+    "light": {
+        1: curses.COLOR_GREEN,
+        2: curses.COLOR_RED,
+        3: curses.COLOR_MAGENTA,
+        4: curses.COLOR_BLUE,
+    },
+    "mono": {},
+}
+
+
+def set_theme(theme):
+    global THEME
+    THEME = theme if theme in THEME_COLORS else "dark"
+    try:
+        curses.use_default_colors()
+        if THEME == "mono":
+            for pair in range(1, 5):
+                curses.init_pair(pair, -1, -1)
+        else:
+            for pair, color in THEME_COLORS[THEME].items():
+                curses.init_pair(pair, color, -1)
+    except curses.error:
+        pass
+    return THEME
 
 
 def screen_size(win):
@@ -252,22 +288,34 @@ def action_window(sel, visible, total):
     return start, visible
 
 
-def draw_tabs(win, active, y, w):
+def tab_spans(w):
     labels = [label for label, _ in TABS]
     total = sum(len(label) + 2 for label in labels) + len(labels) - 1
     if total > w - 2:
+        return []
+    spans = []
+    x = 1
+    for i, label in enumerate(labels):
+        part = f" {label} "
+        spans.append((x, x + len(part) - 1, i))
+        x += len(part) + 1
+    return spans
+
+
+def draw_tabs(win, active, y, w):
+    labels = [label for label, _ in TABS]
+    spans = tab_spans(w)
+    if not spans:
         text = (
             f"{GLYPHS['left']} {labels[active]} {GLYPHS['right']} "
             f"{active + 1}/{len(labels)}"
         )
         safe_addstr(win, y, 1, text, curses.A_REVERSE | curses.A_BOLD)
         return
-    x = 1
-    for i, label in enumerate(labels):
-        part = f" {label} "
+    for x, _end, i in spans:
+        part = f" {labels[i]} "
         attr = curses.A_REVERSE | curses.A_BOLD if i == active else curses.A_DIM
-        if safe_addstr(win, y, x, part, attr):
-            x += len(part) + 1
+        safe_addstr(win, y, x, part, attr)
 
 
 def worker_state(st):
@@ -375,6 +423,34 @@ def draw_system(win, st, actions, sel, y, h, w):
         draw_actions(win, "Ações", actions, sel, y + 7, h - 7, w)
 
 
+def mouse_target(tab, sels, win, my, mx):
+    h, w = screen_size(win)
+    spec = tab_layout(h)
+    if spec["tabs"] and my == spec["tabs"]:
+        for x0, x1, index in tab_spans(w):
+            if x0 <= mx <= x1:
+                return ("tab", index)
+        return None
+    y, content_h = spec["content"]
+    tab_key = TABS[tab][1]
+    if tab_key not in TAB_ACTIONS:
+        return None
+    actions = TAB_ACTIONS[tab_key]
+    if tab_key == "system":
+        top = y + 8
+        visible_h = content_h - 9
+    else:
+        top = y + 1
+        visible_h = content_h - 2
+    if visible_h <= 0:
+        return None
+    start, visible = action_window(sels.get(tab_key, 0), visible_h, len(actions))
+    row = my - top
+    if 0 <= row < visible:
+        return ("action", start + row)
+    return None
+
+
 def log_lines(limit=2000):
     path = current_log()
     if not path:
@@ -386,17 +462,28 @@ def log_lines(limit=2000):
         return ["log indisponível"]
 
 
-def draw_logs(win, lines, top, y, h, w):
+def find_matches(lines, term):
+    term = (term or "").strip().lower()
+    if not term:
+        return []
+    return [i for i, line in enumerate(lines) if term in line.lower()]
+
+
+def draw_logs(win, lines, top, y, h, w, search="", current=None):
     if h < 3:
         return
     box(win, y, 1, h, w - 2, "Log")
+    needle = (search or "").lower()
     for i, line in enumerate(lines[top : top + h - 2]):
-        safe_addstr(win, y + 1 + i, 3, line)
+        attr = 0
+        if needle and needle in line.lower():
+            attr = curses.A_REVERSE if i + top == current else cp(3) | curses.A_BOLD
+        safe_addstr(win, y + 1 + i, 3, line, attr)
 
 
 def footer(tab_key, density):
     if tab_key == "dashboard":
-        return f" d densidade ({density})   Tab abas   q sair "
+        return f" d densidade ({density})   t tema ({THEME})   Tab abas   q sair "
     if tab_key == "system":
         return " s iniciar/parar   b boot   Enter deploy   Tab abas   q sair "
     if tab_key == "logs":
@@ -404,7 +491,18 @@ def footer(tab_key, density):
     return f" {GLYPHS['updown']} navegar   Enter executar   Tab abas   q sair "
 
 
-def draw_ui(win, st, tab, sels, density, log_top, lines, toast=""):
+def draw_ui(
+    win,
+    st,
+    tab,
+    sels,
+    density,
+    log_top,
+    lines,
+    toast="",
+    search="",
+    current_match=None,
+):
     win.erase()
     h, w = screen_size(win)
     if h <= 0 or w <= 0:
@@ -429,7 +527,16 @@ def draw_ui(win, st, tab, sels, density, log_top, lines, toast=""):
     if tab_key == "dashboard":
         draw_dashboard(win, st, density, y, content_h, w)
     elif tab_key == "logs":
-        draw_logs(win, lines, log_top, y, content_h, w)
+        draw_logs(
+            win,
+            lines,
+            log_top,
+            y,
+            content_h,
+            w,
+            search=search,
+            current=current_match,
+        )
     elif tab_key == "system":
         draw_system(
             win, st, TAB_ACTIONS["system"], sels.get("system", 0), y, content_h, w
@@ -452,7 +559,15 @@ def draw_ui(win, st, tab, sels, density, log_top, lines, toast=""):
         page = max(1, content_h - 2)
         start = min(log_top + 1, len(lines)) if lines else 0
         end = min(log_top + page, len(lines))
-        text = f" {start}-{end}/{len(lines)} · ↑↓ rolar · g/G · Tab abas · q sair "
+        if search:
+            total = len(find_matches(lines, search))
+            pos = (current_match + 1) if current_match is not None and total else 0
+            text = (
+                f" busca: {search} ({pos}/{total}) · n/N · Esc limpa · "
+                "Tab abas · q sair "
+            )
+        else:
+            text = f" {start}-{end}/{len(lines)} · ↑↓ rolar · g/G · Tab abas · q sair "
         attr = curses.A_REVERSE
     else:
         text = footer(tab_key, density)
@@ -1016,23 +1131,25 @@ def main(win):
         curses.curs_set(0)
     except curses.error:
         pass
-    try:
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_GREEN, -1)
-        curses.init_pair(2, curses.COLOR_RED, -1)
-        curses.init_pair(3, curses.COLOR_YELLOW, -1)
-        curses.init_pair(4, curses.COLOR_CYAN, -1)
-    except curses.error:
-        pass
+    set_theme(tui_config.load_theme())
 
     load_totals()
     win.keypad(True)
+    try:
+        curses.mousemask(
+            curses.ALL_MOUSE_EVENTS | getattr(curses, "REPORT_MOUSE_POSITION", 0)
+        )
+    except curses.error:
+        pass
     win.timeout(1000)
     tab = 0
     sels = {key: 0 for key in TAB_ACTIONS}
     density = tui_config.load_density()
     log_top = 0
     lines = []
+    search = ""
+    matches = []
+    match_idx = 0
     toast_text = ""
     toast_until = 0.0
 
@@ -1041,21 +1158,53 @@ def main(win):
         toast_text = message
         toast_until = time.time() + secs
 
+    def refresh_search():
+        nonlocal matches, match_idx
+        matches = find_matches(lines, search)
+        match_idx = min(match_idx, max(0, len(matches) - 1))
+
+    def reveal_match():
+        nonlocal log_top
+        if not matches:
+            return
+        h, _ = screen_size(win)
+        page = max(1, tab_layout(h)["content"][1] - 2)
+        index = matches[match_idx]
+        if index < log_top:
+            log_top = index
+        elif index >= log_top + page:
+            log_top = max(0, index - page + 1)
+
     def select_tab(index):
         nonlocal tab, log_top, lines
         tab = index % len(TABS)
         if TABS[tab][1] == "logs":
             lines = log_lines()
+            refresh_search()
             h, _ = screen_size(win)
             page = max(1, tab_layout(h)["content"][1] - 2)
-            log_top = max(0, len(lines) - page)
+            if matches:
+                reveal_match()
+            else:
+                log_top = max(0, len(lines) - page)
 
     while True:
         if toast_text and time.time() > toast_until:
             toast_text = ""
         st = get_status()
         try:
-            draw_ui(win, st, tab, sels, density, log_top, lines, toast_text)
+            draw_ui(
+                win,
+                st,
+                tab,
+                sels,
+                density,
+                log_top,
+                lines,
+                toast_text,
+                search,
+                matches[match_idx] if matches else None,
+            )
         except curses.error:
             try:
                 win.erase()
@@ -1065,6 +1214,37 @@ def main(win):
             continue
         ch = win.getch()
         if ch == -1:
+            continue
+        tab_key = TABS[tab][1]
+        if ch == getattr(curses, "KEY_MOUSE", -1):
+            try:
+                _, mx, my, _, bstate = curses.getmouse()
+            except curses.error:
+                continue
+            h, _ = screen_size(win)
+            page = max(1, tab_layout(h)["content"][1] - 2)
+            if bstate & getattr(curses, "BUTTON4_PRESSED", 0):
+                if tab_key == "logs":
+                    log_top = max(0, log_top - 3)
+            elif bstate & getattr(curses, "BUTTON5_PRESSED", 0):
+                if tab_key == "logs":
+                    log_top = min(max(0, len(lines) - page), log_top + 3)
+            elif bstate & (
+                getattr(curses, "BUTTON1_CLICKED", 0)
+                | getattr(curses, "BUTTON1_PRESSED", 0)
+            ):
+                target = mouse_target(tab, sels, win, my, mx)
+                if target:
+                    if target[0] == "tab":
+                        select_tab(target[1])
+                    else:
+                        sels[tab_key] = target[1]
+            continue
+        if ch == 27 and tab_key == "logs" and search:
+            search = ""
+            matches = []
+            match_idx = 0
+            show_toast("busca limpa")
             continue
         if ch in (ord("q"), 27):
             break
@@ -1085,7 +1265,6 @@ def main(win):
                 pass
             continue
 
-        tab_key = TABS[tab][1]
         if tab_key == "dashboard":
             if ch == ord("d"):
                 density = tui_config.toggle_density(density)
@@ -1096,11 +1275,31 @@ def main(win):
                 show_toast(f"densidade: {density}")
             elif ch == ord("l"):
                 select_tab(5)
+            elif ch == ord("t"):
+                theme = tui_config.toggle_theme(THEME)
+                try:
+                    tui_config.save_theme(theme)
+                except OSError:
+                    pass
+                set_theme(theme)
+                show_toast(f"tema: {theme}")
             elif ch == ord("r"):
                 load_totals()
         elif tab_key == "logs":
             h, _ = screen_size(win)
             page = max(1, tab_layout(h)["content"][1] - 2)
+            if ch == ord("/"):
+                term = prompt_input(win, "Buscar:")
+                if term.strip():
+                    search = term.strip()
+                    refresh_search()
+                    match_idx = 0
+                    if matches:
+                        reveal_match()
+                        show_toast(f"{len(matches)} ocorrência(s)")
+                    else:
+                        show_toast("sem ocorrências")
+                continue
             if ch in (curses.KEY_UP, ord("k")):
                 log_top = max(0, log_top - 1)
             elif ch in (curses.KEY_DOWN, ord("j")):
@@ -1113,9 +1312,19 @@ def main(win):
                 log_top = 0
             elif ch == ord("G"):
                 log_top = max(0, len(lines) - page)
+            elif ch == ord("n") and matches:
+                match_idx = (match_idx + 1) % len(matches)
+                reveal_match()
+            elif ch == ord("N") and matches:
+                match_idx = (match_idx - 1) % len(matches)
+                reveal_match()
             elif ch == ord("r"):
                 lines = log_lines()
-                log_top = max(0, len(lines) - page)
+                refresh_search()
+                if matches:
+                    reveal_match()
+                else:
+                    log_top = max(0, len(lines) - page)
                 show_toast("log atualizado")
         elif tab_key == "system":
             if ch == ord("s"):
