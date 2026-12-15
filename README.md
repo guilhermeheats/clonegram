@@ -152,8 +152,9 @@ clonegram alert check --dry-run
 ```
 
 Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o último
-check) e ausência de bloco concluído por mais de 4h. O `install` habilita o
-timer por padrão; use `--no-alerts` para pular.
+check), ausência de bloco concluído por mais de 4h e pouco espaço em disco
+(<10 GiB livres ou <10%). O `install` habilita o timer por padrão; use
+`--no-alerts` para pular.
 
 Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
 falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e
@@ -191,6 +192,8 @@ tópico passa de 4 GiB.
 ./clonegram.sh reset-topic <sid> --force --no-restart
 ./clonegram.sh retry --auth --dry-run          # lista falhas de auth
 ./clonegram.sh retry --auth -y                 # reseta attempts dessas falhas
+./clonegram.sh prune-logs --dry-run            # logs com mais de 3 dias
+./clonegram.sh prune-logs --days 3 -y          # remove logs antigos
 ```
 
 `repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
@@ -200,6 +203,9 @@ do clone e não conversas de usuários.
 `retry --auth` pausa o worker no fim do bloco, zera `attempts` somente das
 partes cujo último log tem erro de auth e retoma. Falhas genéricas não são
 tocadas; use `--dry-run` para conferir a lista antes.
+
+`prune-logs` remove logs de bloco mais antigos que `--days` (default 3) e mantém
+sempre o mais recente. `--dry-run` lista sem apagar; `-y` confirma sem prompt.
 
 ## Funcionamento
 
