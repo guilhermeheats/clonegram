@@ -635,6 +635,7 @@ def cmd_bootstrap(args):
             block_gb=args.block_gb,
             block_mb=args.block_mb,
             as_json=getattr(args, "json", False),
+            content_aware=getattr(args, "content_aware", False),
         )
     return _with_pause(
         lambda: bootstrap.run(
@@ -645,6 +646,7 @@ def cmd_bootstrap(args):
             args.block_mb,
             size=size,
             yes=getattr(args, "yes", False),
+            content_aware=getattr(args, "content_aware", False),
         )
     )
 
@@ -936,6 +938,7 @@ def main(argv=None):
     p.add_argument("--block-mb", type=int)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--content-aware", action="store_true")
     p.add_argument("-y", "--yes", action="store_true")
     p.set_defaults(func=cmd_bootstrap)
 

@@ -192,7 +192,11 @@ def test_cmd_install_bootstrap_deploy(monkeypatch):
     assert calls[0][2] == {"alerts": True}
     assert calls[1][0] == "b"
     assert calls[1][1] == (True, True, True, 1, 2)
-    assert calls[1][2] == {"size": None, "yes": False}
+    assert calls[1][2] == {
+        "size": None,
+        "yes": False,
+        "content_aware": False,
+    }
     assert calls[2][0] == "d"
     assert calls[2] == ("d", ("docker", "disk", True, True))
 
@@ -400,6 +404,7 @@ def test_cmd_bootstrap_dry_run_does_not_pause(monkeypatch):
             "block_gb": None,
             "block_mb": None,
             "as_json": False,
+            "content_aware": False,
         }
     ]
 
