@@ -237,6 +237,14 @@ def test_content_plan_requires_split(tmp_path, monkeypatch):
     assert "content-aware" in str(exc.value)
 
 
+def test_content_plan_rejects_invalid_done_payload(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    (tmp_path / "parts2" / "100" / "001.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        bootstrap.plan("1GiB", content_aware=True)
+    assert "payload do bloco done" in str(exc.value)
+
+
 def test_content_run_preserves_done_and_writes_new_parts(tmp_path, monkeypatch):
     _content_setup(tmp_path, monkeypatch)
     monkeypatch.setenv("CLONEGRAM_SOURCE_ID", "999")

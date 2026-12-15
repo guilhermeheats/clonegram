@@ -75,7 +75,12 @@ def _part_ids(sid, name):
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        return {int(message["id"]) for message in data.get("messages", [])}
+        if not isinstance(data, dict):
+            raise ValueError("payload não é objeto")
+        messages = data.get("messages", [])
+        if not isinstance(messages, list):
+            raise ValueError("messages inválido")
+        return {int(message["id"]) for message in messages}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise SystemExit(
             f"erro: payload do bloco done {sid}:{name} ausente/inválido: {exc}"
