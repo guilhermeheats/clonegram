@@ -622,11 +622,19 @@ def test_bootstrap_rows():
         ("Dividir", "Sim"),
         ("Tamanho", "2 GiB"),
         ("Unidade", "GiB"),
+        ("Preservar", "Sim"),
+    ]
+    assert tui.bootstrap_rows(True, "2", "GiB", content_aware=False) == [
+        ("Dividir", "Sim"),
+        ("Tamanho", "2 GiB"),
+        ("Unidade", "GiB"),
+        ("Preservar", "Não"),
     ]
     assert tui.bootstrap_rows(False, "2", "GiB") == [
         ("Dividir", "Não"),
         ("Tamanho", "-"),
         ("Unidade", "-"),
+        ("Preservar", "Não"),
     ]
 
 
@@ -647,7 +655,11 @@ def test_bootstrap_preview_builds_command(monkeypatch):
     cmd = seen["cmd"]
     assert "--dry-run" in cmd and "--json" in cmd
     assert cmd[cmd.index("--size") + 1] == "2GiB"
+    assert "--content-aware" in cmd
     assert "--no-split" not in cmd
+
+    tui._bootstrap_preview("2GiB", True, content_aware=False)
+    assert "--content-aware" not in seen["cmd"]
 
     tui._bootstrap_preview("2GiB", False)
     assert "--no-split" in seen["cmd"]
@@ -658,13 +670,17 @@ def test_bootstrap_apply_adds_yes(monkeypatch):
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
     monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
     tui._bootstrap_apply(None, "2GiB", True, {"needs_yes": True, "done_affected": 2})
-    assert calls == [["bootstrap", "--split", "--size", "2GiB", "-y"]]
+    assert calls == [
+        ["bootstrap", "--split", "--size", "2GiB", "--content-aware", "-y"]
+    ]
     tui._bootstrap_apply(None, "2GiB", False, {"needs_yes": False})
     assert calls[-1] == ["bootstrap", "--no-split"]
 
 
 def test_bootstrap_screen_small(monkeypatch):
-    monkeypatch.setattr(tui, "_bootstrap_preview", lambda target, split: {"blocks": 2})
+    monkeypatch.setattr(
+        tui, "_bootstrap_preview", lambda target, split, content_aware: {"blocks": 2}
+    )
     win = StrictWin(size=(10, 40), keys=[ord("q")])
     tui.bootstrap_screen(win)
     assert win.timeouts[-1] == 1000

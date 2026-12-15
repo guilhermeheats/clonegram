@@ -922,7 +922,7 @@ def perf_screen(win):
         win.timeout(1000)
 
 
-def _bootstrap_preview(target, split):
+def _bootstrap_preview(target, split, content_aware=True):
     if split:
         cmd = [
             sys.executable,
@@ -934,6 +934,8 @@ def _bootstrap_preview(target, split):
             "--size",
             target,
         ]
+        if content_aware:
+            cmd.append("--content-aware")
     else:
         cmd = [
             sys.executable,
@@ -954,21 +956,26 @@ def _bootstrap_preview(target, split):
         return {"error": f"json inválido: {exc}"}
 
 
-def bootstrap_rows(split, size_num, unit):
+def bootstrap_rows(split, size_num, unit, content_aware=True):
     return [
         ("Dividir", "Sim" if split else "Não"),
         ("Tamanho", f"{size_num} {unit}" if split else "-"),
         ("Unidade", unit if split else "-"),
+        ("Preservar", "Sim" if (split and content_aware) else "Não"),
     ]
 
 
-def _bootstrap_apply(win, target, split, preview):
+def _bootstrap_apply(win, target, split, preview, content_aware=True):
     if preview.get("error"):
         return
     if split:
         detail = f"Aplicar bootstrap {target}? Reescreve o manifesto."
     else:
         detail = "Aplicar bootstrap SEM dividir? Reescreve o manifesto."
+    if content_aware and split:
+        detail += (
+            f"\n{preview.get('done_preserved', 0)} bloco(s) done serão preservados."
+        )
     if preview.get("done_affected"):
         detail += f"\n{preview['done_affected']} bloco(s) done serão refeitos."
     if preview.get("needs_yes"):
@@ -978,6 +985,8 @@ def _bootstrap_apply(win, target, split, preview):
     argv = ["bootstrap", "--split" if split else "--no-split"]
     if split:
         argv += ["--size", target]
+        if content_aware:
+            argv.append("--content-aware")
     if preview.get("needs_yes"):
         argv.append("-y")
     run_action(win, "bootstrap", argv)
@@ -987,6 +996,7 @@ def bootstrap_screen(win):
     split = True
     size_num = "2"
     unit = "GiB"
+    content_aware = True
     sel = 0
     preview = None
     computing = False
@@ -997,7 +1007,9 @@ def bootstrap_screen(win):
         computing = True
         target = f"{size_num}{unit}"
         threading.Thread(
-            target=lambda: results.put(_bootstrap_preview(target, split)),
+            target=lambda: results.put(
+                _bootstrap_preview(target, split, content_aware)
+            ),
             daemon=True,
         ).start()
 
@@ -1020,9 +1032,11 @@ def bootstrap_screen(win):
                 "Enter edita | p prévia | s aplica | q volta",
                 curses.A_DIM,
             )
-            for i, (label, value) in enumerate(bootstrap_rows(split, size_num, unit)):
+            for i, (label, value) in enumerate(
+                bootstrap_rows(split, size_num, unit, content_aware)
+            ):
                 attr = curses.A_REVERSE if i == sel else 0
-                safe_addstr(win, 4 + i, 2, f" {label:<8} {value:<12} ", attr)
+                safe_addstr(win, 4 + i, 2, f" {label:<9} {value:<12} ", attr)
 
             if computing:
                 safe_addstr(win, 8, 2, "calculando prévia…", cp(3))
@@ -1053,7 +1067,16 @@ def bootstrap_screen(win):
                         f"{preview['over_4gib']} bloco(s) >4GiB (álbum)",
                         cp(3),
                     )
-                if preview.get("done_affected"):
+                if preview.get("content_aware"):
+                    safe_addstr(
+                        win,
+                        11,
+                        2,
+                        f"impacto: {preview.get('done_preserved', 0)} done "
+                        f"preservados; {preview.get('new_blocks', 0)} novos",
+                        cp(3),
+                    )
+                elif preview.get("done_affected"):
                     safe_addstr(
                         win,
                         11,
@@ -1082,9 +1105,9 @@ def bootstrap_screen(win):
             if ch in (ord("q"), 27):
                 break
             if ch in (curses.KEY_UP, ord("k")):
-                sel = (sel - 1) % 3
+                sel = (sel - 1) % 4
             elif ch in (curses.KEY_DOWN, ord("j")):
-                sel = (sel + 1) % 3
+                sel = (sel + 1) % 4
             elif ch in (curses.KEY_ENTER, 10, 13):
                 if sel == 0:
                     split = not split
@@ -1101,13 +1124,22 @@ def bootstrap_screen(win):
                 elif sel == 2 and split:
                     unit = "MiB" if unit == "GiB" else "GiB"
                     start_preview()
+                elif sel == 3 and split:
+                    content_aware = not content_aware
+                    start_preview()
             elif ch == ord("u") and split:
                 unit = "MiB" if unit == "GiB" else "GiB"
                 start_preview()
             elif ch == ord("p"):
                 start_preview()
             elif ch == ord("s") and preview and not computing:
-                _bootstrap_apply(win, f"{size_num}{unit}", split, preview)
+                _bootstrap_apply(
+                    win,
+                    f"{size_num}{unit}",
+                    split,
+                    preview,
+                    content_aware=content_aware,
+                )
     finally:
         win.timeout(1000)
 
