@@ -15,6 +15,7 @@ from . import (
     deep,
     deploy,
     install,
+    logs,
     paths,
     repair,
     reset,
@@ -583,6 +584,10 @@ def cmd_tui(_args):
     return tui.run()
 
 
+def cmd_prune_logs(args):
+    return logs.prune(args.days, args.yes, args.dry_run)
+
+
 def cmd_alert_check(args):
     return alert.check(dry_run=getattr(args, "dry_run", False))
 
@@ -887,6 +892,12 @@ def main(argv=None):
     p.add_argument("n", nargs="?", type=int, default=20)
     p.add_argument("-f", "--follow", action="store_true")
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser("prune-logs")
+    p.add_argument("--days", type=int, default=logs.DEFAULT_DAYS)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("-y", "--yes", action="store_true")
+    p.set_defaults(func=cmd_prune_logs)
 
     p = sub.add_parser("alert")
     ap = p.add_subparsers(dest="alert_action", required=True)
