@@ -164,7 +164,9 @@ depois `clonegram resume`.
 
 ```bash
 ./clonegram.sh bootstrap --dry-run --size 2GiB     # prévia exata, não pausa
+./clonegram.sh bootstrap --dry-run --size 2GiB --content-aware
 ./clonegram.sh bootstrap --split --size 2GiB       # aplica
+./clonegram.sh bootstrap --split --size 2GiB --content-aware
 ./clonegram.sh bootstrap --split --size 512MiB
 ./clonegram.sh bootstrap --split --size 1.5GiB
 ./clonegram.sh bootstrap --no-split                # recusado se tópico > 4GiB
@@ -176,9 +178,14 @@ exige `-y`, acima de 4 GiB é recusado. Tópicos maiores que o alvo são dividid
 em mais blocos; álbuns permanecem inteiros e podem passar do alvo.
 
 `--dry-run` mostra blocos, min/mediana/máx, maiores blocos e quantos `done`
-seriam refeitos; não altera manifesto/partes/estado. Re-dividir com progresso
-exige `-y` e reenvia o que já foi enviado. `--no-split` é recusado quando algum
-tópico passa de 4 GiB.
+seriam refeitos; não altera manifesto/partes/estado. Sem `--content-aware`,
+re-dividir com progresso exige `-y` e reenvia o que já foi enviado. Com
+`--content-aware`, blocos `done` antigos são preservados (payloads e estado) e
+somente o conteúdo pendente é reempacotado em blocos novos; a prévia mostra
+`done_preserved` e `new_blocks`. A TUI usa `--content-aware` por padrão.
+A preservação é por ID de mensagem: edições de conteúdo em mensagens já
+concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
+de 4 GiB.
 
 ### Manutenção
 

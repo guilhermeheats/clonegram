@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import statistics
@@ -69,6 +70,111 @@ def _one_part_per_topic(units):
     }
 
 
+def _part_ids(sid, name):
+    path = paths.part_path(sid, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("payload não é objeto")
+        messages = data.get("messages", [])
+        if not isinstance(messages, list):
+            raise ValueError("messages inválido")
+        return {int(message["id"]) for message in messages}
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise SystemExit(
+            f"erro: payload do bloco done {sid}:{name} ausente/inválido: {exc}"
+        ) from None
+
+
+def _preserved_parts(old_manifest, old_state):
+    preserved = {}
+    done_ids = {}
+    for part in old_manifest:
+        sid = int(part["sid"])
+        name = part["name"]
+        record = old_state.get(f"{sid}:{name}")
+        if not record or record.get("status") != "done":
+            continue
+        ids = _part_ids(sid, name)
+        if not ids:
+            raise SystemExit(f"erro: bloco done sem mensagens: {sid}:{name}")
+        kept = dict(part)
+        kept["path"] = paths.part_path(sid, name)
+        preserved.setdefault(sid, []).append(kept)
+        done_ids.setdefault(sid, set()).update(ids)
+    return preserved, done_ids
+
+
+def _payload_part(sid, index, chunk, source, title):
+    name = f"{index:03d}.json"
+    payload = json.dumps(
+        {
+            "id": source,
+            "messages": [{"id": mid, "type": "message"} for mid, _ in chunk],
+        },
+        separators=(",", ":"),
+    )
+    return (
+        {
+            "sid": sid,
+            "part": index,
+            "name": name,
+            "path": paths.part_path(sid, name),
+            "count": len(chunk),
+            "bytes": sum(size for _, size in chunk),
+            "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+            "title": title,
+            "max_bytes": max((size for _, size in chunk), default=0),
+        },
+        (sid, name, payload),
+    )
+
+
+def _content_manifest(topics_map, titles, source, target, old_manifest, old_state):
+    preserved, done_ids = _preserved_parts(old_manifest, old_state)
+    max_old = {}
+    for part in old_manifest:
+        sid = int(part["sid"])
+        number = int(part.get("part") or str(part.get("name", "0")).split(".", 1)[0])
+        max_old[sid] = max(max_old.get(sid, 0), number)
+    parts = []
+    payloads = []
+    preserved_keys = set()
+    new_blocks = 0
+    sids = sorted((set(topics_map) | set(preserved)) - {1})
+    for sid in sids:
+        title = titles.get(sid, f"UNKNOWN-{sid}")
+        for part in preserved.get(sid, []):
+            parts.append(part)
+            preserved_keys.add(f"{sid}:{part['name']}")
+        done = done_ids.get(sid, set())
+        uncovered = []
+        for grouped, unit in partition.build_units(sorted(topics_map.get(sid, []))):
+            ids = {mid for mid, _ in unit}
+            overlap = ids & done
+            if overlap:
+                if overlap != ids:
+                    raise SystemExit(
+                        f"erro: conteúdo parcialmente concluído em sid={sid} "
+                        "(álbum entre bloco done e pendente)"
+                    )
+                continue
+            uncovered.append((grouped, unit))
+        start = max_old.get(sid, 0) + 1
+        chunks = partition.pack_units(uncovered, 10**9, target) if uncovered else []
+        for offset, (chunk, _nbytes) in enumerate(chunks):
+            record, payload = _payload_part(sid, start + offset, chunk, source, title)
+            parts.append(record)
+            payloads.append(payload)
+            new_blocks += 1
+    return parts, payloads, preserved_keys, len(preserved_keys), new_blocks
+
+
+def _content_state(old_state, preserved_keys):
+    return {key: value for key, value in old_state.items() if key in preserved_keys}
+
+
 def _impact(plan):
     try:
         old_manifest = _load(paths.MANIFEST)
@@ -100,13 +206,59 @@ def _impact(plan):
     }
 
 
-def plan(size=None, split=True, block_gb=None, block_mb=None):
+def plan(size=None, split=True, block_gb=None, block_mb=None, content_aware=False):
     target = resolve_size(size, block_gb, block_mb)
     if not os.path.exists(paths.RAW):
         raise SystemExit(
             f"erro: {paths.RAW} ausente; rode o bootstrap completo uma vez"
         )
-    units = _units(_titles())
+    titles = _titles()
+    if content_aware:
+        if not split:
+            raise SystemExit("erro: --content-aware requer blocos divididos")
+        old_manifest = _load(paths.MANIFEST) if os.path.exists(paths.MANIFEST) else []
+        old_state = load_state(paths.STATE)
+        topics_map, _, _ = partition.scan(paths.RAW, titles)
+        parts, _payloads, _keys, preserved, new_blocks = _content_manifest(
+            topics_map,
+            titles,
+            config.source_id() or 0,
+            target,
+            old_manifest,
+            old_state,
+        )
+        block_sizes = [part["bytes"] for part in parts]
+        largest_map = {}
+        for part in parts:
+            sid = int(part["sid"])
+            largest_map[sid] = max(largest_map.get(sid, 0), part["bytes"])
+        largest = sorted(largest_map.items(), key=lambda item: -item[1])[:5]
+        data = {
+            "size": target,
+            "size_human": sizes.format_size(target),
+            "split": True,
+            "content_aware": True,
+            "topics": len(largest_map),
+            "blocks": len(block_sizes),
+            "bytes": sum(block_sizes),
+            "bytes_human": sizes.format_size(sum(block_sizes)),
+            "min": min(block_sizes) if block_sizes else 0,
+            "median": int(statistics.median(block_sizes)) if block_sizes else 0,
+            "max": max(block_sizes) if block_sizes else 0,
+            "over_4gib": sum(1 for nbytes in block_sizes if nbytes > MAX_BYTES),
+            "largest": [
+                {"sid": sid, "bytes": nbytes, "human": sizes.format_size(nbytes)}
+                for sid, nbytes in largest
+            ],
+            "done_affected": 0,
+            "changed_sids": 0,
+            "redo_bytes": 0,
+            "done_preserved": preserved,
+            "new_blocks": new_blocks,
+        }
+        return data
+
+    units = _units(titles)
     if split:
         parts = partition.plan_from_units(units, target)
     else:
@@ -150,11 +302,19 @@ def plan(size=None, split=True, block_gb=None, block_mb=None):
             for sid, nbytes in largest
         ],
     }
+    data["content_aware"] = False
     data.update(_impact(parts))
     return data
 
 
-def dry_run(size=None, split=None, block_gb=None, block_mb=None, as_json=False):
+def dry_run(
+    size=None,
+    split=None,
+    block_gb=None,
+    block_mb=None,
+    as_json=False,
+    content_aware=False,
+):
     config.load_env_file()
     if split is None:
         split = True
@@ -164,7 +324,13 @@ def dry_run(size=None, split=None, block_gb=None, block_mb=None, as_json=False):
         raise SystemExit(
             "erro: --no-split não combina com --size/--block-gb/--block-mb"
         )
-    data = plan(size=size, split=split, block_gb=block_gb, block_mb=block_mb)
+    data = plan(
+        size=size,
+        split=split,
+        block_gb=block_gb,
+        block_mb=block_mb,
+        content_aware=content_aware,
+    )
     data["warning"] = data["size"] > SAFE_BYTES or data["over_4gib"] > 0
     data["needs_yes"] = data["warning"] or data["done_affected"] > 0
     if as_json:
@@ -184,7 +350,12 @@ def dry_run(size=None, split=None, block_gb=None, block_mb=None, as_json=False):
     print("maiores:")
     for item in data["largest"]:
         print(f"  sid={item['sid']} {item['human']}")
-    if data["done_affected"]:
+    if data.get("content_aware"):
+        print(
+            f"impacto: {data['done_preserved']} bloco(s) done preservados; "
+            f"{data['new_blocks']} novo(s)"
+        )
+    elif data["done_affected"]:
         print(
             f"impacto: {data['done_affected']} bloco(s) done serão refeitos "
             f"em {data['changed_sids']} tópico(s)"
@@ -287,6 +458,7 @@ def run(
     block_mb=None,
     size=None,
     yes=False,
+    content_aware=False,
 ):
     config.load_env_file()
     source = config.require("CLONEGRAM_SOURCE_ID", config.source_id())
@@ -319,6 +491,9 @@ def run(
         raise SystemExit(
             "erro: --no-split não combina com --size/--block-gb/--block-mb"
         )
+
+    if content_aware and not split:
+        raise SystemExit("erro: --content-aware requer blocos divididos")
 
     if split:
         if (
@@ -383,48 +558,67 @@ def run(
         old_manifest = _load(paths.MANIFEST) if os.path.exists(paths.MANIFEST) else []
         print("blocos: separando")
         topics_map, excluded_long, excluded_filler = partition.scan(paths.RAW, titles)
-        if not split:
-            biggest = max(
-                (
-                    (sid, sum(size for _, size, _ in items))
-                    for sid, items in topics_map.items()
-                    if sid != 1
-                ),
-                key=lambda item: item[1],
-                default=(0, 0),
+        if content_aware:
+            state = load_state(paths.STATE)
+            parts, payloads, preserved_keys, preserved, new_blocks = _content_manifest(
+                topics_map,
+                titles,
+                source,
+                max_bytes,
+                old_manifest,
+                state,
             )
-            if biggest[1] > MAX_BYTES:
-                raise SystemExit(
-                    "erro: --no-split inviável; maior tópico "
-                    f"{sizes.format_size(biggest[1])} > 4GiB (sid={biggest[0]}). "
-                    "Use --size 2GiB."
-                )
-        parts, payloads = partition.build_parts(
-            topics_map,
-            titles,
-            source,
-            max_msgs=max_msgs,
-            max_bytes=max_bytes,
-        )
-        changed = _changed_sids(old_manifest, parts)
-        state = load_state(paths.STATE)
-        affected = [
-            key
-            for key, value in state.items()
-            if value.get("status") == "done" and int(key.split(":")[0]) in changed
-        ]
-        if affected and not yes:
+            partition.write_built_parts(paths.BASE, parts, payloads)
+            save_state(paths.STATE, _content_state(state, preserved_keys))
+            _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
+            _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
             print(
-                f"impacto: {len(affected)} bloco(s) done serão refeitos "
-                f"em {len(changed)} tópico(s)"
+                f"blocos: {len(parts)} (preservados: {preserved}, novos: {new_blocks})"
             )
-            raise SystemExit("erro: re-dividir afeta blocos já enviados; use -y")
-        partition.write_built_parts(paths.BASE, parts, payloads)
-        _invalidate_changed_state(old_manifest, parts)
-        _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
-        _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
-        print(f"blocos: {len(parts)}")
-        manifest = parts
+            manifest = parts
+        else:
+            if not split:
+                biggest = max(
+                    (
+                        (sid, sum(size for _, size, _ in items))
+                        for sid, items in topics_map.items()
+                        if sid != 1
+                    ),
+                    key=lambda item: item[1],
+                    default=(0, 0),
+                )
+                if biggest[1] > MAX_BYTES:
+                    raise SystemExit(
+                        "erro: --no-split inviável; maior tópico "
+                        f"{sizes.format_size(biggest[1])} > 4GiB (sid={biggest[0]}). "
+                        "Use --size 2GiB."
+                    )
+            parts, payloads = partition.build_parts(
+                topics_map,
+                titles,
+                source,
+                max_msgs=max_msgs,
+                max_bytes=max_bytes,
+            )
+            changed = _changed_sids(old_manifest, parts)
+            state = load_state(paths.STATE)
+            affected = [
+                key
+                for key, value in state.items()
+                if value.get("status") == "done" and int(key.split(":")[0]) in changed
+            ]
+            if affected and not yes:
+                print(
+                    f"impacto: {len(affected)} bloco(s) done serão refeitos "
+                    f"em {len(changed)} tópico(s)"
+                )
+                raise SystemExit("erro: re-dividir afeta blocos já enviados; use -y")
+            partition.write_built_parts(paths.BASE, parts, payloads)
+            _invalidate_changed_state(old_manifest, parts)
+            _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
+            _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
+            print(f"blocos: {len(parts)}")
+            manifest = parts
 
     if not os.path.exists(paths.TOPICS_MANIFEST) or rebuild:
         manifest = _load(paths.MANIFEST)

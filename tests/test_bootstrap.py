@@ -142,3 +142,146 @@ def test_dry_run_json(tmp_path, monkeypatch, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["blocks"] == 2
     assert data["size_human"] == "1GiB"
+
+
+def _content_setup(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(1 << 30, 1 << 30, 1 << 30))
+    monkeypatch.setattr(paths, "BASE", str(tmp_path))
+    manifest_path = tmp_path / "parts2-manifest.json"
+    monkeypatch.setattr(paths, "MANIFEST", str(manifest_path))
+    monkeypatch.setattr(bootstrap.config, "source_id", lambda: 999)
+    parts_dir = tmp_path / "parts2" / "100"
+    parts_dir.mkdir(parents=True)
+    (parts_dir / "001.json").write_text(
+        json.dumps(
+            {
+                "id": 999,
+                "messages": [
+                    {"id": 1, "type": "message"},
+                    {"id": 2, "type": "message"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (parts_dir / "002.json").write_text(
+        json.dumps({"id": 999, "messages": [{"id": 3, "type": "message"}]}),
+        encoding="utf-8",
+    )
+    manifest = [
+        {
+            "sid": 100,
+            "part": 1,
+            "name": "001.json",
+            "count": 2,
+            "bytes": 2 << 30,
+            "title": "T",
+        },
+        {
+            "sid": 100,
+            "part": 2,
+            "name": "002.json",
+            "count": 1,
+            "bytes": 1 << 30,
+            "title": "T",
+        },
+    ]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    (tmp_path / "state.json").write_text(
+        json.dumps(
+            {
+                "100:001.json": {"status": "done", "count": 2, "bytes": 2 << 30},
+                "100:002.json": {"status": "failed", "count": 1, "bytes": 1 << 30},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_content_plan_preserves_done_and_repacks_rest(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    data = bootstrap.plan("1GiB", content_aware=True)
+    assert data["content_aware"] is True
+    assert data["done_affected"] == 0
+    assert data["done_preserved"] == 1
+    assert data["new_blocks"] == 1
+    assert data["blocks"] == 2
+    assert data["bytes"] == 3 << 30
+    assert data["max"] == 2 << 30
+
+
+def test_content_manifest_preserves_payload_and_state(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    titles = {100: "T"}
+    topics_map, _, _ = bootstrap.partition.scan(paths.RAW, titles)
+    old_manifest = json.loads(open(paths.MANIFEST, encoding="utf-8").read())
+    old_state = json.loads((tmp_path / "state.json").read_text())
+    parts, payloads, keys, preserved, new_blocks = bootstrap._content_manifest(
+        topics_map, titles, 999, 1 << 30, old_manifest, old_state
+    )
+    assert [part["name"] for part in parts] == ["001.json", "003.json"]
+    assert keys == {"100:001.json"}
+    assert preserved == 1
+    assert new_blocks == 1
+    state = bootstrap._content_state(old_state, keys)
+    assert state == {"100:001.json": old_state["100:001.json"]}
+    payload_map = {name: payload for _sid, name, payload in payloads}
+    new_payload = json.loads(payload_map["003.json"])
+    assert [msg["id"] for msg in new_payload["messages"]] == [3, 100]
+
+
+def test_content_plan_requires_split(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit) as exc:
+        bootstrap.plan(split=False, content_aware=True)
+    assert "content-aware" in str(exc.value)
+
+
+def test_content_plan_rejects_invalid_done_payload(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    (tmp_path / "parts2" / "100" / "001.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        bootstrap.plan("1GiB", content_aware=True)
+    assert "payload do bloco done" in str(exc.value)
+
+
+def test_content_run_preserves_done_and_writes_new_parts(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("CLONEGRAM_SOURCE_ID", "999")
+    monkeypatch.setattr(paths, "TOPICS_MANIFEST", str(tmp_path / "topics.json"))
+    monkeypatch.setattr(paths, "TOPICS", str(tmp_path / "dest-topics.json"))
+    sigs = tmp_path / "signatures.json"
+    sigs.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(paths, "SIGS", str(sigs))
+
+    class FakeBot:
+        @classmethod
+        def from_file(cls, *args, **kwargs):
+            return cls()
+
+    calls = []
+    monkeypatch.setattr(bootstrap, "Bot", FakeBot)
+    monkeypatch.setattr(
+        bootstrap.topics,
+        "create",
+        lambda bot, manifest, path: calls.append(manifest) or ({}, []),
+    )
+    assert (
+        bootstrap.run(
+            skip_export=True,
+            split=True,
+            size="1GiB",
+            yes=True,
+            content_aware=True,
+        )
+        == 0
+    )
+    manifest = json.loads(open(paths.MANIFEST, encoding="utf-8").read())
+    assert [(p["sid"], p["name"]) for p in manifest] == [
+        (100, "001.json"),
+        (100, "003.json"),
+    ]
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert list(state) == ["100:001.json"]
+    assert (tmp_path / "parts2" / "100" / "003.json").exists()
+    assert calls
