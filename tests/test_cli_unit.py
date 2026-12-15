@@ -572,3 +572,15 @@ def test_cmd_retry_auth(monkeypatch):
     assert cli.cmd_retry(args(yes=True, dry_run=False)) == 0
     assert cli.cmd_retry(args(yes=False, dry_run=True)) == 0
     assert calls == [(True, False), (False, True)]
+
+
+def test_cmd_prune_logs(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.logs,
+        "prune",
+        lambda days, yes, dry_run: calls.append((days, yes, dry_run)) or 0,
+    )
+    assert cli.cmd_prune_logs(args(days=7, yes=True, dry_run=False)) == 0
+    assert cli.cmd_prune_logs(args(days=3, yes=False, dry_run=True)) == 0
+    assert calls == [(7, True, False), (3, False, True)]
