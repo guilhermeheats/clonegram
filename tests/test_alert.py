@@ -18,6 +18,9 @@ def snap(**overrides):
         "paused": False,
         "auth": "",
         "last_line": "linha",
+        "disk_free": 100 << 30,
+        "disk_total": 500 << 30,
+        "disk_pct": 20.0,
     }
     data.update(overrides)
     return data
@@ -31,6 +34,31 @@ def test_conditions_down_auth_stalled():
     stalled = alert.conditions(snap(done_ts=NOW - alert.STALL_SECONDS - 1), NOW)
     assert stalled["stalled"] is True
     assert alert.conditions(snap(done_ts=0), NOW)["stalled"] is False
+
+
+def test_conditions_disk():
+    low_free = alert.conditions(snap(disk_free=5 << 30, disk_pct=50.0), NOW)
+    assert low_free["disk"] is True
+    low_pct = alert.conditions(snap(disk_free=50 << 30, disk_pct=5.0), NOW)
+    assert low_pct["disk"] is True
+    ok = alert.conditions(snap(disk_free=50 << 30, disk_pct=20.0), NOW)
+    assert ok["disk"] is False
+    unknown = alert.conditions(snap(disk_free=None, disk_pct=0.0), NOW)
+    assert unknown["disk"] is False
+
+
+def test_evaluate_disk_cooldown_and_recovery():
+    prev = {"sent": {}, "active": {}, "last": {}}
+    assert alert.evaluate(snap(disk_free=5 << 30, disk_pct=1.0), prev, NOW) == ["disk"]
+    prev = {
+        "sent": {"disk": NOW},
+        "active": {"disk": True},
+        "last": {},
+    }
+    assert alert.evaluate(snap(disk_free=5 << 30, disk_pct=1.0), prev, NOW) == []
+    assert alert.evaluate(snap(disk_free=50 << 30, disk_pct=20.0), prev, NOW) == [
+        "recovered:disk"
+    ]
 
 
 def test_evaluate_cooldown_and_recovery():
@@ -70,6 +98,37 @@ def test_format_message():
     assert "Progresso: 10 partes, 5 falhas" in text
 
 
+def test_format_message_disk():
+    text = alert.format_message(
+        snap(disk_free=5 << 30, disk_total=100 << 30, disk_pct=5.0),
+        ["disk"],
+    )
+    assert "pouco espaço em disco" in text
+    assert "5.0 GiB de 100.0 GiB" in text
+
+
+def test_snapshot_disk(monkeypatch, tmp_path):
+    monkeypatch.setattr(alert, "load_state", lambda path: {})
+    monkeypatch.setattr(alert.service, "is_enabled", lambda: "enabled")
+    monkeypatch.setattr(alert.service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(alert.service, "running", lambda: True)
+    monkeypatch.setattr(alert, "auth_error", lambda: "")
+    monkeypatch.setattr(alert, "_last_line", lambda path: "")
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+
+    class Usage:
+        total = 100 << 30
+        used = 95 << 30
+        free = 5 << 30
+
+    monkeypatch.setattr(alert.shutil, "disk_usage", lambda path: Usage())
+    result = alert.snapshot(now=NOW)
+    assert result["disk_free"] == 5 << 30
+    assert result["disk_total"] == 100 << 30
+    assert result["disk_pct"] == 5.0
+
+
 def test_auth_error_detects_latest_log(tmp_path, monkeypatch):
     logs = tmp_path / "forward-logs"
     logs.mkdir()
@@ -80,6 +139,23 @@ def test_auth_error_detects_latest_log(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "LOG_DIR", str(logs))
     monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
     assert "not authorized" in alert.auth_error()
+
+
+def test_auth_error_ignores_old_stdout_when_running(tmp_path, monkeypatch):
+    logs = tmp_path / "forward-logs"
+    logs.mkdir()
+    (logs / "1-1.log").write_text("ok\n", encoding="utf-8")
+    run_log = tmp_path / "forward-run.log"
+    run_log.write_text(
+        "auth perdida: AUTH_KEY_UNREGISTERED; pausando worker\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(paths, "LOG_DIR", str(logs))
+    monkeypatch.setattr(paths, "LOG", str(run_log))
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    assert alert.auth_error() == ""
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    assert "AUTH_KEY_UNREGISTERED" in alert.auth_error()
 
 
 def test_state_roundtrip(tmp_path):
