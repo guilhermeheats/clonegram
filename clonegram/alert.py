@@ -1,6 +1,7 @@
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -23,10 +24,13 @@ COOLDOWNS = {
     "auth": 6 * 3600,
     "failures": 3600,
     "stalled": 4 * 3600,
+    "disk": 6 * 3600,
 }
 FAILURE_DELTA = 5
 FAILURE_TOTAL = 20
 STALL_SECONDS = 4 * 3600
+DISK_FREE_MIN = 10 << 30
+DISK_PCT_MIN = 10.0
 
 
 def _tail(path, n):
@@ -48,7 +52,8 @@ def auth_error():
     if logs:
         latest = max(logs, key=os.path.getmtime)
         lines += _tail(latest, 80)
-    lines += _tail(paths.LOG, 20)
+    if os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED):
+        lines += _tail(paths.LOG, 20)
     for line in reversed(lines):
         found = auth_error_line(line)
         if found:
@@ -61,6 +66,14 @@ def snapshot(now=None):
     state = load_state(paths.STATE)
     failed = sum(1 for value in state.values() if value.get("status") == "failed")
     done_values = [value for value in state.values() if value.get("status") == "done"]
+    try:
+        usage = shutil.disk_usage(paths.BASE)
+        disk_free = usage.free
+        disk_total = usage.total
+        disk_pct = (disk_free / disk_total * 100) if disk_total else 100.0
+    except OSError:
+        disk_free = disk_total = None
+        disk_pct = 100.0
     return {
         "now": now,
         "failed": failed,
@@ -72,6 +85,9 @@ def snapshot(now=None):
         "paused": os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED),
         "auth": auth_error(),
         "last_line": _last_line(paths.LOG),
+        "disk_free": disk_free,
+        "disk_total": disk_total,
+        "disk_pct": disk_pct,
     }
 
 
@@ -89,7 +105,14 @@ def conditions(snap, now):
         and snap["done_ts"]
         and now - snap["done_ts"] > STALL_SECONDS
     )
-    return {"down": down, "auth": auth, "stalled": stalled}
+    disk = bool(
+        snap.get("disk_free") is not None
+        and (
+            snap["disk_free"] < DISK_FREE_MIN
+            or snap.get("disk_pct", 100.0) < DISK_PCT_MIN
+        )
+    )
+    return {"down": down, "auth": auth, "stalled": stalled, "disk": disk}
 
 
 def evaluate(snap, prev, now):
@@ -125,6 +148,13 @@ def format_message(snap, rules):
             lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
         elif rule == "stalled":
             lines.append("⏸ CloneGram: sem bloco concluído há mais de 4h")
+        elif rule == "disk":
+            free = (snap.get("disk_free") or 0) / 2**30
+            total = (snap.get("disk_total") or 0) / 2**30
+            pct = snap.get("disk_pct", 0)
+            lines.append("💾 CloneGram: pouco espaço em disco")
+            lines.append(f"Livre: {free:.1f} GiB de {total:.1f} GiB ({pct:.1f}%)")
+            lines.append(f"Caminho: {paths.BASE}")
         elif rule.startswith("recovered:"):
             name = rule.split(":", 1)[1]
             lines.append(f"✅ CloneGram: recuperado ({name})")
