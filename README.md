@@ -183,7 +183,9 @@ re-dividir com progresso exige `-y` e reenvia o que já foi enviado. Com
 `--content-aware`, blocos `done` antigos são preservados (payloads e estado) e
 somente o conteúdo pendente é reempacotado em blocos novos; a prévia mostra
 `done_preserved` e `new_blocks`. A TUI usa `--content-aware` por padrão.
-`--no-split` é recusado quando algum tópico passa de 4 GiB.
+A preservação é por ID de mensagem: edições de conteúdo em mensagens já
+concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
+de 4 GiB.
 
 ### Manutenção
 
