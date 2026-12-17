@@ -11,7 +11,7 @@ import time
 from collections import deque
 
 from . import __version__ as VERSION
-from . import deploy, paths, service, sizes, tui_config, tuning
+from . import backup, deploy, paths, service, sizes, tui_config, tuning
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -44,6 +44,7 @@ TAB_ACTIONS = {
     "settings": [
         ("Performance (upload)", "perf"),
         ("Bootstrap / blocos", "bootstrap"),
+        ("Backup", "backup"),
     ],
     "maintenance": [
         ("Verificar tópico", "verify"),
@@ -832,6 +833,8 @@ def dispatch_action(win, tab_key, key):
             perf_screen(win)
         elif key == "bootstrap":
             bootstrap_screen(win)
+        elif key == "backup":
+            backup_screen(win)
         return None
     if tab_key == "maintenance":
         return run_maintenance(win, key)
@@ -918,6 +921,106 @@ def perf_screen(win):
             elif ch == ord("r"):
                 values = dict(tuning.DEFAULTS)
                 message = "defaults carregados; s para salvar"
+    finally:
+        win.timeout(1000)
+
+
+def backup_rows(settings):
+    return [
+        ("Destino", settings["dir"]),
+        ("Automático", "Sim" if settings["enabled"] else "Não"),
+        ("Retenção", str(settings["keep"])),
+        ("Full-raw", "Sim" if settings["include_raw"] else "Não"),
+    ]
+
+
+def backup_screen(win):
+    settings = backup.load_settings()
+    sel = 0
+    message = ""
+    win.timeout(-1)
+    try:
+        while True:
+            items = backup.list_backups(settings)
+            last = items[0] if items else None
+            win.erase()
+            h, w = screen_size(win)
+            screen_header(win, "Backup")
+            safe_addstr(
+                win,
+                2,
+                2,
+                "Enter edita | s salva | r executa | q volta",
+                curses.A_DIM,
+            )
+            for i, (label, value) in enumerate(backup_rows(settings)):
+                attr = curses.A_REVERSE if i == sel else 0
+                safe_addstr(win, 4 + i, 2, f" {label:<9} {value:<50} ", attr)
+            if last:
+                stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(last["mtime"]))
+                text = (
+                    f"último: {last['name']} "
+                    f"({last['size'] / 1024**2:.1f} MiB, {stamp})"
+                )
+            else:
+                text = "último: nenhum"
+            safe_addstr(win, 10, 2, text, curses.A_DIM)
+            safe_addstr(win, 11, 2, f"timer: {backup.timer_state()}", curses.A_DIM)
+            if message:
+                safe_addstr(win, 13, 2, message, cp(3))
+            safe_addstr(
+                win,
+                h - 1,
+                0,
+                " ↑↓ escolhe   Enter edita   s salva   r executa   q volta ",
+                curses.A_REVERSE,
+            )
+            win.refresh()
+            win.timeout(-1)
+            ch = win.getch()
+            if ch in (ord("q"), 27):
+                break
+            if ch == curses.KEY_RESIZE:
+                continue
+            if ch in (curses.KEY_UP, ord("k")):
+                sel = (sel - 1) % 4
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = (sel + 1) % 4
+            elif ch in (curses.KEY_ENTER, 10, 13):
+                if sel == 0:
+                    raw = prompt_input(win, "Destino do backup:")
+                    if raw:
+                        settings["dir"] = os.path.expanduser(raw)
+                elif sel == 1:
+                    settings["enabled"] = not settings["enabled"]
+                elif sel == 2:
+                    raw = prompt_input(win, "Manter quantos backups:")
+                    if raw:
+                        try:
+                            value = int(raw)
+                        except ValueError:
+                            value = 0
+                        if value >= 1:
+                            settings["keep"] = value
+                        else:
+                            message = "erro: retenção deve ser >= 1"
+                elif sel == 3:
+                    settings["include_raw"] = not settings["include_raw"]
+            elif ch == ord("s"):
+                try:
+                    settings = backup.save_settings(settings)
+                except OSError as exc:
+                    message = f"erro ao salvar: {exc}"
+                    continue
+                rc = backup.apply_timer(settings)
+                message = (
+                    "salvo; timer aplicado"
+                    if rc == 0
+                    else f"salvo; timer falhou ({rc})"
+                )
+            elif ch == ord("r"):
+                rc = run_action(win, "backup", ["backup", "run"])
+                message = f"backup: {'ok' if rc == 0 else f'falhou ({rc})'}"
     finally:
         win.timeout(1000)
 

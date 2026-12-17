@@ -462,9 +462,11 @@ def test_dispatch_settings(monkeypatch):
     seen = []
     monkeypatch.setattr(tui, "perf_screen", lambda win: seen.append("perf"))
     monkeypatch.setattr(tui, "bootstrap_screen", lambda win: seen.append("bootstrap"))
+    monkeypatch.setattr(tui, "backup_screen", lambda win: seen.append("backup"))
     tui.dispatch_action(None, "settings", "perf")
     tui.dispatch_action(None, "settings", "bootstrap")
-    assert seen == ["perf", "bootstrap"]
+    tui.dispatch_action(None, "settings", "backup")
+    assert seen == ["perf", "bootstrap", "backup"]
 
 
 def test_run_maintenance_verify(monkeypatch):
@@ -683,6 +685,56 @@ def test_bootstrap_screen_small(monkeypatch):
     )
     win = StrictWin(size=(10, 40), keys=[ord("q")])
     tui.bootstrap_screen(win)
+    assert win.timeouts[-1] == 1000
+
+
+def test_backup_rows():
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": True,
+        "keep": 14,
+        "include_raw": True,
+    }
+    assert tui.backup_rows(settings) == [
+        ("Destino", "/tmp/backups"),
+        ("Automático", "Sim"),
+        ("Retenção", "14"),
+        ("Full-raw", "Sim"),
+    ]
+    settings["enabled"] = False
+    settings["include_raw"] = False
+    assert tui.backup_rows(settings)[1:] == [
+        ("Automático", "Não"),
+        ("Retenção", "14"),
+        ("Full-raw", "Não"),
+    ]
+
+
+def test_backup_screen_toggle_save_run(monkeypatch):
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    saved = []
+    runs = []
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(settings))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    monkeypatch.setattr(
+        tui.backup,
+        "save_settings",
+        lambda values: saved.append(dict(values)) or dict(values),
+    )
+    monkeypatch.setattr(tui.backup, "apply_timer", lambda settings=None: 0)
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv: runs.append(argv) or 0
+    )
+    win = FakeWin([ord("j"), 10, ord("s"), ord("r"), ord("q")])
+    tui.backup_screen(win)
+    assert saved and saved[0]["enabled"] is True
+    assert runs == [["backup", "run"]]
     assert win.timeouts[-1] == 1000
 
 
