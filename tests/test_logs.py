@@ -59,3 +59,35 @@ def test_prune_missing_dir(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "missing"))
     assert logs.prune() == 0
     assert "nada a remover" in capsys.readouterr().out
+
+
+def test_install_uninstall_timer(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        logs, "_systemctl", lambda *args, timeout=30: calls.append(args) or (True, "")
+    )
+    assert logs.install_timer(days=7) == 0
+    service = (tmp_path / "clonegram-prune.service").read_text(encoding="utf-8")
+    timer = (tmp_path / "clonegram-prune.timer").read_text(encoding="utf-8")
+    assert "prune-logs --days 7 -y" in service
+    assert "OnCalendar=" in timer
+    assert "Persistent=true" in timer
+    assert ("daemon-reload",) in calls
+    assert ("enable", "--now", "clonegram-prune.timer") in calls
+    assert "timer de prune instalado" in capsys.readouterr().out
+    assert logs.uninstall_timer() == 0
+    assert not (tmp_path / "clonegram-prune.service").exists()
+    assert not (tmp_path / "clonegram-prune.timer").exists()
+    assert ("disable", "--now", "clonegram-prune.timer") in calls
+
+
+def test_install_timer_invalid_days_and_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    assert logs.install_timer(days=0) == 2
+    assert "--days" in capsys.readouterr().err
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(logs, "UNIT_DIR", str(blocker))
+    assert logs.install_timer() == 1
+    assert "erro:" in capsys.readouterr().err

@@ -1,0 +1,10 @@
+[Unit]
+Description=CloneGram daily log prune
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=clonegram-prune.service
+
+[Install]
+WantedBy=timers.target
