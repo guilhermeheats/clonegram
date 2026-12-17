@@ -592,6 +592,12 @@ def cmd_prune_logs(args):
     if install and uninstall:
         print("erro: use --install ou --uninstall, não ambos", file=sys.stderr)
         return 2
+    if getattr(args, "dry_run", False) and (install or uninstall):
+        print(
+            "erro: --dry-run não combina com --install/--uninstall",
+            file=sys.stderr,
+        )
+        return 2
     if install:
         return logs.install_timer(args.days)
     if uninstall:

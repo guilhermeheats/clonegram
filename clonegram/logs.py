@@ -98,9 +98,18 @@ def _say(message, quiet=False, err=False):
 
 def _unit_text(path, days=DEFAULT_DAYS):
     text = Path(path).read_text(encoding="utf-8")
-    text = text.replace("%h/Projects/clonegram", paths.BASE)
+    text = text.replace(
+        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
+    )
+    text = text.replace(
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}",
+    )
     text = text.replace("/usr/bin/python3", sys.executable)
-    text = text.replace("--days 3", f"--days {days}")
+    if days is not None:
+        if "{{DAYS}}" not in text:
+            raise ValueError("template sem {{DAYS}}")
+        text = text.replace("{{DAYS}}", str(days))
     return text
 
 
@@ -114,10 +123,11 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
             ("clonegram-prune.service", SERVICE_TEMPLATE),
             ("clonegram-prune.timer", TIMER_TEMPLATE),
         ):
+            template_days = days if name.endswith(".service") else None
             Path(os.path.join(UNIT_DIR, name)).write_text(
-                _unit_text(template, days=days), encoding="utf-8"
+                _unit_text(template, days=template_days), encoding="utf-8"
             )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         _say(f"erro: instalar unit: {exc}", quiet, err=True)
         return 1
     ok, detail = _systemctl("daemon-reload")
@@ -133,12 +143,23 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
 
 
 def uninstall_timer(quiet=False):
-    _systemctl("disable", "--now", "clonegram-prune.timer")
+    errors = []
+    ok, detail = _systemctl("disable", "--now", "clonegram-prune.timer")
+    if not ok:
+        errors.append(f"disable timer: {detail}")
     for name in ("clonegram-prune.service", "clonegram-prune.timer"):
         try:
             os.remove(os.path.join(UNIT_DIR, name))
-        except OSError:
+        except FileNotFoundError:
             pass
-    _systemctl("daemon-reload")
+        except OSError as exc:
+            errors.append(f"remover {name}: {exc}")
+    ok, detail = _systemctl("daemon-reload")
+    if not ok:
+        errors.append(f"daemon-reload: {detail}")
+    if errors:
+        for error in errors:
+            _say(f"erro: {error}", quiet, err=True)
+        return 1
     _say("timer de prune removido", quiet)
     return 0

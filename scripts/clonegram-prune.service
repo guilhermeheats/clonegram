@@ -7,4 +7,4 @@ WorkingDirectory=%h/Projects/clonegram
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=CLONEGRAM_DIR=%h/Projects/clonegram
-ExecStart=/usr/bin/python3 -m clonegram prune-logs --days 3 -y
+ExecStart=/usr/bin/python3 -m clonegram prune-logs --days {{DAYS}} -y

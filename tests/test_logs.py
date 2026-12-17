@@ -1,5 +1,8 @@
 import os
+import sys
 import time
+
+import pytest
 
 from clonegram import logs, paths
 
@@ -91,3 +94,43 @@ def test_install_timer_invalid_days_and_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(logs, "UNIT_DIR", str(blocker))
     assert logs.install_timer() == 1
     assert "erro:" in capsys.readouterr().err
+
+
+def test_unit_text_separates_repo_and_base(tmp_path, monkeypatch):
+    monkeypatch.setattr(logs, "REPO", "/tmp/code")
+    monkeypatch.setattr(logs.paths, "BASE", "/tmp/data")
+    text = logs._unit_text(logs.SERVICE_TEMPLATE, days=5)
+    assert "WorkingDirectory=/tmp/code" in text
+    assert "Environment=CLONEGRAM_DIR=/tmp/data" in text
+    assert f"ExecStart={sys.executable} -m clonegram prune-logs --days 5 -y" in text
+    assert "{{DAYS}}" not in text
+
+
+def test_unit_text_requires_placeholder(tmp_path):
+    template = tmp_path / "bad.service"
+    template.write_text(
+        "WorkingDirectory=%h/Projects/clonegram\n"
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram\n"
+        "ExecStart=/usr/bin/python3 -m clonegram prune-logs --days 3 -y\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        logs._unit_text(str(template))
+
+
+def test_install_timer_systemctl_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: (False, "boom"))
+    assert logs.install_timer() == 1
+    assert "erro:" in capsys.readouterr().err
+
+
+def test_uninstall_timer_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    for name in ("clonegram-prune.service", "clonegram-prune.timer"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: (False, "boom"))
+    assert logs.uninstall_timer() == 1
+    err = capsys.readouterr().err
+    assert "disable timer" in err
+    assert "daemon-reload" in err
