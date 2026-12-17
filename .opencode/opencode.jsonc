@@ -1,0 +1,6 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Project-only instructions for CloneGram (this repository/worktree only).
+  // Not global configuration; does not apply to other projects.
+  "instructions": [".opencode/review-workflow.md"]
+}
