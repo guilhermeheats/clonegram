@@ -160,6 +160,29 @@ Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeir
 falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e
 depois `clonegram resume`.
 
+### Backup
+
+O backup é opt-in (desabilitado até configurar) e nunca inclui segredos
+(`bot.token`, `env`, `.env`, chaves/credenciais), logs, `tmp` ou `.git`.
+
+```bash
+clonegram backup setup              # destino, ativar?, retenção, full-raw
+clonegram backup run [--dry-run]
+clonegram backup status
+clonegram backup list
+clonegram backup enable|disable
+clonegram backup install|uninstall
+```
+
+O destino default é `~/Projects/Backups/clonegram-backup`. O backup gera
+`clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` com estado, manifesto,
+`parts2/`, metadados e `full-raw.json` (opcional). A retenção default mantém os
+14 mais recentes. O timer systemd diário (`clonegram-backup.timer`, 03:00) só é
+habilitado quando o backup automático está ligado.
+
+Na TUI, **Ajustes → Backup** permite editar destino, automático, retenção e
+`full-raw`, salvar (`s`), executar agora (`r`) e ver o último backup/timer.
+
 ### Bootstrap e blocos
 
 ```bash
