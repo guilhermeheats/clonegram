@@ -1008,6 +1008,7 @@ def backup_screen(win):
                 elif sel == 3:
                     settings["include_raw"] = not settings["include_raw"]
             elif ch == ord("s"):
+                previous_enabled = backup.load_settings()["enabled"]
                 try:
                     settings = backup.save_settings(settings)
                 except OSError as exc:
@@ -1018,7 +1019,7 @@ def backup_screen(win):
                 except Exception:
                     rc = 1
                 if rc != 0:
-                    settings["enabled"] = False
+                    settings["enabled"] = previous_enabled
                     try:
                         settings = backup.save_settings(settings)
                     except OSError:

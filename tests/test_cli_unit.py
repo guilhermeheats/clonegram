@@ -696,3 +696,21 @@ def test_cmd_backup_actions(monkeypatch, capsys):
     assert ("enabled", False) in calls
     out = capsys.readouterr().out
     assert "clonegram-backup-20260101-000000.tar.gz" in out
+
+
+def test_backup_parser_include_raw(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(cli.backup, "setup", lambda **k: calls.append(k) or 0)
+    assert (
+        cli.main(["backup", "setup", "--dir", "/tmp/x", "--enable", "--include-raw"])
+        == 0
+    )
+    assert calls == [
+        {
+            "dir": "/tmp/x",
+            "enabled": True,
+            "keep": None,
+            "include_raw": True,
+        }
+    ]

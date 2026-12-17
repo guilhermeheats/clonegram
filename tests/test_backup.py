@@ -304,3 +304,68 @@ def test_set_enabled_rolls_back_on_timer_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
     assert backup.set_enabled(True) == 1
     assert backup.load_settings()["enabled"] is False
+
+
+def test_setup_rolls_back_previous_enabled(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    backup.save_settings({"enabled": True})
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
+    assert (
+        backup.setup(
+            dir=str(tmp_path / "dest"),
+            enabled=True,
+            keep=3,
+            include_raw=True,
+        )
+        == 1
+    )
+    assert backup.load_settings()["enabled"] is True
+
+
+def test_temp_archive_is_private_with_existing_dest(tmp_path, monkeypatch):
+    src = _source(tmp_path)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    os.chmod(dest, 0o755)
+    settings = _settings(tmp_path)
+    real_open = backup.tarfile.open
+    modes = []
+
+    def fake_open(name, mode="r", *args, **kwargs):
+        if mode == "w:gz":
+            modes.append(oct(Path(name).stat().st_mode & 0o777))
+        return real_open(name, mode, *args, **kwargs)
+
+    monkeypatch.setattr(backup.tarfile, "open", fake_open)
+    assert backup.run(settings, source=src, now=time.time()) == 0
+    assert modes == ["0o600"]
+
+
+def test_verify_truncated_gzip(tmp_path, capsys):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path)
+    assert backup.run(settings, source=src, now=1_700_000_000) == 0
+    archive = next(Path(settings["dir"]).glob("clonegram-backup-*.tar.gz"))
+    data = archive.read_bytes()
+    archive.write_bytes(data[: len(data) // 2])
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    Path(str(archive) + ".sha256").write_text(
+        f"{digest}  {archive.name}\n", encoding="utf-8"
+    )
+    assert backup.verify(settings=settings) == 1
+    assert "erro:" in capsys.readouterr().err
+
+
+def test_lock_non_contention_error(tmp_path, monkeypatch):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path)
+    dest = Path(settings["dir"])
+    dest.mkdir()
+
+    def fail(_fd, _op):
+        raise OSError(13, "denied")
+
+    monkeypatch.setattr(backup.fcntl, "flock", fail)
+    with pytest.raises(SystemExit) as exc:
+        backup.run(settings, source=src)
+    assert "lock do backup" in str(exc.value)

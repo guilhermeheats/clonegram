@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import io
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import zlib
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -167,7 +169,7 @@ def _verify_archive(path, files=None):
                     raise SystemExit(f"erro: {name} inválido no archive: {exc}")
                 if not isinstance(data, (dict, list)):
                     raise SystemExit(f"erro: {name} inválido no archive")
-    except (tarfile.TarError, OSError) as exc:
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         raise SystemExit(f"erro: archive inválido: {exc}") from None
     if not any(name.startswith("parts2/") for name in names):
         raise SystemExit("erro: archive sem parts2")
@@ -241,19 +243,30 @@ def _prune_old(dest, keep):
 @contextmanager
 def _lock(dest):
     path = Path(dest) / LOCK_NAME
-    fh = None
     try:
         fh = open(path, "a", encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"erro: não foi possível abrir lock: {exc}") from None
+    try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        if fh is not None:
-            fh.close()
+    except BlockingIOError:
+        fh.close()
         raise SystemExit("erro: outro backup em execução") from None
+    except OSError as exc:
+        fh.close()
+        if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+            raise SystemExit("erro: outro backup em execução") from None
+        raise SystemExit(f"erro: lock do backup: {exc}") from None
     try:
         yield
     finally:
         fcntl.flock(fh, fcntl.LOCK_UN)
         fh.close()
+
+
+def _touch_private(path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
 
 
 def _create_backup(dest, source, files, keep, now=None):
@@ -278,6 +291,8 @@ def _create_backup(dest, source, files, keep, now=None):
     meta_bytes = json.dumps(meta, indent=2, ensure_ascii=False).encode("utf-8")
     verified = False
     try:
+        _touch_private(tmp)
+        _touch_private(sha_tmp)
         with tarfile.open(tmp, "w:gz") as tar:
             info = tarfile.TarInfo(META_NAME)
             info.size = len(meta_bytes)
@@ -532,7 +547,7 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
     )
     rc = apply_timer(settings)
     if rc != 0:
-        save_settings({"enabled": False})
+        save_settings({"enabled": current["enabled"]})
     return rc
 
 

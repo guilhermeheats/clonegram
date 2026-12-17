@@ -15,6 +15,45 @@ permissions:
   - action: grep
     resource: "*"
     effect: allow
+  - action: grep
+    resource: "**/.env*"
+    effect: deny
+  - action: grep
+    resource: "**/*.env"
+    effect: deny
+  - action: grep
+    resource: "**/*.env.*"
+    effect: deny
+  - action: grep
+    resource: "**/env"
+    effect: deny
+  - action: grep
+    resource: "**/.config/clonegram/**"
+    effect: deny
+  - action: grep
+    resource: "**/.tdl/**"
+    effect: deny
+  - action: grep
+    resource: "**/bot.token"
+    effect: deny
+  - action: grep
+    resource: "**/*.pem"
+    effect: deny
+  - action: grep
+    resource: "**/*.key"
+    effect: deny
+  - action: grep
+    resource: "**/.ssh/**"
+    effect: deny
+  - action: grep
+    resource: "**/.gnupg/**"
+    effect: deny
+  - action: grep
+    resource: "**/.aws/**"
+    effect: deny
+  - action: grep
+    resource: "**/.config/gh/**"
+    effect: deny
   - action: read
     resource: "**/.env*"
     effect: deny
