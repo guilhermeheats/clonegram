@@ -587,6 +587,21 @@ def cmd_tui(_args):
 
 
 def cmd_prune_logs(args):
+    install = getattr(args, "install", False)
+    uninstall = getattr(args, "uninstall", False)
+    if install and uninstall:
+        print("erro: use --install ou --uninstall, não ambos", file=sys.stderr)
+        return 2
+    if getattr(args, "dry_run", False) and (install or uninstall):
+        print(
+            "erro: --dry-run não combina com --install/--uninstall",
+            file=sys.stderr,
+        )
+        return 2
+    if install:
+        return logs.install_timer(args.days)
+    if uninstall:
+        return logs.uninstall_timer()
     return logs.prune(args.days, args.yes, args.dry_run)
 
 
@@ -972,6 +987,8 @@ def main(argv=None):
     p.add_argument("--days", type=int, default=logs.DEFAULT_DAYS)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("-y", "--yes", action="store_true")
+    p.add_argument("--install", action="store_true")
+    p.add_argument("--uninstall", action="store_true")
     p.set_defaults(func=cmd_prune_logs)
 
     p = sub.add_parser("alert")

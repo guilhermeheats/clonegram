@@ -591,6 +591,47 @@ def test_cmd_prune_logs(monkeypatch):
     assert calls == [(7, True, False), (3, False, True)]
 
 
+def test_cmd_prune_logs_install(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.logs, "install_timer", lambda days: calls.append(("install", days)) or 0
+    )
+    monkeypatch.setattr(
+        cli.logs, "uninstall_timer", lambda: calls.append(("uninstall",)) or 0
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=7, yes=False, dry_run=False, install=True, uninstall=False)
+        )
+        == 0
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=3, yes=False, dry_run=False, install=False, uninstall=True)
+        )
+        == 0
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=3, yes=False, dry_run=False, install=True, uninstall=True)
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=3, yes=False, dry_run=True, install=True, uninstall=False)
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=3, yes=False, dry_run=True, install=False, uninstall=True)
+        )
+        == 2
+    )
+    assert calls == [("install", 7), ("uninstall",)]
+
+
 def test_cmd_backup_actions(monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(
