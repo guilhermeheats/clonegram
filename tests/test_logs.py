@@ -134,3 +134,46 @@ def test_uninstall_timer_errors(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "disable timer" in err
     assert "daemon-reload" in err
+
+
+def test_install_timer_enable_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    responses = iter([(True, ""), (False, "boom")])
+    monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: next(responses))
+    assert logs.install_timer() == 1
+    assert "enable timer" in capsys.readouterr().err
+
+
+def test_uninstall_timer_missing_unit_is_idempotent(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        logs, "_systemctl", lambda *args, timeout=30: (False, "does not exist")
+    )
+    assert logs.uninstall_timer() == 0
+    assert "já ausente" in capsys.readouterr().out
+
+
+def test_uninstall_timer_ignores_missing_loaded_unit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    for name in ("clonegram-prune.service", "clonegram-prune.timer"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    responses = iter(
+        [(False, "Unit file clonegram-prune.timer does not exist."), (True, "")]
+    )
+    monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: next(responses))
+    assert logs.uninstall_timer() == 0
+    assert "removido" in capsys.readouterr().out
+
+
+def test_uninstall_timer_remove_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
+    for name in ("clonegram-prune.service", "clonegram-prune.timer"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: (True, ""))
+
+    def deny(_path):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(logs.os, "remove", deny)
+    assert logs.uninstall_timer() == 1
+    assert "remover" in capsys.readouterr().err

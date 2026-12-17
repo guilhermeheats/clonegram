@@ -143,13 +143,21 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
 
 
 def uninstall_timer(quiet=False):
+    names = ("clonegram-prune.service", "clonegram-prune.timer")
+    paths = [os.path.join(UNIT_DIR, name) for name in names]
+    if not any(os.path.exists(path) for path in paths):
+        _say("timer de prune já ausente", quiet)
+        return 0
     errors = []
     ok, detail = _systemctl("disable", "--now", "clonegram-prune.timer")
     if not ok:
-        errors.append(f"disable timer: {detail}")
-    for name in ("clonegram-prune.service", "clonegram-prune.timer"):
+        low = (detail or "").lower()
+        missing = ("not loaded", "does not exist", "no such file", "not found")
+        if not any(marker in low for marker in missing):
+            errors.append(f"disable timer: {detail}")
+    for name, path in zip(names, paths):
         try:
-            os.remove(os.path.join(UNIT_DIR, name))
+            os.remove(path)
         except FileNotFoundError:
             pass
         except OSError as exc:

@@ -623,6 +623,12 @@ def test_cmd_prune_logs_install(monkeypatch):
         )
         == 2
     )
+    assert (
+        cli.cmd_prune_logs(
+            args(days=3, yes=False, dry_run=True, install=False, uninstall=True)
+        )
+        == 2
+    )
     assert calls == [("install", 7), ("uninstall",)]
 
 
