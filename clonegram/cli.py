@@ -7,9 +7,11 @@ import shutil
 import statistics
 import subprocess
 import sys
+from datetime import datetime
 
 from . import (
     alert,
+    backup,
     bootstrap,
     config,
     deep,
@@ -612,6 +614,58 @@ def cmd_alert_uninstall(_args):
     return alert.uninstall()
 
 
+def cmd_backup_setup(args):
+    if args.enable and args.disable:
+        print("erro: use --enable ou --disable, não ambos", file=sys.stderr)
+        return 2
+    enabled = True if args.enable else False if args.disable else None
+    return backup.setup(
+        dir=args.dir,
+        enabled=enabled,
+        keep=args.keep,
+        include_raw=args.include_raw,
+    )
+
+
+def cmd_backup_run(args):
+    return backup.run(
+        dry_run=args.dry_run,
+        scheduled=getattr(args, "scheduled", False),
+    )
+
+
+def cmd_backup_status(_args):
+    return backup.status()
+
+
+def cmd_backup_list(_args):
+    items = backup.list_backups()
+    if not items:
+        print("nenhum backup")
+        return 0
+    for item in items:
+        stamp = datetime.fromtimestamp(item["mtime"]).strftime("%Y-%m-%d %H:%M")
+        sha = "sha" if item["sha"] else "sem-sha"
+        print(f"{item['name']}  {item['size'] / 1024**2:7.1f} MiB  {stamp}  {sha}")
+    return 0
+
+
+def cmd_backup_enable(_args):
+    return backup.set_enabled(True)
+
+
+def cmd_backup_disable(_args):
+    return backup.set_enabled(False)
+
+
+def cmd_backup_install(_args):
+    return backup.install_timer()
+
+
+def cmd_backup_uninstall(_args):
+    return backup.uninstall_timer()
+
+
 def cmd_install(args):
     return install.run(
         args.start,
@@ -917,6 +971,34 @@ def main(argv=None):
     sp.set_defaults(func=cmd_alert_install)
     sp = ap.add_parser("uninstall")
     sp.set_defaults(func=cmd_alert_uninstall)
+
+    p = sub.add_parser("backup")
+    bp = p.add_subparsers(dest="backup_action", required=True)
+    sp = bp.add_parser("setup")
+    sp.add_argument("--dir")
+    sp.add_argument("--enable", action="store_true")
+    sp.add_argument("--disable", action="store_true")
+    sp.add_argument("--keep", type=int)
+    sp.add_argument("--include-raw", dest="include_raw", action="store_true")
+    sp.add_argument("--no-include-raw", dest="include_raw", action="store_false")
+    sp.set_defaults(include_raw=None)
+    sp.set_defaults(func=cmd_backup_setup)
+    sp = bp.add_parser("run")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.add_argument("--scheduled", action="store_true")
+    sp.set_defaults(func=cmd_backup_run)
+    sp = bp.add_parser("status")
+    sp.set_defaults(func=cmd_backup_status)
+    sp = bp.add_parser("list")
+    sp.set_defaults(func=cmd_backup_list)
+    sp = bp.add_parser("enable")
+    sp.set_defaults(func=cmd_backup_enable)
+    sp = bp.add_parser("disable")
+    sp.set_defaults(func=cmd_backup_disable)
+    sp = bp.add_parser("install")
+    sp.set_defaults(func=cmd_backup_install)
+    sp = bp.add_parser("uninstall")
+    sp.set_defaults(func=cmd_backup_uninstall)
 
     p = sub.add_parser("install")
     p.add_argument("--start", action="store_true")
