@@ -636,6 +636,7 @@ def test_cmd_backup_actions(monkeypatch, capsys):
                 disable=False,
                 keep=3,
                 include_raw=False,
+                no_include_raw=True,
             )
         )
         == 0
@@ -646,9 +647,37 @@ def test_cmd_backup_actions(monkeypatch, capsys):
         )
         == 2
     )
+    assert (
+        cli.cmd_backup_setup(
+            args(
+                dir=None,
+                enable=False,
+                disable=False,
+                keep=0,
+                include_raw=False,
+                no_include_raw=False,
+            )
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_backup_setup(
+            args(
+                dir=None,
+                enable=False,
+                disable=False,
+                keep=None,
+                include_raw=True,
+                no_include_raw=True,
+            )
+        )
+        == 2
+    )
     assert cli.cmd_backup_run(args(dry_run=True, scheduled=False)) == 0
     assert cli.cmd_backup_status(None) == 0
     assert cli.cmd_backup_list(None) == 0
+    monkeypatch.setattr(cli.backup, "verify", lambda name=None: 0)
+    assert cli.cmd_backup_verify(args(name="x")) == 0
     assert cli.cmd_backup_enable(None) == 0
     assert cli.cmd_backup_disable(None) == 0
     assert cli.cmd_backup_install(None) == 0

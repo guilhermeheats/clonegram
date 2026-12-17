@@ -170,15 +170,17 @@ clonegram backup setup              # destino, ativar?, retenção, full-raw
 clonegram backup run [--dry-run]
 clonegram backup status
 clonegram backup list
-clonegram backup enable|disable
-clonegram backup install|uninstall
+clonegram backup verify [nome]
+clonegram backup enable|disable          # liga/desliga automático + timer
+clonegram backup install|uninstall       # aliases de enable/disable
 ```
 
 O destino default é `~/Projects/Backups/clonegram-backup`. O backup gera
 `clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` com estado, manifesto,
 `parts2/`, metadados e `full-raw.json` (opcional). A retenção default mantém os
 14 mais recentes. O timer systemd diário (`clonegram-backup.timer`, 03:00) só é
-habilitado quando o backup automático está ligado.
+habilitado quando o backup automático está ligado. `verify` confere `.sha256`,
+abre o tar e valida estado/manifesto.
 
 Na TUI, **Ajustes → Backup** permite editar destino, automático, retenção e
 `full-raw`, salvar (`s`), executar agora (`r`) e ver o último backup/timer.

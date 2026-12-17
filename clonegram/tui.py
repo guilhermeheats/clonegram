@@ -938,6 +938,7 @@ def backup_screen(win):
     settings = backup.load_settings()
     sel = 0
     message = ""
+    timer = backup.timer_state()
     win.timeout(-1)
     try:
         while True:
@@ -965,7 +966,7 @@ def backup_screen(win):
             else:
                 text = "último: nenhum"
             safe_addstr(win, 10, 2, text, curses.A_DIM)
-            safe_addstr(win, 11, 2, f"timer: {backup.timer_state()}", curses.A_DIM)
+            safe_addstr(win, 11, 2, f"timer: {timer}", curses.A_DIM)
             if message:
                 safe_addstr(win, 13, 2, message, cp(3))
             safe_addstr(
@@ -1012,12 +1013,20 @@ def backup_screen(win):
                 except OSError as exc:
                     message = f"erro ao salvar: {exc}"
                     continue
-                rc = backup.apply_timer(settings)
-                message = (
-                    "salvo; timer aplicado"
-                    if rc == 0
-                    else f"salvo; timer falhou ({rc})"
-                )
+                try:
+                    rc = backup.apply_timer(settings, quiet=True)
+                except Exception:
+                    rc = 1
+                if rc != 0:
+                    settings["enabled"] = False
+                    try:
+                        settings = backup.save_settings(settings)
+                    except OSError:
+                        pass
+                    message = f"salvo; timer falhou ({rc})"
+                else:
+                    message = "salvo; timer aplicado"
+                timer = backup.timer_state()
             elif ch == ord("r"):
                 rc = run_action(win, "backup", ["backup", "run"])
                 message = f"backup: {'ok' if rc == 0 else f'falhou ({rc})'}"

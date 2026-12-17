@@ -1,5 +1,7 @@
+import fcntl
 import hashlib
 import json
+import os
 import tarfile
 import time
 from pathlib import Path
@@ -190,9 +192,11 @@ def test_install_uninstall_timer(tmp_path, monkeypatch):
 
 def test_apply_timer_switches(monkeypatch):
     calls = []
-    monkeypatch.setattr(backup, "install_timer", lambda: calls.append("install") or 0)
     monkeypatch.setattr(
-        backup, "uninstall_timer", lambda: calls.append("uninstall") or 0
+        backup, "install_timer", lambda quiet=False: calls.append("install") or 0
+    )
+    monkeypatch.setattr(
+        backup, "uninstall_timer", lambda quiet=False: calls.append("uninstall") or 0
     )
     backup.apply_timer({"enabled": True})
     backup.apply_timer({"enabled": False})
@@ -209,3 +213,94 @@ def test_list_backups(tmp_path):
     assert len(items) == 1
     assert items[0]["name"] == "clonegram-backup-20260101-000000.tar.gz"
     assert items[0]["sha"] is False
+
+
+def test_dest_inside_source_rejected(tmp_path):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path, dir=str(src / "parts2" / "backups"))
+    with pytest.raises(SystemExit):
+        backup.run(settings, source=src)
+
+
+def test_existing_dest_permissions_preserved(tmp_path):
+    src = _source(tmp_path)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    os.chmod(dest, 0o755)
+    settings = _settings(tmp_path)
+    assert backup.run(settings, source=src, now=time.time()) == 0
+    assert oct(dest.stat().st_mode & 0o777) == "0o755"
+
+
+def test_include_raw_false(tmp_path):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path, include_raw=False)
+    assert backup.run(settings, source=src, now=1_700_000_000) == 0
+    archive = next(Path(settings["dir"]).glob("clonegram-backup-*.tar.gz"))
+    with tarfile.open(archive, "r:gz") as tar:
+        names = tar.getnames()
+    assert "full-raw.json" not in names
+    assert "forward-state.json" in names
+
+
+def test_run_lock_conflict(tmp_path):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path)
+    dest = Path(settings["dir"])
+    dest.mkdir()
+    with open(dest / backup.LOCK_NAME, "a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(SystemExit):
+            backup.run(settings, source=src)
+
+
+def test_verify_ok_and_corrupt(tmp_path, capsys):
+    src = _source(tmp_path)
+    settings = _settings(tmp_path)
+    assert backup.run(settings, source=src, now=1_700_000_000) == 0
+    assert backup.verify(settings=settings) == 0
+    archive = next(Path(settings["dir"]).glob("clonegram-backup-*.tar.gz"))
+    archive.write_bytes(b"corrupt")
+    assert backup.verify(settings=settings) == 1
+    assert "erro:" in capsys.readouterr().err
+
+
+def test_forbidden_inside_parts_cleans_up(tmp_path):
+    src = _source(tmp_path)
+    (src / "parts2" / "100" / "bot.token").write_text("SECRET", encoding="utf-8")
+    settings = _settings(tmp_path)
+    with pytest.raises(SystemExit):
+        backup.run(settings, source=src, now=1_700_000_000)
+    dest = Path(settings["dir"])
+    assert not list(dest.glob("clonegram-backup-*"))
+    assert not list(dest.glob("*.tmp"))
+
+
+def test_install_timer_error(tmp_path, monkeypatch, capsys):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(backup, "UNIT_DIR", str(blocker))
+    assert backup.install_timer() == 1
+    assert "erro:" in capsys.readouterr().err
+
+
+def test_setup_rolls_back_enabled_on_timer_failure(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
+    assert (
+        backup.setup(
+            dir=str(tmp_path / "dest"),
+            enabled=True,
+            keep=3,
+            include_raw=True,
+        )
+        == 1
+    )
+    assert backup.load_settings()["enabled"] is False
+
+
+def test_set_enabled_rolls_back_on_timer_failure(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
+    assert backup.set_enabled(True) == 1
+    assert backup.load_settings()["enabled"] is False

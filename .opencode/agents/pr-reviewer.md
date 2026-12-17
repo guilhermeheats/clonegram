@@ -25,7 +25,22 @@ permissions:
     resource: "**/*.env.*"
     effect: deny
   - action: read
+    resource: "**/env"
+    effect: deny
+  - action: read
+    resource: "**/.config/clonegram/**"
+    effect: deny
+  - action: read
+    resource: "**/.tdl/**"
+    effect: deny
+  - action: read
     resource: "**/bot.token"
+    effect: deny
+  - action: read
+    resource: "**/*.pem"
+    effect: deny
+  - action: read
+    resource: "**/*.key"
     effect: deny
   - action: read
     resource: "**/.ssh/**"
@@ -43,13 +58,25 @@ permissions:
     resource: "git status*"
     effect: allow
   - action: shell
-    resource: "git diff*"
+    resource: "git diff main...HEAD*"
     effect: allow
   - action: shell
-    resource: "git log*"
+    resource: "git diff --stat*"
     effect: allow
   - action: shell
-    resource: "git show*"
+    resource: "git diff --check*"
+    effect: allow
+  - action: shell
+    resource: "git diff --name-only*"
+    effect: allow
+  - action: shell
+    resource: "git log --oneline*"
+    effect: allow
+  - action: shell
+    resource: "git show --stat*"
+    effect: allow
+  - action: shell
+    resource: "git show --name-only*"
     effect: allow
   - action: shell
     resource: "git branch*"
@@ -71,9 +98,6 @@ permissions:
     effect: allow
   - action: shell
     resource: "gh pr list*"
-    effect: allow
-  - action: shell
-    resource: "rg *"
     effect: allow
   - action: shell
     resource: "ls *"
@@ -107,7 +131,8 @@ permissions:
 You are the project-local PR reviewer for CloneGram (a Telegram clone tool).
 
 Review the pull request and/or current diff against `main`. Do not edit files,
-commit, push, merge, or change PR state; you are read-only.
+commit, push, merge, or change PR state; you are read-only. Never use shell
+commands to bypass the read restrictions or inspect secret files.
 
 Priorities:
 - correctness and regressions;

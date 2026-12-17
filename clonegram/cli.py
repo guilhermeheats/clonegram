@@ -618,12 +618,27 @@ def cmd_backup_setup(args):
     if args.enable and args.disable:
         print("erro: use --enable ou --disable, não ambos", file=sys.stderr)
         return 2
+    if args.keep is not None and args.keep < 1:
+        print("erro: --keep deve ser >= 1", file=sys.stderr)
+        return 2
+    if getattr(args, "include_raw", False) and getattr(args, "no_include_raw", False):
+        print(
+            "erro: use --include-raw ou --no-include-raw, não ambos",
+            file=sys.stderr,
+        )
+        return 2
+    if getattr(args, "include_raw", False):
+        include_raw = True
+    elif getattr(args, "no_include_raw", False):
+        include_raw = False
+    else:
+        include_raw = None
     enabled = True if args.enable else False if args.disable else None
     return backup.setup(
         dir=args.dir,
         enabled=enabled,
         keep=args.keep,
-        include_raw=args.include_raw,
+        include_raw=include_raw,
     )
 
 
@@ -658,12 +673,16 @@ def cmd_backup_disable(_args):
     return backup.set_enabled(False)
 
 
+def cmd_backup_verify(args):
+    return backup.verify(name=getattr(args, "name", None))
+
+
 def cmd_backup_install(_args):
-    return backup.install_timer()
+    return backup.set_enabled(True)
 
 
 def cmd_backup_uninstall(_args):
-    return backup.uninstall_timer()
+    return backup.set_enabled(False)
 
 
 def cmd_install(args):
@@ -979,9 +998,8 @@ def main(argv=None):
     sp.add_argument("--enable", action="store_true")
     sp.add_argument("--disable", action="store_true")
     sp.add_argument("--keep", type=int)
-    sp.add_argument("--include-raw", dest="include_raw", action="store_true")
-    sp.add_argument("--no-include-raw", dest="include_raw", action="store_false")
-    sp.set_defaults(include_raw=None)
+    sp.add_argument("--include-raw", action="store_true")
+    sp.add_argument("--no-include-raw", action="store_true")
     sp.set_defaults(func=cmd_backup_setup)
     sp = bp.add_parser("run")
     sp.add_argument("--dry-run", action="store_true")
@@ -991,6 +1009,9 @@ def main(argv=None):
     sp.set_defaults(func=cmd_backup_status)
     sp = bp.add_parser("list")
     sp.set_defaults(func=cmd_backup_list)
+    sp = bp.add_parser("verify")
+    sp.add_argument("name", nargs="?")
+    sp.set_defaults(func=cmd_backup_verify)
     sp = bp.add_parser("enable")
     sp.set_defaults(func=cmd_backup_enable)
     sp = bp.add_parser("disable")

@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -43,6 +45,7 @@ OPTIONAL_FILES = (
 RAW_FILE = "full-raw.json"
 PARTS_DIR = "parts2"
 PREFIX = "clonegram-backup-"
+LOCK_NAME = ".clonegram-backup.lock"
 ARCHIVE_RE = re.compile(r"^clonegram-backup-\d{8}-\d{6}\.tar\.gz$")
 META_NAME = "backup-meta.json"
 EXCLUDED = (
@@ -148,18 +151,74 @@ def _forbidden(name):
     )
 
 
-def _verify_archive(path, files):
-    with tarfile.open(path, "r:gz") as tar:
-        names = tar.getnames()
-    if "forward-state.json" not in names or "parts2-manifest.json" not in names:
-        raise SystemExit("erro: archive sem estado/manifesto")
+def _verify_archive(path, files=None):
+    try:
+        with tarfile.open(path, "r:gz") as tar:
+            names = tar.getnames()
+            for name in ("forward-state.json", "parts2-manifest.json"):
+                if name not in names:
+                    raise SystemExit(f"erro: archive sem {name}")
+                member = tar.extractfile(name)
+                if member is None:
+                    raise SystemExit(f"erro: archive sem {name}")
+                try:
+                    data = json.loads(member.read())
+                except ValueError as exc:
+                    raise SystemExit(f"erro: {name} inválido no archive: {exc}")
+                if not isinstance(data, (dict, list)):
+                    raise SystemExit(f"erro: {name} inválido no archive")
+    except (tarfile.TarError, OSError) as exc:
+        raise SystemExit(f"erro: archive inválido: {exc}") from None
     if not any(name.startswith("parts2/") for name in names):
         raise SystemExit("erro: archive sem parts2")
     bad = [name for name in names if _forbidden(name)]
     if bad:
         raise SystemExit(f"erro: arquivo proibido no backup: {bad[:3]}")
-    if RAW_FILE not in names and RAW_FILE in files:
+    if files is not None and RAW_FILE not in names and RAW_FILE in files:
         raise SystemExit("erro: full-raw ausente no archive")
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify(name=None, settings=None):
+    settings = _normalize(settings or load_settings())
+    dest = Path(settings["dir"])
+    if name:
+        archives = [dest / name]
+        if not ARCHIVE_RE.match(name) or not archives[0].is_file():
+            print(f"erro: backup não encontrado: {name}", file=sys.stderr)
+            return 1
+    else:
+        archives = sorted(
+            path
+            for path in dest.glob(f"{PREFIX}*.tar.gz")
+            if ARCHIVE_RE.match(path.name)
+        )
+        if not archives:
+            print("nenhum backup")
+            return 0
+    failed = 0
+    for path in archives:
+        try:
+            sha_file = Path(str(path) + ".sha256")
+            if not sha_file.is_file():
+                raise SystemExit("arquivo .sha256 ausente")
+            expected = sha_file.read_text(encoding="utf-8").split()[0]
+            actual = _sha256_file(path)
+            if expected != actual:
+                raise SystemExit("sha256 não confere")
+            _verify_archive(path)
+            print(f"ok: {path.name}")
+        except (SystemExit, OSError, ValueError, IndexError) as exc:
+            failed += 1
+            print(f"erro: {path.name}: {exc}", file=sys.stderr)
+    return 0 if failed == 0 else 1
 
 
 def _prune_old(dest, keep):
@@ -179,29 +238,25 @@ def _prune_old(dest, keep):
     return removed
 
 
-def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
-    settings = _normalize(settings or load_settings())
-    if scheduled and not settings["enabled"]:
-        print("backup automático desabilitado")
-        return 0
-    source = Path(source or paths.BASE)
-    files = _check_source(source, settings["include_raw"])
-    dest = Path(settings["dir"])
-    if dry_run:
-        print(f"destino: {dest}")
-        print(f"manter: {settings['keep']} backups")
-        print("arquivos:")
-        for path, arcname in _archive_paths(source, files):
-            print(f"  {arcname}")
-        print("excluídos: segredos/config, logs, tmp, .git")
-        return 0
-
+@contextmanager
+def _lock(dest):
+    path = Path(dest) / LOCK_NAME
+    fh = None
     try:
-        dest.mkdir(parents=True, exist_ok=True)
-        os.chmod(dest, 0o700)
-    except OSError as exc:
-        print(f"erro: destino inválido: {exc}", file=sys.stderr)
-        return 1
+        fh = open(path, "a", encoding="utf-8")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if fh is not None:
+            fh.close()
+        raise SystemExit("erro: outro backup em execução") from None
+    try:
+        yield
+    finally:
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
+
+
+def _create_backup(dest, source, files, keep, now=None):
     timestamp = int(now if now is not None else time.time())
     while True:
         stamp = datetime.fromtimestamp(timestamp).strftime("%Y%m%d-%H%M%S")
@@ -210,9 +265,9 @@ def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
         if not final.exists():
             break
         timestamp += 1
-    tmp = dest / (name + ".tmp")
+    tmp = dest / f".{name}.{os.getpid()}.tmp"
     sha_path = dest / (name + ".sha256")
-    sha_tmp = dest / (name + ".sha256.tmp")
+    sha_tmp = dest / f".{name}.sha256.{os.getpid()}.tmp"
     meta = {
         "created_at": datetime.fromtimestamp(timestamp).isoformat(timespec="seconds"),
         "source": str(source),
@@ -235,16 +290,13 @@ def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
         with open(tmp, "rb") as f:
             os.fsync(f.fileno())
         os.replace(tmp, final)
-        digest = hashlib.sha256()
-        with open(final, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                digest.update(chunk)
-        sha_tmp.write_text(f"{digest.hexdigest()}  {name}\n", encoding="utf-8")
+        digest = _sha256_file(final)
+        sha_tmp.write_text(f"{digest}  {name}\n", encoding="utf-8")
         os.chmod(sha_tmp, 0o600)
         os.replace(sha_tmp, sha_path)
         _verify_archive(final, files)
         verified = True
-    except BaseException as exc:
+    except BaseException:
         for path in (tmp, sha_tmp):
             try:
                 path.unlink()
@@ -256,14 +308,53 @@ def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
                     path.unlink()
                 except OSError:
                     pass
-        if isinstance(exc, SystemExit):
-            raise
+        raise
+    removed = _prune_old(dest, keep)
+    return final, digest, removed
+
+
+def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
+    settings = _normalize(settings or load_settings())
+    if scheduled and not settings["enabled"]:
+        print("backup automático desabilitado")
+        return 0
+    source = Path(source or paths.BASE).resolve()
+    files = _check_source(source, settings["include_raw"])
+    dest = Path(settings["dir"]).resolve()
+    if dest == source or source in dest.parents:
+        raise SystemExit("erro: destino não pode ficar dentro da origem")
+    if dry_run:
+        print(f"destino: {dest}")
+        print(f"manter: {settings['keep']} backups")
+        print("arquivos:")
+        for path, arcname in _archive_paths(source, files):
+            print(f"  {arcname}")
+        print("excluídos: segredos/config, logs, tmp, .git")
+        return 0
+
+    if dest.exists():
+        if not dest.is_dir():
+            print(f"erro: destino não é diretório: {dest}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            os.chmod(dest, 0o700)
+        except OSError as exc:
+            print(f"erro: destino inválido: {exc}", file=sys.stderr)
+            return 1
+    try:
+        with _lock(dest):
+            final, digest, removed = _create_backup(
+                dest, source, files, settings["keep"], now=now
+            )
+    except SystemExit:
+        raise
+    except Exception as exc:
         print(f"erro: backup falhou: {exc}", file=sys.stderr)
         return 1
-
-    removed = _prune_old(dest, settings["keep"])
     print(f"backup: {final}")
-    print(f"sha256: {digest.hexdigest()}")
+    print(f"sha256: {digest}")
     print(f"tamanho: {final.stat().st_size / 1024**2:.1f} MiB")
     if removed:
         print("removidos: " + ", ".join(removed))
@@ -303,13 +394,18 @@ def _run(args, timeout=30):
     return result.returncode == 0, (result.stdout or result.stderr).strip()
 
 
-def _systemctl(*args):
-    return _run(["systemctl", "--user", *args])
+def _systemctl(*args, timeout=30):
+    return _run(["systemctl", "--user", *args], timeout=timeout)
 
 
 def timer_state():
-    ok, detail = _systemctl("is-active", "clonegram-backup.timer")
+    ok, detail = _systemctl("is-active", "clonegram-backup.timer", timeout=2)
     return detail or ("active" if ok else "inactive")
+
+
+def _say(message, quiet=False, err=False):
+    if not quiet:
+        print(message, file=sys.stderr if err else sys.stdout)
 
 
 def status():
@@ -337,28 +433,32 @@ def _unit_text(path):
     return text
 
 
-def install_timer():
-    os.makedirs(UNIT_DIR, exist_ok=True)
-    for name, template in (
-        ("clonegram-backup.service", SERVICE_TEMPLATE),
-        ("clonegram-backup.timer", TIMER_TEMPLATE),
-    ):
-        Path(os.path.join(UNIT_DIR, name)).write_text(
-            _unit_text(template), encoding="utf-8"
-        )
+def install_timer(quiet=False):
+    try:
+        os.makedirs(UNIT_DIR, exist_ok=True)
+        for name, template in (
+            ("clonegram-backup.service", SERVICE_TEMPLATE),
+            ("clonegram-backup.timer", TIMER_TEMPLATE),
+        ):
+            Path(os.path.join(UNIT_DIR, name)).write_text(
+                _unit_text(template), encoding="utf-8"
+            )
+    except OSError as exc:
+        _say(f"erro: instalar unit: {exc}", quiet, err=True)
+        return 1
     ok, detail = _systemctl("daemon-reload")
     if not ok:
-        print(f"erro: daemon-reload: {detail}", file=sys.stderr)
+        _say(f"erro: daemon-reload: {detail}", quiet, err=True)
         return 1
     ok, detail = _systemctl("enable", "--now", "clonegram-backup.timer")
     if not ok:
-        print(f"erro: enable timer: {detail}", file=sys.stderr)
+        _say(f"erro: enable timer: {detail}", quiet, err=True)
         return 1
-    print("timer de backup instalado e habilitado")
+    _say("timer de backup instalado e habilitado", quiet)
     return 0
 
 
-def uninstall_timer():
+def uninstall_timer(quiet=False):
     _systemctl("disable", "--now", "clonegram-backup.timer")
     for name in ("clonegram-backup.service", "clonegram-backup.timer"):
         try:
@@ -366,15 +466,15 @@ def uninstall_timer():
         except OSError:
             pass
     _systemctl("daemon-reload")
-    print("timer de backup removido")
+    _say("timer de backup removido", quiet)
     return 0
 
 
-def apply_timer(settings=None):
+def apply_timer(settings=None, quiet=False):
     settings = _normalize(settings or load_settings())
     if settings["enabled"]:
-        return install_timer()
-    return uninstall_timer()
+        return install_timer(quiet=quiet)
+    return uninstall_timer(quiet=quiet)
 
 
 def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False):
@@ -430,11 +530,18 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
         f"keep={settings['keep']} full-raw="
         f"{'sim' if settings['include_raw'] else 'não'}"
     )
-    return apply_timer(settings)
+    rc = apply_timer(settings)
+    if rc != 0:
+        save_settings({"enabled": False})
+    return rc
 
 
 def set_enabled(value):
-    settings = load_settings()
+    previous = load_settings()["enabled"]
     settings = save_settings({"enabled": bool(value)})
+    rc = apply_timer(settings)
+    if rc != 0:
+        save_settings({"enabled": previous})
+        return rc
     print(f"backup automático: {'habilitado' if value else 'desabilitado'}")
-    return apply_timer(settings)
+    return 0
