@@ -226,6 +226,8 @@ de 4 GiB.
 ./clonegram.sh retry --auth -y                 # reseta attempts dessas falhas
 ./clonegram.sh prune-logs --dry-run            # logs com mais de 3 dias
 ./clonegram.sh prune-logs --days 3 -y          # remove logs antigos
+./clonegram.sh prune-logs --install --days 3   # timer systemd diário (03:30)
+./clonegram.sh prune-logs --uninstall
 ```
 
 `repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
@@ -238,6 +240,8 @@ tocadas; use `--dry-run` para conferir a lista antes.
 
 `prune-logs` remove logs de bloco mais antigos que `--days` (default 3) e mantém
 sempre o mais recente. `--dry-run` lista sem apagar; `-y` confirma sem prompt.
+`--install [--days N]` instala/habilita o timer systemd diário
+(`clonegram-prune.timer`, 03:30, `Persistent=true`); `--uninstall` remove.
 
 ## Funcionamento
 
