@@ -589,3 +589,128 @@ def test_cmd_prune_logs(monkeypatch):
     assert cli.cmd_prune_logs(args(days=7, yes=True, dry_run=False)) == 0
     assert cli.cmd_prune_logs(args(days=3, yes=False, dry_run=True)) == 0
     assert calls == [(7, True, False), (3, False, True)]
+
+
+def test_cmd_backup_actions(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(
+        cli.backup,
+        "setup",
+        lambda **k: calls.append(("setup", k)) or 0,
+    )
+    monkeypatch.setattr(
+        cli.backup,
+        "run",
+        lambda dry_run=False, scheduled=False: (
+            calls.append(("run", dry_run, scheduled)) or 0
+        ),
+    )
+    monkeypatch.setattr(cli.backup, "status", lambda: calls.append(("status",)) or 0)
+    monkeypatch.setattr(
+        cli.backup,
+        "list_backups",
+        lambda: [
+            {
+                "name": "clonegram-backup-20260101-000000.tar.gz",
+                "path": "x",
+                "size": 1024**2,
+                "mtime": 1767268800,
+                "sha": True,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        cli.backup, "set_enabled", lambda value: calls.append(("enabled", value)) or 0
+    )
+    monkeypatch.setattr(
+        cli.backup, "install_timer", lambda: calls.append(("install",)) or 0
+    )
+    monkeypatch.setattr(
+        cli.backup, "uninstall_timer", lambda: calls.append(("uninstall",)) or 0
+    )
+    assert (
+        cli.cmd_backup_setup(
+            args(
+                dir="/tmp/bk",
+                enable=True,
+                disable=False,
+                keep=3,
+                include_raw=False,
+                no_include_raw=True,
+            )
+        )
+        == 0
+    )
+    assert (
+        cli.cmd_backup_setup(
+            args(dir=None, enable=True, disable=True, keep=None, include_raw=None)
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_backup_setup(
+            args(
+                dir=None,
+                enable=False,
+                disable=False,
+                keep=0,
+                include_raw=False,
+                no_include_raw=False,
+            )
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_backup_setup(
+            args(
+                dir=None,
+                enable=False,
+                disable=False,
+                keep=None,
+                include_raw=True,
+                no_include_raw=True,
+            )
+        )
+        == 2
+    )
+    assert cli.cmd_backup_run(args(dry_run=True, scheduled=False)) == 0
+    assert cli.cmd_backup_status(None) == 0
+    assert cli.cmd_backup_list(None) == 0
+    monkeypatch.setattr(cli.backup, "verify", lambda name=None: 0)
+    assert cli.cmd_backup_verify(args(name="x")) == 0
+    assert cli.cmd_backup_enable(None) == 0
+    assert cli.cmd_backup_disable(None) == 0
+    assert cli.cmd_backup_install(None) == 0
+    assert cli.cmd_backup_uninstall(None) == 0
+    assert (
+        "setup",
+        {
+            "dir": "/tmp/bk",
+            "enabled": True,
+            "keep": 3,
+            "include_raw": False,
+        },
+    ) in calls
+    assert ("run", True, False) in calls
+    assert ("enabled", True) in calls
+    assert ("enabled", False) in calls
+    out = capsys.readouterr().out
+    assert "clonegram-backup-20260101-000000.tar.gz" in out
+
+
+def test_backup_parser_include_raw(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(cli.backup, "setup", lambda **k: calls.append(k) or 0)
+    assert (
+        cli.main(["backup", "setup", "--dir", "/tmp/x", "--enable", "--include-raw"])
+        == 0
+    )
+    assert calls == [
+        {
+            "dir": "/tmp/x",
+            "enabled": True,
+            "keep": None,
+            "include_raw": True,
+        }
+    ]

@@ -1,0 +1,10 @@
+[Unit]
+Description=CloneGram daily backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+Unit=clonegram-backup.service
+
+[Install]
+WantedBy=timers.target
