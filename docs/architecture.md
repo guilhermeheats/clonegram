@@ -194,7 +194,27 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 ## Observabilidade
 
 - `status --json` inclui `running`, `paused`, `manager`, `sid/part`, progresso,
-  `failed_parts`, `worker_state` e `last`.
+  `failed_parts`, `worker_state` e `last`. Estado/manifesto com JSON ou formato
+  inválido retorna erro amigável (exit 1) e a TUI mostra o erro no Dashboard em
+  vez de encerrar.
+- `collect_status` cacheia `forward-state.json`, `parts2-manifest.json` e
+  `worker-state.json` por `mtime_ns`/tamanho/inode; a TUI evita reler o
+  manifesto (~2 MB) a cada iteração enquanto os arquivos não mudam.
+- `_with_pause` captura `TimeoutError` (limpa a pausa pendente quando não havia
+  pausa manual), e `KeyboardInterrupt`/cancelamento da TUI também removem pausa
+  pendente de comandos que pausam o worker.
 - Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
   log mais recente de `forward-logs/`.
 - `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.
+
+## Backup
+
+- `backup run` valida antes de arquivar e após gerar o tar: `forward-state.json`
+  (objeto), `parts2-manifest.json` (lista de objetos com `sid`/`name`), a
+  presença de `parts2/<sid>/<name>` para cada bloco do manifesto e a coerência
+  dos registros `done` com o manifesto (`state.part_matches`).
+- `backup verify` refaz `.sha256`, leitura do tar e essas mesmas checagens
+  semânticas, listando partes faltantes/divergentes.
+- `backup setup`, `set_enabled` e a tela de backup da TUI fazem rollback do
+  snapshot completo anterior (destino, retenção, full-raw e automático) quando o
+  timer falha; em falha de desabilitação o estado permanece desabilitado.

@@ -1,5 +1,7 @@
 import curses
 import os
+import queue
+import threading
 
 import pytest
 
@@ -182,6 +184,44 @@ def _init_main(monkeypatch, **kwargs):
 
 def test_version():
     assert __version__ == "2.4.0"
+
+
+def test_get_status_handles_collect_errors(monkeypatch):
+    def fail():
+        raise SystemExit("erro: JSON inválido no estado")
+
+    monkeypatch.setattr(tui, "collect_status", fail)
+    status = tui.get_status()
+    assert "JSON inválido" in status["error"]
+    assert status["running"] is False
+    assert tui.worker_state(status)[0] == "PARADO"
+
+
+def test_get_status_exposes_collect_error(monkeypatch):
+    monkeypatch.setattr(
+        tui,
+        "collect_status",
+        lambda: _status(error="estado corrompido", last=""),
+    )
+    monkeypatch.setattr(tui, "tail_lines", lambda n=3: [])
+    status = tui.get_status()
+    assert status["error"] == "estado corrompido"
+
+
+def test_draw_dashboard_shows_error(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 1)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 100)
+    win = StrictWin(size=(30, 100))
+    tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 3, 20, 100)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "ERRO: estado corrompido" in text
+
+
+def test_draw_dashboard_shows_error_on_small_screen():
+    win = StrictWin(size=(10, 40))
+    tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 1, 6, 40)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "ERRO: estado corrompido" in text
 
 
 def test_get_status_exposes_metrics(monkeypatch):
@@ -713,6 +753,18 @@ def test_bootstrap_apply_adds_yes(monkeypatch):
     assert calls[-1] == ["bootstrap", "--no-split"]
 
 
+def test_preview_results_ignore_stale_request():
+    results = queue.Queue()
+    results.put((1, {"blocks": 1}))
+    results.put((2, {"blocks": 2}))
+    results.put((1, {"blocks": 9}))
+    assert tui._preview_results(results, 2) == ({"blocks": 2}, True)
+
+    stale = queue.Queue()
+    stale.put((1, {"blocks": 1}))
+    assert tui._preview_results(stale, 2) == (None, False)
+
+
 def test_bootstrap_screen_small(monkeypatch):
     monkeypatch.setattr(
         tui, "_bootstrap_preview", lambda target, split, content_aware: {"blocks": 2}
@@ -823,6 +875,33 @@ def test_backup_screen_invalid_keep_and_timer_failure(monkeypatch):
     assert [item["enabled"] for item in saved] == [True, False]
 
 
+def test_backup_screen_rolls_back_full_settings(monkeypatch):
+    initial = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    saved = []
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(initial))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    monkeypatch.setattr(
+        tui.backup,
+        "save_settings",
+        lambda values: saved.append(dict(values)) or dict(values),
+    )
+    monkeypatch.setattr(tui.backup, "apply_timer", lambda settings=None, quiet=False: 1)
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "/tmp/novo")
+    win = FakeWin([10, ord("j"), 10, ord("s"), ord("q")])
+    tui.backup_screen(win)
+    assert saved[0]["dir"] == "/tmp/novo"
+    assert saved[0]["enabled"] is True
+    assert saved[-1] == initial
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "configurações anteriores restauradas" in text
+
+
 def test_run_wraps_curses(monkeypatch):
     monkeypatch.setattr(tui, "get_status", lambda: _main_status())
     monkeypatch.setattr(tui, "load_totals", lambda: None)
@@ -831,6 +910,26 @@ def test_run_wraps_curses(monkeypatch):
     monkeypatch.setattr(tui.curses, "init_pair", lambda *_args: None)
     monkeypatch.setattr(tui.curses, "wrapper", lambda fn: fn(FakeWin([ord("q")])))
     assert tui.run() == 0
+
+
+def test_main_survives_status_errors(monkeypatch):
+    seen = []
+    calls = []
+
+    def flaky_status():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom no status")
+        return _main_status()
+
+    _init_main(
+        monkeypatch,
+        status=flaky_status,
+        draw_ui=lambda win, st, tab, *args: seen.append(st),
+    )
+    tui.main(FakeWin([ord("q")]))
+    assert len(calls) == 1
+    assert "boom no status" in seen[0]["error"]
 
 
 class FakePopen:
@@ -857,6 +956,63 @@ def test_run_action_returns_code(monkeypatch):
     assert tui.run_action(win, "status", ["status"]) == 0
     monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: FakePopen(2))
     assert tui.run_action(win, "status", ["status"]) == 2
+
+
+class BlockingStdout:
+    def __init__(self):
+        self.released = threading.Event()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.released.wait(1)
+        raise StopIteration
+
+
+class CancelPopen(FakePopen):
+    def __init__(self):
+        super().__init__(None)
+        self.stdout = BlockingStdout()
+        self.signals = []
+
+    def send_signal(self, sig):
+        self.signals.append(sig)
+        self.returncode = -sig
+        self.stdout.released.set()
+
+    def terminate(self):
+        self.send_signal(15)
+
+
+def test_run_action_cancel_resumes_pausing_command(monkeypatch, tmp_path):
+    monkeypatch.setattr(tui.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(tui.paths, "PAUSED", str(tmp_path / "paused"))
+    resumes = []
+    monkeypatch.setattr(tui.service, "resume", lambda: resumes.append("resume"))
+
+    proc = CancelPopen()
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: proc)
+    win = FakeWin([3, 10, ord("q")])
+    rc = tui.run_action(win, "verify", ["verify-topic", "1"])
+    assert proc.signals == [tui.signal.SIGINT]
+    assert resumes == ["resume"]
+    assert rc == -tui.signal.SIGINT
+
+    resumes.clear()
+    proc2 = CancelPopen()
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: proc2)
+    win2 = FakeWin([3, 10, ord("q")])
+    tui.run_action(win2, "status", ["status"])
+    assert resumes == []
+
+    resumes.clear()
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    proc3 = CancelPopen()
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: proc3)
+    win3 = FakeWin([3, 10, ord("q")])
+    tui.run_action(win3, "verify", ["verify-topic", "1"])
+    assert resumes == []
 
 
 def test_dispatch_worker_returns_message(monkeypatch):

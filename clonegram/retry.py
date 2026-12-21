@@ -70,7 +70,14 @@ def run(assume_yes=False, dry_run=False):
         paused = service.pause_and_wait()
     except TimeoutError as exc:
         print(f"erro: {exc}", file=sys.stderr)
+        if not was_paused:
+            service.resume()
         return 1
+    except KeyboardInterrupt:
+        print("cancelado", file=sys.stderr)
+        if not was_paused:
+            service.resume()
+        return 130
 
     try:
         state = load_state(paths.STATE)
