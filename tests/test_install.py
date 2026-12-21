@@ -79,5 +79,6 @@ def test_service_template_has_resource_and_stop_controls():
         "IOWeight=10",
         "Nice=10",
         "TimeoutStopSec=120",
+        "Restart=on-failure",
     ):
         assert line in text

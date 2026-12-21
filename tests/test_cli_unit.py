@@ -64,6 +64,26 @@ def test_cmd_status_running_and_stopped(monkeypatch, capsys):
     assert "PAUSADO" in capsys.readouterr().out
 
 
+def test_cmd_status_prints_worker_state(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(running=False, worker_state="complete"),
+    )
+    assert cli.cmd_status(args(json=False)) == 1
+    out = capsys.readouterr().out
+    assert "concluído" in out
+
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(running=False, worker_state="failed_exhausted"),
+    )
+    assert cli.cmd_status(args(json=False)) == 1
+    out = capsys.readouterr().out
+    assert "tentativas esgotadas" in out
+
+
 def test_cmd_pause_wait(monkeypatch, capsys):
     called = []
     monkeypatch.setattr(cli.service, "request_pause", lambda: called.append(1))

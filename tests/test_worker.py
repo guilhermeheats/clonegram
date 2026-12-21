@@ -111,6 +111,28 @@ def test_worker_marks_done(tmp_path):
     assert "tune=16/16/200ms/2" in res.stdout
 
 
+def test_worker_marks_complete_state(tmp_path):
+    env, _ = setup(tmp_path)
+    res = run(env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "clone concluído" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved["state"] == "complete"
+
+
+def test_worker_marks_failed_exhausted_state(tmp_path):
+    env, _ = setup(tmp_path, body="exit 1")
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "2"
+    env["CLONEGRAM_RETRY_SLEEP"] = "1"
+    res = run(env, timeout=15)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "tentativas esgotadas" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved["state"] == "failed_exhausted"
+    assert saved["count"] == 1
+    assert saved["parts"] == ["100:001.json"]
+
+
 def test_worker_auth_error_pauses_without_state(tmp_path):
     env, marker = setup(
         tmp_path,
@@ -433,6 +455,9 @@ def test_worker_stop_cancels_active_block_without_state(tmp_path):
         }
     }
     (tmp_path / "forward-state.json").write_text(json.dumps(initial), encoding="utf-8")
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete"}), encoding="utf-8"
+    )
     proc = subprocess.Popen(
         [sys.executable, "-m", "clonegram", "worker", "--once"],
         cwd=str(ROOT),
@@ -453,6 +478,7 @@ def test_worker_stop_cancels_active_block_without_state(tmp_path):
     assert elapsed < 5, out
     assert "interrompido" in out
     assert json.loads((tmp_path / "forward-state.json").read_text()) == initial
+    assert not (tmp_path / "worker-state.json").exists()
 
 
 def test_worker_tmp_ram_max_env_limits_tmpfs(tmp_path):
