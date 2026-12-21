@@ -121,7 +121,11 @@ tamanho conhecido é usado no packing do bloco.
   `CLONEGRAM_STOP_GRACE` são lidos depois do load.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
-  `paused`. `pause --wait` espera; o default é assíncrono.
+  `paused`. `pause --wait` espera; o default é assíncrono. `pause_and_wait`
+  aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min de margem.
+- **PID**: o worker só é considerado ativo se o PID em `worker.pid` tiver
+  `clonegram` e `worker` no `cmdline`; `tdl_running` consulta filhos do worker
+  (`pgrep -P`) quando o PID é conhecido, evitando confundir um `tdl` manual.
 - **Reload de manifesto**: o worker acompanha `parts2-manifest.json`
   (`mtime_ns`/tamanho/inode). Se o manifesto mudar durante uma pausa
   (ex.: `bootstrap`) ou no meio de uma passada, o bloco em execução termina e

@@ -82,6 +82,7 @@ o bloco atual terminar.
 
 Para aguardar o fim do bloco atual antes de parar, use `pause --wait` e depois
 `stop`. Para inspecionar o estado sem parar, use `pause` (assíncrono).
+`pause --wait` aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min.
 
 Se o desligamento ainda demorar, verifique no journal se `clonegram.service`
 ficou em `Stopping` e confira se os processos `clonegram`/`tdl` responderam ao
