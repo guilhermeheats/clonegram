@@ -181,6 +181,8 @@ def _affected_done_keys(old_manifest, changed, state):
     old_parts = {(int(part["sid"]), part["name"]): part for part in old_manifest}
     affected = []
     for key, value in state.items():
+        if value.get("status") != "done":
+            continue
         sid_text, _, name = key.partition(":")
         try:
             sid = int(sid_text)
@@ -458,8 +460,13 @@ def _collect_source_topics(source):
             return None
         try:
             data = _load(tmp)
-        except (OSError, SystemExit) as exc:
+        except (OSError, SystemExit, ValueError) as exc:
             print(f"erro: chats inválido: {exc}")
+            return None
+        if not isinstance(data, list) or not all(
+            isinstance(item, dict) for item in data
+        ):
+            print("erro: chats inválido: esperado lista de objetos")
             return None
         item = next((x for x in data if x.get("id") == source), None)
         if item is None:

@@ -62,5 +62,8 @@ def test_prepare_commit_temp_and_cleanup_stale(tmp_path):
     stale = tmp_path / ".full-raw.json.old.tmp"
     stale.write_text("x", encoding="utf-8")
     os.utime(stale, (0, 0))
+    recent = tmp_path / ".full-raw.json.recent.tmp"
+    recent.write_text("x", encoding="utf-8")
     atomic.cleanup_stale_temps(path)
     assert not stale.exists()
+    assert recent.exists()

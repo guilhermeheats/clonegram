@@ -52,7 +52,7 @@ def commit_temp(tmp, path, mode=None):
     _fsync_dir(parent)
 
 
-def cleanup_stale_temps(path, max_age=3600):
+def cleanup_stale_temps(path, max_age=4 * 3600):
     parent = os.path.dirname(os.path.abspath(path)) or "."
     prefix = f".{os.path.basename(path)}."
     try:

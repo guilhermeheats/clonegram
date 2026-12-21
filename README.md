@@ -236,8 +236,8 @@ A preservação é por ID de mensagem: edições de conteúdo em mensagens já
 concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
 de 4 GiB. Exports (`full-raw.json`/`chats.json`) são gravados em temporário e
 substituídos atomicamente só após sucesso; falha preserva os anteriores. Um
-bloco `done` só é reutilizado quando `count`/`bytes`/`sha256` estão presentes
-e batem com o manifesto (campos legados são aceitos).
+bloco `done` só é reutilizado quando `count`/`bytes`/`sha256` são compatíveis
+quando presentes (campos legados são aceitos).
 
 Se o worker estiver rodando, o `bootstrap` o pausa ao fim do bloco; ao retomar,
 o worker detecta que `parts2-manifest.json` mudou, recarrega o manifesto e

@@ -176,6 +176,17 @@ def test_plan_counts_done_when_manifest_missing(tmp_path, monkeypatch):
     assert data["done_affected"] == 1
 
 
+def test_plan_ignores_failed_without_old_manifest(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(3 << 30))
+    (tmp_path / "state.json").write_text(
+        json.dumps({"100:001.json": {"status": "failed", "attempts": 1}}),
+        encoding="utf-8",
+    )
+    data = bootstrap.plan("2GiB")
+    assert data["changed_sids"] == 1
+    assert data["done_affected"] == 0
+
+
 def test_export_raw_atomic_preserves_old_on_failure(tmp_path, monkeypatch, capsys):
     raw = tmp_path / "full-raw.json"
     raw.write_text('{"old": true}', encoding="utf-8")
@@ -244,6 +255,21 @@ def test_export_raw_rejects_empty_and_invalid_json(tmp_path, monkeypatch, capsys
     assert bootstrap._export_raw(999) is False
     assert raw.read_text(encoding="utf-8") == '{"old": true}'
     assert "JSON inválido" in capsys.readouterr().out
+
+    for payload in (
+        '{"messages": [{"id": 1}',
+        '{"messages": []',
+        '{"messages": [1]}',
+    ):
+
+        def bad(_source, out_path, data=payload):
+            Path(out_path).write_text(data, encoding="utf-8")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        monkeypatch.setattr(bootstrap.tdl, "export_chat", bad)
+        assert bootstrap._export_raw(999) is False
+        assert raw.read_text(encoding="utf-8") == '{"old": true}'
+        assert "JSON inválido" in capsys.readouterr().out
     assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
 
 
@@ -277,6 +303,17 @@ def test_collect_source_topics_rejects_invalid_and_missing(
     assert bootstrap._collect_source_topics(999) is None
     assert "chats inválido" in capsys.readouterr().out
     assert chats.read_text(encoding="utf-8") == "[]"
+
+    for payload in ("null", "{}", "[1]"):
+
+        def bad_format(out_path, data=payload):
+            Path(out_path).write_text(data, encoding="utf-8")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        monkeypatch.setattr(bootstrap.tdl, "chat_ls", bad_format)
+        assert bootstrap._collect_source_topics(999) is None
+        assert "chats inválido" in capsys.readouterr().out
+        assert chats.read_text(encoding="utf-8") == "[]"
 
     def missing(out_path):
         Path(out_path).write_text(

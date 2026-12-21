@@ -1,6 +1,8 @@
 import io
 import json
 
+import pytest
+
 from clonegram.partition import (
     add_max_bytes,
     build_parts,
@@ -111,6 +113,16 @@ def test_iter_messages_small_chunks_and_escapes():
     for chunk in (1, 3, 7, 1024):
         got = list(iter_messages(io.StringIO(text), chunk_size=chunk))
         assert [msg["id"] for msg in got] == [1, 2]
+
+
+def test_iter_messages_rejects_truncated_or_bad_items():
+    for text in (
+        '{"messages": [{"id": 1}',
+        '{"messages": []',
+        '{"messages": [1]}',
+    ):
+        with pytest.raises(ValueError):
+            list(iter_messages(io.StringIO(text)))
 
 
 def test_units_index_roundtrip_and_invalidation(tmp_path):
