@@ -285,6 +285,13 @@ def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
     data = cli.collect_status()
     assert "campos com tipo inválido" in data["error"]
 
+    state_path.write_text(
+        json.dumps({"1:001.json": {"status": "done", "bytes": None}}),
+        encoding="utf-8",
+    )
+    data = cli.collect_status()
+    assert "campos com tipo inválido" in data["error"]
+
     state_path.write_text("{}", encoding="utf-8")
     manifest_path.write_text("{invalido", encoding="utf-8")
     data = cli.collect_status()

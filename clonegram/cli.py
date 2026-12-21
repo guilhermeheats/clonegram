@@ -193,11 +193,9 @@ def _valid_state_records(state):
         if not isinstance(rec, dict):
             return False
         for field in ("seconds", "bytes", "ts"):
-            value = rec.get(field)
-            if value is not None and not isinstance(value, (int, float)):
+            if field in rec and not isinstance(rec[field], (int, float)):
                 return False
-        tune = rec.get("tune")
-        if tune is not None and not isinstance(tune, str):
+        if "tune" in rec and not isinstance(rec["tune"], str):
             return False
     return True
 
