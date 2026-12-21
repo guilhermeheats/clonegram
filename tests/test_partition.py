@@ -137,14 +137,43 @@ def test_scan_collects_signatures_in_same_pass(tmp_path):
                     "Media": {"Document": {"Size": 5, "FileName": "f"}},
                 },
             },
+            {
+                "id": 3,
+                "raw": {
+                    "Message": "x" * 1025,
+                    "Media": {"Document": {"Size": 7, "FileName": "long"}},
+                },
+            },
+            {"id": 4, "raw": {"Message": "\u3164"}},
         ]
     }
     src = tmp_path / "raw.json"
     src.write_text(json.dumps(raw), encoding="utf-8")
     sigs = {}
-    topics, _, _ = scan(str(src), {1: "T"}, signatures_out=sigs, signature_fn=signature)
+    topics, long_, filler = scan(
+        str(src),
+        {1: "T"},
+        signatures_out=sigs,
+        signature_fn=signature,
+    )
     assert topics[1]
-    assert sigs == {"1": ("a", "", 0), "2": ("b", "f", 5)}
+    assert len(long_) == 1
+    assert len(filler) == 1
+    assert sigs == {
+        "1": ("a", "", 0),
+        "2": ("b", "f", 5),
+        "3": ("x" * 1025, "long", 7),
+        "4": ("\u3164", "", 0),
+    }
+
+
+def test_scan_requires_signature_callback_pair(tmp_path):
+    src = tmp_path / "raw.json"
+    src.write_text('{"messages": []}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        scan(str(src), {}, signatures_out={})
+    with pytest.raises(ValueError):
+        scan(str(src), {}, signature_fn=signature)
 
 
 def test_units_index_roundtrip_and_invalidation(tmp_path):

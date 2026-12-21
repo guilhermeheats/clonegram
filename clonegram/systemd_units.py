@@ -10,6 +10,13 @@ MISSING_UNIT_MARKERS = (
 )
 
 
+def locale_env():
+    env = os.environ.copy()
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    return env
+
+
 def render_unit_text(path, repo, base, days=None, python=None):
     text = Path(path).read_text(encoding="utf-8")
     text = text.replace(
@@ -51,6 +58,9 @@ def enable_timer(systemctl, timer_unit):
 
 
 def remove_units(systemctl, unit_dir, names, timer_unit):
+    unit_files = [os.path.join(unit_dir, name) for name in names]
+    if not any(os.path.exists(path) for path in unit_files):
+        return []
     errors = []
     ok, detail = systemctl("disable", "--now", timer_unit)
     if not ok:

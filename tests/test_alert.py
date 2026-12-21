@@ -407,6 +407,17 @@ def test_uninstall_removes_units(monkeypatch, tmp_path):
     assert not (tmp_path / "clonegram-alert.timer").exists()
 
 
+def test_uninstall_absent_units_is_idempotent(monkeypatch, tmp_path, capsys):
+    calls = []
+    monkeypatch.setattr(alert, "UNIT_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        alert, "_systemctl", lambda *args: calls.append(args) or (False, "boom")
+    )
+    assert alert.uninstall() == 0
+    assert calls == []
+    assert "removido" in capsys.readouterr().out
+
+
 def test_check_without_chat_does_not_fail(monkeypatch, tmp_path, capsys):
     _fake_env(monkeypatch, chat=0)
     monkeypatch.setattr(paths, "ALERT_STATE", str(tmp_path / "alert.json"))

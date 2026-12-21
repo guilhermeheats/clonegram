@@ -190,6 +190,24 @@ def test_install_uninstall_timer(tmp_path, monkeypatch):
     assert ("disable", "--now", "clonegram-backup.timer") in calls
 
 
+def test_uninstall_timer_absent_is_idempotent(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(backup, "UNIT_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        backup, "_systemctl", lambda *args: calls.append(args) or (False, "boom")
+    )
+    assert backup.uninstall_timer() == 0
+    assert calls == []
+
+
+def test_set_enabled_disable_failure_keeps_disabled(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    backup.save_settings({"enabled": True})
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
+    assert backup.set_enabled(False) == 1
+    assert backup.load_settings()["enabled"] is False
+
+
 def test_apply_timer_switches(monkeypatch):
     calls = []
     monkeypatch.setattr(

@@ -401,7 +401,13 @@ def list_backups(settings=None):
 
 def _run(args, timeout=30):
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=systemd_units.locale_env(),
+        )
     except Exception as exc:
         return False, str(exc)
     return result.returncode == 0, (result.stdout or result.stderr).strip()
@@ -541,7 +547,7 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
         f"{'sim' if settings['include_raw'] else 'não'}"
     )
     rc = apply_timer(settings)
-    if rc != 0:
+    if rc != 0 and settings["enabled"]:
         save_settings({"enabled": current["enabled"]})
     return rc
 
@@ -551,7 +557,8 @@ def set_enabled(value):
     settings = save_settings({"enabled": bool(value)})
     rc = apply_timer(settings)
     if rc != 0:
-        save_settings({"enabled": previous})
+        if value:
+            save_settings({"enabled": previous})
         return rc
     print(f"backup automático: {'habilitado' if value else 'desabilitado'}")
     return 0

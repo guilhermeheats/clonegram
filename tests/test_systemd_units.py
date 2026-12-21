@@ -69,6 +69,38 @@ def test_enable_timer_calls_systemctl():
     ]
 
 
+def test_enable_timer_errors_stop_sequence():
+    calls = []
+
+    def reload_fail(*args):
+        calls.append(args)
+        return False, "boom"
+
+    ok, detail = systemd_units.enable_timer(reload_fail, "x.timer")
+    assert ok is False
+    assert detail == "daemon-reload: boom"
+    assert calls == [("daemon-reload",)]
+
+    calls.clear()
+
+    def enable_fail(*args):
+        calls.append(args)
+        if args == ("daemon-reload",):
+            return True, ""
+        return False, "denied"
+
+    ok, detail = systemd_units.enable_timer(enable_fail, "x.timer")
+    assert ok is False
+    assert detail == "enable timer: denied"
+    assert calls == [("daemon-reload",), ("enable", "--now", "x.timer")]
+
+
+def test_locale_env_forces_c_locale():
+    env = systemd_units.locale_env()
+    assert env["LC_ALL"] == "C"
+    assert env["LANG"] == "C"
+
+
 def test_remove_units_ignores_missing_unit_and_reports_errors(tmp_path):
     for name in ("x.service", "x.timer"):
         (tmp_path / name).write_text("x", encoding="utf-8")
@@ -91,6 +123,18 @@ def test_remove_units_ignores_missing_unit_and_reports_errors(tmp_path):
     assert calls[0] == ("disable", "--now", "x.timer")
     assert calls[-1] == ("daemon-reload",)
 
+    # Sem arquivos de unit, remove_units é idempotente e não chama systemctl.
+    calls.clear()
+    errors = systemd_units.remove_units(
+        lambda *args: calls.append(args) or (False, "boom"),
+        str(tmp_path),
+        ("x.service", "x.timer"),
+        "x.timer",
+    )
+    assert errors == []
+    assert calls == []
+
+    (tmp_path / "missing.service").write_text("x", encoding="utf-8")
     responses = iter([(False, "boom"), (False, "reload boom")])
     errors = systemd_units.remove_units(
         lambda *args: next(responses),

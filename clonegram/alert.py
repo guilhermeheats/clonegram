@@ -193,7 +193,13 @@ def save_state_file(data, path=None):
 
 def _run(args, timeout=30):
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=systemd_units.locale_env(),
+        )
     except Exception as exc:
         return False, str(exc)
     return result.returncode == 0, (result.stdout or result.stderr).strip()
