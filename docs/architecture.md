@@ -165,8 +165,9 @@ tamanho conhecido é usado no packing do bloco.
 `Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
 Conclusão limpa (`worker-state.json` `complete`/`failed_exhausted`, exit 0) não
 reinicia; falhas (exit ≠ 0, exceto 75) reiniciam. `loginctl enable-linger`
-garante start no boot. Os timers de alert/backup/prune usam o repositório como
-`WorkingDirectory` e `CLONEGRAM_DIR=paths.BASE` separadamente.
+garante start no boot. As units de serviço de alert/backup/prune (disparadas
+pelos timers) usam o repositório como `WorkingDirectory` e
+`CLONEGRAM_DIR=paths.BASE` separadamente.
 
 ## Segurança
 

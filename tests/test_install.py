@@ -1,3 +1,4 @@
+import stat
 import sys
 from pathlib import Path
 
@@ -82,3 +83,10 @@ def test_service_template_has_resource_and_stop_controls():
         "Restart=on-failure",
     ):
         assert line in text
+
+
+def test_write_token_is_private(tmp_path):
+    path = tmp_path / "bot.token"
+    install._write_token(str(path), "secret")
+    assert path.read_text(encoding="utf-8") == "secret"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

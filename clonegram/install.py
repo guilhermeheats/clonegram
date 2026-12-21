@@ -82,6 +82,10 @@ def _validate_bot(chat_id):
     return me
 
 
+def _write_token(path, token):
+    atomic_write_text(path, token, mode=0o600)
+
+
 def _unit_text(unit_name, tmp_mode):
     text = Path(UNIT_TEMPLATE).read_text(encoding="utf-8")
     text = text.replace(
@@ -142,7 +146,7 @@ def run(
             token = getpass.getpass("Bot token: ").strip()
             if not token:
                 raise SystemExit("erro: token vazio")
-            atomic_write_text(paths.BOT_TOKEN, token, mode=0o600)
+            _write_token(paths.BOT_TOKEN, token)
             print(f"token salvo: {paths.BOT_TOKEN}")
     else:
         print(f"token existente: {paths.BOT_TOKEN}")

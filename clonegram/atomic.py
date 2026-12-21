@@ -23,7 +23,7 @@ def _target_mode(path, mode):
     try:
         return stat.S_IMODE(os.stat(path).st_mode)
     except OSError:
-        return 0o644
+        return 0o600
 
 
 def atomic_write_bytes(path, data, mode=None):
