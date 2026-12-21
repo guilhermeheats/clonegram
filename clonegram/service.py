@@ -8,6 +8,8 @@ from . import paths
 
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
+SYSTEMD_STOP_TIMEOUT = 180
+PROCESS_STOP_WAIT = 30
 
 
 def _run(args, timeout=10):
@@ -256,7 +258,10 @@ def start():
 
 def stop():
     if systemd_active():
-        r = _run(["systemctl", "--user", "stop", UNIT], timeout=7200)
+        r = _run(
+            ["systemctl", "--user", "stop", UNIT],
+            timeout=SYSTEMD_STOP_TIMEOUT,
+        )
         rc = 0 if r and r.returncode == 0 else 1
         if rc == 0:
             resume()
@@ -267,7 +272,7 @@ def stop():
             os.kill(value, signal.SIGTERM)
         except OSError:
             pass
-        for _ in range(120):
+        for _ in range(PROCESS_STOP_WAIT):
             if not os.path.exists(f"/proc/{value}"):
                 break
             time.sleep(1)

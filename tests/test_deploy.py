@@ -5,6 +5,7 @@ def test_container_args_disk():
     args = deploy.container_args("docker", "disk")
     assert "CLONEGRAM_TMP_MODE=disk" in args
     assert "--tmpfs" in args
+    assert args[args.index("--stop-timeout") + 1] == "120"
     assert args[-2:] == ["clonegram:local", "worker"]
 
 

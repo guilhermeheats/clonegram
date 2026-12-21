@@ -209,6 +209,19 @@ def test_stop_systemd_resumes_only_on_success(monkeypatch):
     assert calls == []
 
 
+def test_stop_systemd_uses_bounded_timeout(monkeypatch):
+    seen = []
+    monkeypatch.setattr(service, "systemd_active", lambda: True)
+    monkeypatch.setattr(service, "resume", lambda: None)
+    monkeypatch.setattr(
+        service,
+        "_run",
+        lambda args, timeout=10: seen.append((args, timeout)) or _result(),
+    )
+    assert service.stop() == 0
+    assert seen[0][1] == service.SYSTEMD_STOP_TIMEOUT == 180
+
+
 def test_enabled_cache(monkeypatch):
     monkeypatch.setattr(service, "_CACHE", {})
     calls = []

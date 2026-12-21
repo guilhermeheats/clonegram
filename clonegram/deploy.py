@@ -38,7 +38,7 @@ def container_args(runtime, tmp_mode):
         "--restart",
         "unless-stopped",
         "--stop-timeout",
-        "7200",
+        "120",
         "--health-cmd",
         "python -m clonegram status --json",
         "--health-interval",
