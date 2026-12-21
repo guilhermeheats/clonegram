@@ -127,9 +127,10 @@ Nos Logs, `/` busca (case-insensitive), `n`/`N` vão para a próxima/anterior e
 log.
 
 O status é cacheado por `mtime_ns`/tamanho/inode do estado e do manifesto, então
-a TUI não relê o JSON inteiro a cada atualização. Estado inválido aparece como
-erro no Dashboard sem derrubar a TUI. Na prévia de bootstrap, respostas antigas
-são descartadas; cancelar uma ação que pausa o worker remove a pausa pendente.
+a TUI não relê o JSON inteiro a cada atualização. Estado/manifesto inválido
+aparece como erro no Dashboard sem derrubar a TUI. Na prévia de bootstrap,
+respostas antigas são descartadas; cancelar uma ação que pausa o worker remove a
+pausa pendente criada por ela, preservando uma pausa manual pré-existente.
 
 ### Performance do upload
 

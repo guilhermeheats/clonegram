@@ -148,6 +148,21 @@ def _tdl_info():
     return sid, part, tmp
 
 
+def _valid_manifest(manifest):
+    if not isinstance(manifest, list):
+        return False
+    for part in manifest:
+        if not isinstance(part, dict):
+            return False
+        if part.get("sid") is None:
+            return False
+        if not isinstance(part.get("name"), str) or not part.get("name"):
+            return False
+        if not isinstance(part.get("bytes", 0), (int, float)):
+            return False
+    return True
+
+
 def collect_status():
     state_error = ""
     try:
@@ -161,9 +176,15 @@ def collect_status():
         state = {}
         if not state_error:
             state_error = "estado inválido (esperado objeto)"
+    elif not all(isinstance(rec, dict) for rec in state.values()):
+        state = {}
+        if not state_error:
+            state_error = "estado inválido (registros devem ser objetos)"
     manifest = _cached_json(paths.MANIFEST, [])
-    if not isinstance(manifest, list):
+    manifest_error = ""
+    if not _valid_manifest(manifest):
         manifest = []
+        manifest_error = "manifesto inválido (itens devem ter sid/name)"
     worker_state = valid_worker_state(
         _cached_json(paths.WORKER_STATE, {}),
         paths.MANIFEST,
@@ -250,8 +271,10 @@ def collect_status():
         "boot": service.is_enabled_cached(),
         "linger": service.linger_enabled_cached(),
     }
-    if state_error:
-        result["error"] = state_error
+    if state_error or manifest_error:
+        result["error"] = "; ".join(
+            error for error in (state_error, manifest_error) if error
+        )
     return result
 
 
@@ -563,15 +586,18 @@ def cmd_deep(args):
 
 
 def cmd_reset(args):
+    was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     try:
         paused = service.pause_and_wait()
     except TimeoutError as exc:
         print(f"erro: {exc}", file=sys.stderr)
-        service.resume()
+        if not was_paused and not getattr(args, "no_restart", False):
+            service.resume()
         return 1
     except KeyboardInterrupt:
         print("cancelado", file=sys.stderr)
-        service.resume()
+        if not was_paused and not getattr(args, "no_restart", False):
+            service.resume()
         return 130
     try:
         return reset.run(args.sid, args.yes, getattr(args, "force", False))

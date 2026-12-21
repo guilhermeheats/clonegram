@@ -420,15 +420,14 @@ def draw_dashboard(win, st, density, y, h, w):
         )
         tail_y = y + 4
 
+    error = st.get("error", "")
     if h > tail_y - y + 1:
         safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
-        row = tail_y
-        error = st.get("error", "")
-        if error:
-            safe_addstr(win, row, 2, f"ERRO: {error}", cp(2) | curses.A_BOLD)
-            row += 1
-        for i, line in enumerate(st["tail"][: max(0, h - (row - y) - 1)]):
-            safe_addstr(win, row + i, 2, line, curses.A_DIM)
+        room = max(0, h - (tail_y - y) - 1 - (1 if error else 0))
+        for i, line in enumerate(st["tail"][:room]):
+            safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
+    if error and h > 0:
+        safe_addstr(win, y + h - 1, 2, f"ERRO: {error}", cp(2) | curses.A_BOLD)
 
 
 def draw_actions(win, title, actions, sel, y, h, w):
@@ -1071,7 +1070,9 @@ def backup_screen(win):
                     message = f"erro ao salvar: {exc}"
                     continue
                 if rc != 0:
-                    message = f"salvo; timer falhou ({rc})"
+                    message = (
+                        f"timer falhou ({rc}); configurações anteriores restauradas"
+                    )
                 else:
                     message = "salvo; timer aplicado"
                 timer = backup.timer_state()

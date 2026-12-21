@@ -98,6 +98,41 @@ def test_retry_auth_timeout_clears_pause(tmp_path, monkeypatch, capsys):
     assert "timeout retry" in capsys.readouterr().err
 
 
+def test_retry_auth_interrupt_clears_pending_pause(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (tmp_path / "logs" / "1-1.log").write_text(
+        "Error: not authorized\n", encoding="utf-8"
+    )
+    calls = []
+    monkeypatch.setattr(
+        retry.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+    monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
+    assert retry.run(assume_yes=True) == 130
+    assert calls == ["resume"]
+    assert "cancelado" in capsys.readouterr().err
+
+
+def test_retry_auth_preserves_existing_pause_on_timeout(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (tmp_path / "logs" / "1-1.log").write_text(
+        "Error: not authorized\n", encoding="utf-8"
+    )
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(
+        retry.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(TimeoutError("timeout retry")),
+    )
+    monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
+    assert retry.run(assume_yes=True) == 1
+    assert calls == []
+    assert "timeout retry" in capsys.readouterr().err
+
+
 def test_retry_auth_keeps_existing_pause(tmp_path, monkeypatch):
     _, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
     (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")

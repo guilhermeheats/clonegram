@@ -114,7 +114,11 @@ def test_cmd_resume_and_with_pause(monkeypatch):
     assert calls == ["resume", "resume"]
 
 
-def test_with_pause_handles_timeout_and_keyboard_interrupt(monkeypatch, capsys):
+def test_with_pause_handles_timeout_and_keyboard_interrupt(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
     calls = []
     monkeypatch.setattr(cli.service, "resume", lambda: calls.append("resume"))
 
@@ -137,8 +141,35 @@ def test_with_pause_handles_timeout_and_keyboard_interrupt(monkeypatch, capsys):
     assert calls == ["resume", "resume"]
     assert "cancelado" in capsys.readouterr().err
 
+    # Interrupção durante a espera (paused ainda False) limpa a pausa pendente.
+    monkeypatch.setattr(
+        cli.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+    assert cli._with_pause(lambda: 1) == 130
+    assert calls == ["resume", "resume", "resume"]
+    capsys.readouterr()
 
-def test_cmd_reset_timeout_clears_pause(monkeypatch, capsys):
+    # Pausa manual pré-existente é preservada em timeout/interrupt.
+    calls.clear()
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli.service, "pause_and_wait", timeout)
+    assert cli._with_pause(lambda: 1) == 1
+    assert calls == []
+    monkeypatch.setattr(
+        cli.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+    assert cli._with_pause(lambda: 1) == 130
+    assert calls == []
+    capsys.readouterr()
+
+
+def test_cmd_reset_timeout_clears_pause(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
     calls = []
     monkeypatch.setattr(
         cli.service,
@@ -148,6 +179,16 @@ def test_cmd_reset_timeout_clears_pause(monkeypatch, capsys):
     monkeypatch.setattr(cli.service, "resume", lambda: calls.append("resume"))
     assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=False)) == 1
     assert calls == ["resume"]
+    assert "timeout reset" in capsys.readouterr().err
+
+    calls.clear()
+    assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=True)) == 1
+    assert calls == []
+    capsys.readouterr()
+
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=False)) == 1
+    assert calls == []
     assert "timeout reset" in capsys.readouterr().err
 
 
@@ -178,6 +219,39 @@ def test_collect_status_error_and_status_command(tmp_path, monkeypatch, capsys):
     assert "JSON inválido" in capsys.readouterr().err
     assert cli.cmd_status(args(json=True)) == 1
     assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    state_path = tmp_path / "state.json"
+    manifest_path = tmp_path / "manifest.json"
+    monkeypatch.setattr(cli.paths, "STATE", str(state_path))
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest_path))
+    monkeypatch.setattr(cli.paths, "WORKER_STATE", str(tmp_path / "worker.json"))
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(cli, "_systemd_active", lambda: True)
+    monkeypatch.setattr(cli, "_tmux_active", lambda: False)
+    monkeypatch.setattr(cli, "_pid", lambda: None)
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
+    monkeypatch.setattr(cli, "_latest_log", lambda: None)
+    monkeypatch.setattr(cli.service, "is_enabled_cached", lambda: "enabled")
+    monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
+
+    state_path.write_text(json.dumps({"1:001.json": 1}), encoding="utf-8")
+    manifest_path.write_text("[]", encoding="utf-8")
+    data = cli.collect_status()
+    assert "registros devem ser objetos" in data["error"]
+
+    state_path.write_text("{}", encoding="utf-8")
+    manifest_path.write_text(json.dumps(["x"]), encoding="utf-8")
+    data = cli.collect_status()
+    assert "sid/name" in data["error"]
+    assert data["total_parts"] == 0
+
+    manifest_path.write_text(json.dumps([{"bytes": 1}]), encoding="utf-8")
+    assert cli.cmd_status(args(json=False)) == 1
+    assert "sid/name" in capsys.readouterr().err
 
 
 def test_collect_status_caches_state_and_manifest_by_stamp(tmp_path, monkeypatch):
@@ -644,7 +718,13 @@ def test_cmd_status_metrics_and_boot(monkeypatch, capsys):
     assert "boot:     habilitado" in out
 
 
-def test_collect_status_rate_and_eta(monkeypatch):
+def test_collect_status_rate_and_eta(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    monkeypatch.setattr(cli.paths, "STATE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(tmp_path / "manifest.json"))
+    monkeypatch.setattr(cli.paths, "WORKER_STATE", str(tmp_path / "worker.json"))
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
     state = {
         "1:001.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 2},
         "1:002.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 1},
@@ -697,6 +777,10 @@ def test_collect_status_validates_worker_state(tmp_path, monkeypatch):
 
 
 def test_collect_status_ignores_stale_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    monkeypatch.setattr(cli.paths, "STATE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
     manifest = tmp_path / "parts2-manifest.json"
     manifest.write_text(
         json.dumps(

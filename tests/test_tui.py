@@ -217,6 +217,13 @@ def test_draw_dashboard_shows_error(monkeypatch):
     assert "ERRO: estado corrompido" in text
 
 
+def test_draw_dashboard_shows_error_on_small_screen():
+    win = StrictWin(size=(10, 40))
+    tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 1, 6, 40)
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "ERRO: estado corrompido" in text
+
+
 def test_get_status_exposes_metrics(monkeypatch):
     monkeypatch.setattr(
         tui,
@@ -891,6 +898,8 @@ def test_backup_screen_rolls_back_full_settings(monkeypatch):
     assert saved[0]["dir"] == "/tmp/novo"
     assert saved[0]["enabled"] is True
     assert saved[-1] == initial
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "configurações anteriores restauradas" in text
 
 
 def test_run_wraps_curses(monkeypatch):
