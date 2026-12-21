@@ -9,6 +9,7 @@ from collections import deque
 from pathlib import Path
 
 from . import config, paths, service
+from .atomic import atomic_write_json
 from .state import load as load_state
 from .state import valid_worker_state
 from .telegram.bot import Bot
@@ -188,12 +189,7 @@ def load_state_file(path=None):
 
 def save_state_file(data, path=None):
     path = path or paths.ALERT_STATE
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    atomic_write_json(path, data, ensure_ascii=False)
 
 
 def _run(args, timeout=30):
@@ -355,7 +351,13 @@ def setup(forum=False):
 
 def _unit_text(path):
     text = Path(path).read_text(encoding="utf-8")
-    text = text.replace("%h/Projects/clonegram", paths.BASE)
+    text = text.replace(
+        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
+    )
+    text = text.replace(
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}",
+    )
     text = text.replace("/usr/bin/python3", sys.executable)
     return text
 

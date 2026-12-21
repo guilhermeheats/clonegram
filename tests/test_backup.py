@@ -369,3 +369,11 @@ def test_lock_non_contention_error(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         backup.run(settings, source=src)
     assert "lock do backup" in str(exc.value)
+
+
+def test_backup_unit_text_separates_repo_and_base(monkeypatch):
+    monkeypatch.setattr(backup, "REPO", "/repo")
+    monkeypatch.setattr(backup.paths, "BASE", "/data")
+    text = backup._unit_text(backup.SERVICE_TEMPLATE)
+    assert "WorkingDirectory=/repo" in text
+    assert "Environment=CLONEGRAM_DIR=/data" in text

@@ -1,5 +1,6 @@
 import json
-import os
+
+from .atomic import atomic_write_json
 
 
 def doc_name(doc):
@@ -41,8 +42,5 @@ def build(raw_path, out_path):
         sigs[str(msg.get("id"))] = signature(msg.get("raw") or {})
         del msg
 
-    tmp = out_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(sigs, f, ensure_ascii=False)
-    os.replace(tmp, out_path)
+    atomic_write_json(out_path, sigs, ensure_ascii=False)
     return len(sigs)

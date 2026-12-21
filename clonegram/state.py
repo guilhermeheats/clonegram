@@ -1,6 +1,8 @@
 import json
 import os
 
+from . import atomic
+
 
 def load(path):
     if not os.path.exists(path):
@@ -13,12 +15,7 @@ def load(path):
 
 
 def save(path, state):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    atomic.atomic_write_json(path, state, ensure_ascii=False, indent=2)
 
 
 def stamp(path):

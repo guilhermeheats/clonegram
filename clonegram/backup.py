@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import __version__ as VERSION
 from . import paths
+from .atomic import atomic_write_json
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(HOME, ".config/clonegram")
@@ -98,16 +99,13 @@ def save_settings(values, path=None):
     current.update({key: values[key] for key in DEFAULTS if key in values})
     data = _normalize(current)
     target = path or settings_path()
-    parent = os.path.dirname(target)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    tmp = target + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.flush()
-        os.fsync(f.fileno())
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, target)
+    atomic_write_json(
+        target,
+        data,
+        mode=0o600,
+        indent=2,
+        ensure_ascii=False,
+    )
     return data
 
 
@@ -443,7 +441,13 @@ def status():
 
 def _unit_text(path):
     text = Path(path).read_text(encoding="utf-8")
-    text = text.replace("%h/Projects/clonegram", paths.BASE)
+    text = text.replace(
+        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
+    )
+    text = text.replace(
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
+        f"Environment=CLONEGRAM_DIR={paths.BASE}",
+    )
     text = text.replace("/usr/bin/python3", sys.executable)
     return text
 

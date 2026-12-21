@@ -3,6 +3,7 @@ import json
 import os
 import unicodedata
 
+from .atomic import atomic_write_json
 from .parts import build_units, pack_sizes, pack_units
 
 FILLERS = set("\u200b\u200c\u200d\u2060\ufeff\u3164\u2800\u00a0 \t\r\n")
@@ -215,12 +216,7 @@ def save_units_index(path, raw_path, topics_map):
         "raw": {"mtime_ns": stat.st_mtime_ns, "size": stat.st_size},
         "topics": units_index(topics_map),
     }
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, separators=(",", ":"))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    atomic_write_json(path, data, separators=(",", ":"))
 
 
 def load_units_index(path, raw_path):
@@ -247,12 +243,7 @@ def plan_from_units(topics, max_bytes):
 
 
 def save_manifest(path, manifest):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    atomic_write_json(path, manifest, ensure_ascii=False, indent=2)
 
 
 def add_max_bytes(manifest, sizes):
