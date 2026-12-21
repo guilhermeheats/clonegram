@@ -88,6 +88,11 @@ também o export.
 - `tmp`: `ram` (`/dev/shm`) ou `disk`.
 - `tune`: `threads/pool/delay/limit` usados no bloco (`16/16/200ms/2`); blocos
   anteriores a essa telemetria aparecem como `legacy` no `clonegram bench`.
+- `worker-state.json`: escrito quando a fila fica vazia — `{"state":"complete"}`
+  quando todos os blocos estão concluídos, ou
+  `{"state":"failed_exhausted", ...}` quando restam apenas falhas com
+  tentativas esgotadas. É limpo no startup; `complete` suprime alertas de
+  `down`/`stalled`; `failed_exhausted` continua alertando como `down`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
 - Gravação atômica: `.tmp` + `fsync` + `rename`.
@@ -151,10 +156,12 @@ tamanho conhecido é usado no packing do bloco.
 
 ## systemd
 
-`clonegram.service` (usuário), `Restart=always`, `RestartPreventExitStatus=75`,
+`clonegram.service` (usuário), `Restart=on-failure`, `RestartPreventExitStatus=75`,
 `KillMode=mixed`, `TimeoutStopSec=120`, `CPUWeight=20`, `IOWeight=10`,
 `Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
-`loginctl enable-linger` garante start no boot.
+Conclusão limpa (`worker-state.json` `complete`/`failed_exhausted`, exit 0) não
+reinicia; falhas (exit ≠ 0, exceto 75) reiniciam. `loginctl enable-linger`
+garante start no boot.
 
 ## Segurança
 

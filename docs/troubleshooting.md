@@ -39,7 +39,8 @@ tdl login -T qr
 ```
 
 Se a sessão corrompeu após queda de energia, refaça o login. O worker volta
-sozinho depois (systemd `Restart=always`).
+sozinho depois (systemd `Restart=on-failure` para falhas; conclusão limpa não
+reinicia).
 
 ## Erros por mensagem no log
 
@@ -67,8 +68,9 @@ sozinho depois (systemd `Restart=always`).
 
 ## Queda de energia
 
-- O systemd reinicia no boot (linger + `Restart=always`).
-- O bloco em andamento é refeito; pode duplicar até 100 mensagens.
+- O systemd reinicia no boot (linger + `Restart=on-failure`; conclusão limpa
+  não reinicia).
+- O bloco em andamento é refeito; pode duplicar até o tamanho do bloco.
 - Rode `verify-topic`/`repair-topic` no tópico afetado.
 - O estado é atômico; não deve corromper.
 

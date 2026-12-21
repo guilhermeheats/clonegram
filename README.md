@@ -174,7 +174,9 @@ clonegram alert check --dry-run
 Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o último
 check), ausência de bloco concluído por mais de 4h e pouco espaço em disco
 (<10 GiB livres ou <10%). O `install` habilita o timer por padrão; use
-`--no-alerts` para pular.
+`--no-alerts` para pular. Quando o clone termina (`worker-state.json` com
+`state=complete`), os alertas de `down` e `stalled` são suprimidos; falhas com
+tentativas esgotadas (`failed_exhausted`) continuam alertando.
 
 Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
 falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e
@@ -271,7 +273,7 @@ sempre o mais recente. `--dry-run` lista sem apagar; `-y` confirma sem prompt.
 ## Funcionamento
 
 - `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
-  retry, `--once` e `--dry-run`.
+  retry, `worker-state.json` (concluído/bloqueado), `--once` e `--dry-run`.
 - `clonegram/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
   blocos e `max_bytes`.
 - `clonegram/topics.py`: normaliza títulos e cria tópicos com retry 429.
