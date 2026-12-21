@@ -602,6 +602,53 @@ def test_worker_reloads_manifest_changed_on_last_block_once(tmp_path):
     assert "100:002.json" in state
 
 
+def test_worker_auth_pause_wins_over_manifest_reload_once(tmp_path):
+    env, marker = setup(tmp_path)
+    part2 = tmp_path / "parts2" / "100" / "002.json"
+    part2.write_text(
+        json.dumps({"id": 1, "messages": [{"id": 6, "type": "message"}]}),
+        encoding="utf-8",
+    )
+    next_manifest = tmp_path / "next-manifest.json"
+    next_manifest.write_text(
+        json.dumps(
+            [
+                {
+                    "sid": 100,
+                    "part": 2,
+                    "name": "002.json",
+                    "path": str(part2),
+                    "count": 1,
+                    "bytes": 10,
+                    "max_bytes": 10,
+                    "title": "T",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    fake = tmp_path / "bin" / "tdl"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$@" >> "$CLONEGRAM_TEST_MARKER"\n'
+        'if [ -f "$CLONEGRAM_TEST_NEXT_MANIFEST" ]; then\n'
+        '  mv "$CLONEGRAM_TEST_NEXT_MANIFEST" '
+        '"$CLONEGRAM_DIR/parts2-manifest.json"\n'
+        "fi\n"
+        'echo "Error: not authorized. please login first"\n'
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    env["CLONEGRAM_TEST_NEXT_MANIFEST"] = str(next_manifest)
+    res = run(env, "--once", timeout=10)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "auth perdida" in res.stdout
+    assert (tmp_path / "pause").exists()
+    assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
+    assert "manifesto recarregado" not in res.stdout
+
+
 def test_worker_dry_run_fails_when_tdl_fails(tmp_path):
     env, _ = setup(tmp_path, body="exit 3")
     res = run(env, "--dry-run")

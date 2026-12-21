@@ -533,7 +533,9 @@ def run(argv=None):
 
             if STOP:
                 break
-            if not reload_manifest and manifest_stamp() != current_manifest:
+            if not (
+                auth_blocked or reload_manifest or manifest_stamp() == current_manifest
+            ):
                 print(
                     "manifesto alterado; recarregando fila",
                     flush=True,
