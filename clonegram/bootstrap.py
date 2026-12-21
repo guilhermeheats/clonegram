@@ -640,14 +640,25 @@ def run(
     source_topics = _load(paths.SOURCE_TOPICS)
     titles = {t["id"]: t["title"] for t in source_topics}
 
-    if not os.path.exists(paths.SIGS) or force:
-        print("assinaturas: gerando")
-        signatures.build(paths.RAW, paths.SIGS)
-
-    if not os.path.exists(paths.MANIFEST) or rebuild:
+    need_sigs = not os.path.exists(paths.SIGS) or force
+    need_blocks = not os.path.exists(paths.MANIFEST) or rebuild
+    if need_blocks:
         old_manifest = _load(paths.MANIFEST) if os.path.exists(paths.MANIFEST) else []
         print("blocos: separando")
-        topics_map, excluded_long, excluded_filler = partition.scan(paths.RAW, titles)
+        if need_sigs:
+            print("assinaturas: gerando")
+            sigs = {}
+            topics_map, excluded_long, excluded_filler = partition.scan(
+                paths.RAW,
+                titles,
+                signatures_out=sigs,
+                signature_fn=signatures.signature,
+            )
+            signatures.save(sigs, paths.SIGS)
+        else:
+            topics_map, excluded_long, excluded_filler = partition.scan(
+                paths.RAW, titles
+            )
         if content_aware:
             state = load_state(paths.STATE)
             parts, payloads, preserved_keys, preserved, new_blocks = _content_manifest(
@@ -705,6 +716,9 @@ def run(
             _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
             print(f"blocos: {len(parts)}")
             manifest = parts
+    elif need_sigs:
+        print("assinaturas: gerando")
+        signatures.build(paths.RAW, paths.SIGS)
 
     if not os.path.exists(paths.TOPICS_MANIFEST) or rebuild:
         manifest = _load(paths.MANIFEST)

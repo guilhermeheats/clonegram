@@ -2,9 +2,8 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-from . import paths
+from . import paths, systemd_units
 
 DEFAULT_DAYS = 3
 HOME = os.path.expanduser("~")
@@ -81,7 +80,13 @@ def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
 
 def _run(args, timeout=30):
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=systemd_units.locale_env(),
+        )
     except Exception as exc:
         return False, str(exc)
     return result.returncode == 0, (result.stdout or result.stderr).strip()
@@ -97,20 +102,7 @@ def _say(message, quiet=False, err=False):
 
 
 def _unit_text(path, days=DEFAULT_DAYS):
-    text = Path(path).read_text(encoding="utf-8")
-    text = text.replace(
-        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
-    )
-    text = text.replace(
-        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={paths.BASE}",
-    )
-    text = text.replace("/usr/bin/python3", sys.executable)
-    if days is not None:
-        if "{{DAYS}}" not in text:
-            raise ValueError("template sem {{DAYS}}")
-        text = text.replace("{{DAYS}}", str(days))
-    return text
+    return systemd_units.render_unit_text(path, REPO, paths.BASE, days=days)
 
 
 def install_timer(days=DEFAULT_DAYS, quiet=False):
@@ -118,25 +110,21 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
         _say("erro: --days deve ser >= 1", quiet, err=True)
         return 2
     try:
-        os.makedirs(UNIT_DIR, exist_ok=True)
-        for name, template in (
-            ("clonegram-prune.service", SERVICE_TEMPLATE),
-            ("clonegram-prune.timer", TIMER_TEMPLATE),
-        ):
-            template_days = days if name.endswith(".service") else None
-            Path(os.path.join(UNIT_DIR, name)).write_text(
-                _unit_text(template, days=template_days), encoding="utf-8"
-            )
+        systemd_units.write_units(
+            UNIT_DIR,
+            (
+                ("clonegram-prune.service", SERVICE_TEMPLATE, days),
+                ("clonegram-prune.timer", TIMER_TEMPLATE, None),
+            ),
+            REPO,
+            paths.BASE,
+        )
     except (OSError, ValueError) as exc:
         _say(f"erro: instalar unit: {exc}", quiet, err=True)
         return 1
-    ok, detail = _systemctl("daemon-reload")
+    ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-prune.timer")
     if not ok:
-        _say(f"erro: daemon-reload: {detail}", quiet, err=True)
-        return 1
-    ok, detail = _systemctl("enable", "--now", "clonegram-prune.timer")
-    if not ok:
-        _say(f"erro: enable timer: {detail}", quiet, err=True)
+        _say(f"erro: {detail}", quiet, err=True)
         return 1
     _say(f"timer de prune instalado (--days {days})", quiet)
     return 0
@@ -144,27 +132,16 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
 
 def uninstall_timer(quiet=False):
     names = ("clonegram-prune.service", "clonegram-prune.timer")
-    paths = [os.path.join(UNIT_DIR, name) for name in names]
-    if not any(os.path.exists(path) for path in paths):
+    unit_paths = [os.path.join(UNIT_DIR, name) for name in names]
+    if not any(os.path.exists(path) for path in unit_paths):
         _say("timer de prune já ausente", quiet)
         return 0
-    errors = []
-    ok, detail = _systemctl("disable", "--now", "clonegram-prune.timer")
-    if not ok:
-        low = (detail or "").lower()
-        missing = ("not loaded", "does not exist", "no such file", "not found")
-        if not any(marker in low for marker in missing):
-            errors.append(f"disable timer: {detail}")
-    for name, path in zip(names, paths):
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            errors.append(f"remover {name}: {exc}")
-    ok, detail = _systemctl("daemon-reload")
-    if not ok:
-        errors.append(f"daemon-reload: {detail}")
+    errors = systemd_units.remove_units(
+        _systemctl,
+        UNIT_DIR,
+        names,
+        "clonegram-prune.timer",
+    )
     if errors:
         for error in errors:
             _say(f"erro: {error}", quiet, err=True)

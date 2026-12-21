@@ -6,9 +6,8 @@ import subprocess
 import sys
 import time
 from collections import deque
-from pathlib import Path
 
-from . import config, paths, service
+from . import config, paths, service, systemd_units
 from .atomic import atomic_write_json
 from .state import load as load_state
 from .state import valid_worker_state
@@ -194,7 +193,13 @@ def save_state_file(data, path=None):
 
 def _run(args, timeout=30):
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=systemd_units.locale_env(),
+        )
     except Exception as exc:
         return False, str(exc)
     return result.returncode == 0, (result.stdout or result.stderr).strip()
@@ -350,34 +355,26 @@ def setup(forum=False):
 
 
 def _unit_text(path):
-    text = Path(path).read_text(encoding="utf-8")
-    text = text.replace(
-        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
-    )
-    text = text.replace(
-        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={paths.BASE}",
-    )
-    text = text.replace("/usr/bin/python3", sys.executable)
-    return text
+    return systemd_units.render_unit_text(path, REPO, paths.BASE)
 
 
 def install():
-    os.makedirs(UNIT_DIR, exist_ok=True)
-    for name, template in (
-        ("clonegram-alert.service", SERVICE_TEMPLATE),
-        ("clonegram-alert.timer", TIMER_TEMPLATE),
-    ):
-        Path(os.path.join(UNIT_DIR, name)).write_text(
-            _unit_text(template), encoding="utf-8"
+    try:
+        systemd_units.write_units(
+            UNIT_DIR,
+            (
+                ("clonegram-alert.service", SERVICE_TEMPLATE, None),
+                ("clonegram-alert.timer", TIMER_TEMPLATE, None),
+            ),
+            REPO,
+            paths.BASE,
         )
-    ok, detail = _systemctl("daemon-reload")
-    if not ok:
-        print(f"erro: daemon-reload: {detail}", file=sys.stderr)
+    except (OSError, ValueError) as exc:
+        print(f"erro: instalar unit: {exc}", file=sys.stderr)
         return 1
-    ok, detail = _systemctl("enable", "--now", "clonegram-alert.timer")
+    ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-alert.timer")
     if not ok:
-        print(f"erro: enable timer: {detail}", file=sys.stderr)
+        print(f"erro: {detail}", file=sys.stderr)
         return 1
     config.load_env_file()
     if not os.environ.get("CLONEGRAM_ALERT_CHAT_ID"):
@@ -391,12 +388,15 @@ def install():
 
 
 def uninstall():
-    _systemctl("disable", "--now", "clonegram-alert.timer")
-    for name in ("clonegram-alert.service", "clonegram-alert.timer"):
-        try:
-            os.remove(os.path.join(UNIT_DIR, name))
-        except OSError:
-            pass
-    _systemctl("daemon-reload")
+    errors = systemd_units.remove_units(
+        _systemctl,
+        UNIT_DIR,
+        ("clonegram-alert.service", "clonegram-alert.timer"),
+        "clonegram-alert.timer",
+    )
+    if errors:
+        for error in errors:
+            print(f"erro: {error}", file=sys.stderr)
+        return 1
     print("timer de alertas removido")
     return 0

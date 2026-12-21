@@ -17,6 +17,7 @@ from clonegram.partition import (
     units_index,
     write_parts,
 )
+from clonegram.signatures import signature
 
 
 def test_is_filler():
@@ -123,6 +124,56 @@ def test_iter_messages_rejects_truncated_or_bad_items():
     ):
         with pytest.raises(ValueError):
             list(iter_messages(io.StringIO(text)))
+
+
+def test_scan_collects_signatures_in_same_pass(tmp_path):
+    raw = {
+        "messages": [
+            {"id": 1, "raw": {"Message": "a"}},
+            {
+                "id": 2,
+                "raw": {
+                    "Message": "b",
+                    "Media": {"Document": {"Size": 5, "FileName": "f"}},
+                },
+            },
+            {
+                "id": 3,
+                "raw": {
+                    "Message": "x" * 1025,
+                    "Media": {"Document": {"Size": 7, "FileName": "long"}},
+                },
+            },
+            {"id": 4, "raw": {"Message": "\u3164"}},
+        ]
+    }
+    src = tmp_path / "raw.json"
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    sigs = {}
+    topics, long_, filler = scan(
+        str(src),
+        {1: "T"},
+        signatures_out=sigs,
+        signature_fn=signature,
+    )
+    assert topics[1]
+    assert len(long_) == 1
+    assert len(filler) == 1
+    assert sigs == {
+        "1": ("a", "", 0),
+        "2": ("b", "f", 5),
+        "3": ("x" * 1025, "long", 7),
+        "4": ("\u3164", "", 0),
+    }
+
+
+def test_scan_requires_signature_callback_pair(tmp_path):
+    src = tmp_path / "raw.json"
+    src.write_text('{"messages": []}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        scan(str(src), {}, signatures_out={})
+    with pytest.raises(ValueError):
+        scan(str(src), {}, signature_fn=signature)
 
 
 def test_units_index_roundtrip_and_invalidation(tmp_path):

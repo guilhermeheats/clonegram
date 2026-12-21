@@ -37,6 +37,7 @@
 | `clonegram/deploy.py` | systemd/Docker/Podman/LXC |
 | `clonegram/install.py` | env/token 600, unit, enable, linger |
 | `clonegram/service.py` | systemd, pause/stop/start |
+| `clonegram/systemd_units.py` | render/write/enable/remove de units de timer (alert/backup/prune) |
 | `clonegram/tui.py` | interface curses |
 | `scripts/clonegram.service` | template do unit systemd |
 
@@ -58,6 +59,10 @@ Os exports gravam em arquivo temporário no mesmo diretório (modo preservado ou
 `0600` para novo) e só substituem `full-raw.json`/`chats.json` após
 sucesso/validação (`full-raw` é validado em streaming); falha mantém o arquivo
 anterior.
+
+`signatures.build` também lê o raw em streaming; quando assinaturas e manifesto
+precisam ser gerados juntos, `bootstrap` faz um único `scan` streaming que
+produz ambos.
 
 Com `--split`, o manifesto é reconstruído a partir do `full-raw.json` existente
 e o estado `done` dos sids cujos blocos mudaram é invalidado. `--force` refaz

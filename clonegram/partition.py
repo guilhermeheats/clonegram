@@ -112,12 +112,16 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
             pos = 0
 
 
-def scan(raw_path, titles):
+def scan(raw_path, titles, signatures_out=None, signature_fn=None):
     """Lê o export raw e agrupa mensagens por tópico.
 
     Retorna (topics, excluded_long, excluded_filler), onde topics é
-    {sid: [(message_id, size, grouped_id), ...]}.
+    {sid: [(message_id, size, grouped_id), ...]}. Se ``signatures_out`` for
+    fornecido, ``signature_fn`` também deve ser passado para coletar
+    assinaturas na mesma passada.
     """
+    if (signatures_out is None) != (signature_fn is None):
+        raise ValueError("signatures_out e signature_fn devem ser fornecidos juntos")
     topics_map = {}
     excluded_long = []
     excluded_filler = []
@@ -126,6 +130,8 @@ def scan(raw_path, titles):
         for msg in iter_messages(f):
             raw = msg.get("raw") or {}
             mid = msg.get("id")
+            if signatures_out is not None and signature_fn is not None:
+                signatures_out[str(mid)] = signature_fn(raw)
             text = raw.get("Message") or ""
             media = raw.get("Media")
             reply = raw.get("ReplyTo") or {}
