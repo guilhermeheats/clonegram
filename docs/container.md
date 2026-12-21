@@ -102,13 +102,14 @@ Também aceita flags (`--runtime docker --tmp-mode tmpfs -y`).
 
 | `CLONEGRAM_TMP_MODE` | Comportamento |
 |---|---|
-| `auto` (padrão) | híbrido: RAM se o maior arquivo do bloco ≤100 MiB, RAM ≥1,5 GiB e espaço em `/dev/shm`; senão disco |
+| `auto` (padrão) | híbrido: RAM se o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX` (default 1 GiB), `MemAvailable >= max_bytes + 1,5 GiB` e há espaço em `/dev/shm` (com margem de 32 MiB); senão disco |
 | `tmpfs` | sempre RAM; se não couber em `/dev/shm`, o bloco falha com `exit=126` |
 | `disk` | sempre disco |
 
 Em Docker/Podman, monte `/dev/shm` com 512 MB+ para `auto`/`tmpfs`
-(`--tmpfs /dev/shm:size=512m`). No systemd, o modo vai no `Environment` do unit.
-LXC usa o modelo systemd dentro do container.
+(`--tmpfs /dev/shm:size=512m`) e ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho
+montado (ex.: `480MiB`, deixando a margem de 32 MiB). No systemd, o modo vai no
+`Environment` do unit. LXC usa o modelo systemd dentro do container.
 
 ## Cuidados
 

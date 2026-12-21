@@ -53,7 +53,9 @@ git/tag `v1.0.0`.
 ## Runtime e modo de temp
 
 - `CLONEGRAM_TMP_MODE=auto|tmpfs|disk`:
-  - `auto`: híbrido (RAM quando o maior arquivo ≤100 MiB, RAM ≥1,5 GiB e espaço);
+  - `auto`: híbrido (RAM quando o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX`
+    (default 1 GiB), `MemAvailable >= max_bytes + 1,5 GiB` e há espaço em
+    `/dev/shm`);
   - `tmpfs`: sempre RAM; bloco falha com `exit=126` se não couber;
   - `disk`: sempre disco.
 - `clonegram deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
