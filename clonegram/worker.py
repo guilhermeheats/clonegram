@@ -147,6 +147,22 @@ def load_json(path):
         raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
 
 
+def manifest_stamp(path=None):
+    try:
+        stat = os.stat(path or paths.MANIFEST)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
+def load_manifest():
+    parts = load_json(paths.MANIFEST)
+    topic_bytes = {}
+    for part in parts:
+        topic_bytes[part["sid"]] = topic_bytes.get(part["sid"], 0) + part["bytes"]
+    return parts, topic_bytes, manifest_stamp()
+
+
 def part_matches(rec, part):
     """True quando o estado done ainda corresponde ao bloco do manifesto."""
     if (
@@ -236,10 +252,11 @@ def run(argv=None):
         os.makedirs(paths.LOG_DIR, exist_ok=True)
         clean_tmp()
 
-        parts = load_json(paths.MANIFEST)
-        topic_bytes = {}
-        for p in parts:
-            topic_bytes[p["sid"]] = topic_bytes.get(p["sid"], 0) + p["bytes"]
+        try:
+            parts, topic_bytes, current_manifest = load_manifest()
+        except OSError as exc:
+            print(f"erro: {exc}", flush=True)
+            return 1
 
         pass_no = 0
         missing = []
@@ -247,6 +264,20 @@ def run(argv=None):
             if not wait_if_paused():
                 print("parada solicitada; encerrando", flush=True)
                 break
+            stamp = manifest_stamp()
+            if stamp is None:
+                print(f"erro: {paths.MANIFEST} ausente", flush=True)
+                return 1
+            if stamp != current_manifest:
+                try:
+                    parts, topic_bytes, current_manifest = load_manifest()
+                except OSError as exc:
+                    print(f"erro: {exc}", flush=True)
+                    return 1
+                print(
+                    "manifesto recarregado; fila será recalculada",
+                    flush=True,
+                )
             pass_no += 1
             topics_data = load_json(paths.TOPICS)
             missing = missing_sids(parts, topics_data)
@@ -281,9 +312,17 @@ def run(argv=None):
             pending_queue = deque(queue)
             retries = []
             auth_blocked = False
+            reload_manifest = False
             n = 0
             while pending_queue or retries:
                 if not wait_if_paused():
+                    break
+                if manifest_stamp() != current_manifest:
+                    print(
+                        "manifesto alterado; recarregando fila",
+                        flush=True,
+                    )
+                    reload_manifest = True
                     break
                 now = time.time()
                 retry_index = next(
@@ -489,6 +528,8 @@ def run(argv=None):
 
             if STOP:
                 break
+            if reload_manifest:
+                continue
             if auth_blocked:
                 if args.once:
                     break
