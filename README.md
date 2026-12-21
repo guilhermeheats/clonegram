@@ -234,7 +234,10 @@ somente o conteúdo pendente é reempacotado em blocos novos; a prévia mostra
 `done_preserved` e `new_blocks`. A TUI usa `--content-aware` por padrão.
 A preservação é por ID de mensagem: edições de conteúdo em mensagens já
 concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
-de 4 GiB.
+de 4 GiB. Exports (`full-raw.json`/`chats.json`) são gravados em temporário e
+substituídos atomicamente só após sucesso; falha preserva os anteriores. Um
+bloco `done` só é reutilizado quando `count`/`bytes`/`sha256` batem com o
+manifesto.
 
 Se o worker estiver rodando, o `bootstrap` o pausa ao fim do bloco; ao retomar,
 o worker detecta que `parts2-manifest.json` mudou, recarrega o manifesto e

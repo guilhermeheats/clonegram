@@ -47,6 +47,10 @@ Resta apenas o template do unit em `scripts/clonegram.service`.
 
 1. `tdl chat export --all --raw` → `full-raw.json` (ou reaproveita existente).
 2. `tdl chat ls -o json` → `chats.json` → `source-topics.json`.
+
+Os exports gravam em arquivo temporário no mesmo diretório e só substituem
+`full-raw.json`/`chats.json` após sucesso/validação; falha mantém o arquivo
+anterior.
 3. `signatures.build` → `signatures.json`.
 4. `partition.scan` + `write_parts` → `parts2/` + `parts2-manifest.json`.
 5. `partition.add_max_bytes` → `max_bytes` por bloco (maior arquivo/foto).
@@ -97,9 +101,12 @@ também o export.
   como `down`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
+- Validade de `done`: `state.is_done(record, part)` exige `status=done` e
+  `count`/`bytes`/`sha256` compatíveis com o bloco; usado pelo worker,
+  `collect_status`/`bench`, `verify` e `bootstrap`.
 - Gravação atômica: `clonegram/atomic.py` (tempfile no mesmo diretório,
-  `fsync` do arquivo e do diretório, `os.replace`); `env`, token e
-  `backup.json` usam modo `0600`.
+  `fsync` do arquivo e do diretório, `os.replace`); arquivos novos e `env`,
+  token e `backup.json` usam modo `0600`.
 
 `parts2-manifest.json` — array de blocos:
 
