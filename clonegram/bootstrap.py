@@ -5,7 +5,7 @@ import statistics
 import sys
 
 from . import config, partition, paths, signatures, sizes, topics
-from .atomic import atomic_write_json
+from .atomic import atomic_write_json, cleanup_stale_temps, commit_temp, prepare_temp
 from .state import is_done
 from .state import load as load_state
 from .state import save as save_state
@@ -177,26 +177,9 @@ def _content_state(old_state, preserved_keys):
     return {key: value for key, value in old_state.items() if key in preserved_keys}
 
 
-def _impact(plan):
-    try:
-        old_manifest = _load(paths.MANIFEST)
-    except (OSError, ValueError):
-        old_manifest = []
-    old = {}
-    old_parts = {}
-    for part in old_manifest:
-        key = (int(part["sid"]), part["name"])
-        old_parts[key] = part
-        old[key] = (part.get("bytes"), part.get("count"))
-    new = {}
-    for sid, parts in plan.items():
-        for index, (nbytes, count) in enumerate(parts, start=1):
-            new[(sid, f"{index:03d}.json")] = (nbytes, count)
-    changed = {
-        key[0] for key in old.keys() | new.keys() if old.get(key) != new.get(key)
-    }
-    state = load_state(paths.STATE)
-    done = []
+def _affected_done_keys(old_manifest, changed, state):
+    old_parts = {(int(part["sid"]), part["name"]): part for part in old_manifest}
+    affected = []
     for key, value in state.items():
         sid_text, _, name = key.partition(":")
         try:
@@ -206,12 +189,35 @@ def _impact(plan):
         if sid not in changed:
             continue
         part = old_parts.get((sid, name))
-        if part is not None and is_done(value, part):
-            done.append((key, value))
+        if part is None or is_done(value, part):
+            affected.append(key)
+    return affected
+
+
+def _impact(plan):
+    try:
+        old_manifest = _load(paths.MANIFEST)
+    except (OSError, ValueError):
+        old_manifest = []
+    old = {}
+    for part in old_manifest:
+        old[(int(part["sid"]), part["name"])] = (
+            part.get("bytes"),
+            part.get("count"),
+        )
+    new = {}
+    for sid, parts in plan.items():
+        for index, (nbytes, count) in enumerate(parts, start=1):
+            new[(sid, f"{index:03d}.json")] = (nbytes, count)
+    changed = {
+        key[0] for key in old.keys() | new.keys() if old.get(key) != new.get(key)
+    }
+    state = load_state(paths.STATE)
+    keys = _affected_done_keys(old_manifest, changed, state)
     return {
         "changed_sids": len(changed),
-        "done_affected": len(done),
-        "redo_bytes": sum(int(value.get("bytes") or 0) for _, value in done),
+        "done_affected": len(keys),
+        "redo_bytes": sum(int(state[key].get("bytes") or 0) for key in keys),
     }
 
 
@@ -393,8 +399,38 @@ def _remove_quiet(path):
         pass
 
 
+def _preserved_parts(old_manifest, old_state):
+    preserved = {}
+    done_ids = {}
+    for part in old_manifest:
+        sid = int(part["sid"])
+        name = part["name"]
+        record = old_state.get(f"{sid}:{name}")
+        if not is_done(record or {}, part):
+            continue
+        ids = _part_ids(sid, name)
+        if not ids:
+            raise SystemExit(f"erro: bloco done sem mensagens: {sid}:{name}")
+        kept = dict(part)
+        kept["path"] = paths.part_path(sid, name)
+        preserved.setdefault(sid, []).append(kept)
+        done_ids.setdefault(sid, set()).update(ids)
+    return preserved, done_ids
+
+
+def _validated_raw(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            for _ in partition.iter_messages(f):
+                pass
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _export_raw(source):
-    tmp = f"{paths.RAW}.tmp.{os.getpid()}"
+    cleanup_stale_temps(paths.RAW)
+    tmp = prepare_temp(paths.RAW)
     try:
         proc = tdl.export_chat(source, tmp)
         if proc.returncode != 0:
@@ -403,20 +439,28 @@ def _export_raw(source):
         if not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
             print("erro: export vazio")
             return False
-        os.replace(tmp, paths.RAW)
+        if not _validated_raw(tmp):
+            print("erro: export JSON inválido")
+            return False
+        commit_temp(tmp, paths.RAW)
         return True
     finally:
         _remove_quiet(tmp)
 
 
 def _collect_source_topics(source):
-    tmp = f"{paths.CHATS}.tmp.{os.getpid()}"
+    cleanup_stale_temps(paths.CHATS)
+    tmp = prepare_temp(paths.CHATS)
     try:
         proc = tdl.chat_ls(tmp)
         if proc.returncode != 0:
             print("erro: tdl chat ls falhou")
             return None
-        data = _load(tmp)
+        try:
+            data = _load(tmp)
+        except (OSError, SystemExit) as exc:
+            print(f"erro: chats inválido: {exc}")
+            return None
         item = next((x for x in data if x.get("id") == source), None)
         if item is None:
             print(f"erro: origem {source} não encontrada")
@@ -425,7 +469,7 @@ def _collect_source_topics(source):
         if not source_topics:
             print("erro: origem sem tópicos (fórum)")
             return None
-        os.replace(tmp, paths.CHATS)
+        commit_temp(tmp, paths.CHATS)
         return source_topics
     finally:
         _remove_quiet(tmp)
@@ -641,21 +685,7 @@ def run(
             )
             changed = _changed_sids(old_manifest, parts)
             state = load_state(paths.STATE)
-            old_parts = {
-                (int(part["sid"]), part["name"]): part for part in old_manifest
-            }
-            affected = []
-            for key, value in state.items():
-                sid_text, _, name = key.partition(":")
-                try:
-                    sid = int(sid_text)
-                except ValueError:
-                    continue
-                if sid not in changed:
-                    continue
-                part = old_parts.get((sid, name))
-                if part is not None and is_done(value, part):
-                    affected.append(key)
+            affected = _affected_done_keys(old_manifest, changed, state)
             if affected and not yes:
                 print(
                     f"impacto: {len(affected)} bloco(s) done serão refeitos "
