@@ -10,7 +10,7 @@ transferência e um worker retomável, com verificação e reparo de integridade
 ## O que faz
 
 - Exporta o histórico da origem (mensagens, mídia, tópicos) para JSON.
-- Divide em blocos configuráveis (padrão: 100 mensagens / 1 GiB), preservando álbuns.
+- Divide em blocos configuráveis por tópico (padrão: 2 GiB, preservando álbuns).
 - Copia em modo `clone` (sem cabeçalho de encaminhamento).
 - Cria os tópicos no destino via Bot API e roteia cada bloco para o tópico certo.
 - Usa disco ou tmpfs (`/dev/shm`) por bloco, conforme o tamanho e a RAM disponível.
@@ -285,6 +285,9 @@ tocadas; use `--dry-run` para conferir a lista antes.
 sempre o mais recente. `--dry-run` lista sem apagar; `-y` confirma sem prompt.
 `--install [--days N]` instala/habilita o timer systemd diário
 (`clonegram-prune.timer`, 03:30, `Persistent=true`); `--uninstall` remove.
+O `forward-run.log` é rotacionado automaticamente pelo worker (5 MiB, até 3
+cópias `.1..3`) para não crescer indefinidamente; `prune-logs` usa lock para
+não rodar em duplicidade.
 
 ## Funcionamento
 
@@ -317,7 +320,8 @@ python3 -m venv .venv
 ```
 
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
-shellcheck, ruff, pytest com coverage e build da imagem Docker.
+shellcheck, ruff, pytest com coverage mínimo de 70% e build da imagem Docker
+(imagem base `python:3.13-slim`).
 Release em tag `v*` publica a imagem no GHCR e cria a release.
 
 ## Documentação

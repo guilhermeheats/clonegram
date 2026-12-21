@@ -8,7 +8,7 @@ import signal
 import time
 from collections import deque
 
-from . import config, paths, service, sizes, tuning
+from . import config, logs, paths, service, sizes, tuning
 from .lock import WorkerLock
 from .state import is_done
 from .state import load as load_state
@@ -265,6 +265,7 @@ def run(argv=None):
         return 1
 
     with WorkerLock():
+        logs.rotate_run_log()
         pid_path = paths.PID
         with open(pid_path, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
@@ -541,6 +542,7 @@ def run(argv=None):
                     f"{done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
                     flush=True,
                 )
+                logs.rotate_run_log()
 
                 if rc != 0:
                     attempts = p["attempts"] + 1

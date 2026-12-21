@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.15-slim AS tdl
+FROM python:3.13-slim AS tdl
 
 ARG TDL_VERSION=0.20.4
 RUN apt-get update \
@@ -13,7 +13,7 @@ RUN curl -fsSL -o /tmp/tdl_Linux_64bit.tar.gz \
     && sha256sum -c --ignore-missing tdl_checksums.txt \
     && tar -xzf tdl_Linux_64bit.tar.gz tdl
 
-FROM python:3.15-slim
+FROM python:3.13-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends jq curl ca-certificates \

@@ -220,13 +220,6 @@ def write_built_parts(base, parts, payloads):
     return parts
 
 
-def write_parts(base, topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 30):
-    parts, payloads = build_parts(
-        topics_map, titles, peer_id, max_msgs=max_msgs, max_bytes=max_bytes
-    )
-    return write_built_parts(base, parts, payloads)
-
-
 def units_index(topics_map):
     """Unidades compactas por tópico: [grouped, bytes, count]."""
     topics = {}
@@ -275,22 +268,6 @@ def plan_from_units(topics, max_bytes):
 
 def save_manifest(path, manifest):
     atomic_write_json(path, manifest, ensure_ascii=False, indent=2)
-
-
-def add_max_bytes(manifest, sizes):
-    for p in manifest:
-        with open(p["path"], encoding="utf-8") as f:
-            ids = [m["id"] for m in json.load(f)["messages"]]
-        maximum = 0
-        for mid in ids:
-            value = sizes.get(str(mid))
-            if isinstance(value, (list, tuple)):
-                value = value[2] if len(value) > 2 else 0
-            value = value or 0
-            if value > maximum:
-                maximum = value
-        p["max_bytes"] = maximum
-    return manifest
 
 
 def topics_manifest(manifest):

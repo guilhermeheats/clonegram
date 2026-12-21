@@ -52,7 +52,7 @@ jobs:
             --cov=clonegram \
             --cov-report=term-missing \
             --cov-report=xml \
-            --cov-fail-under=35
+            --cov-fail-under=70
       - name: smoke
         run: |
           python -m clonegram --help >/dev/null

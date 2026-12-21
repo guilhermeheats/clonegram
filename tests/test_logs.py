@@ -1,3 +1,4 @@
+import fcntl
 import os
 import sys
 import time
@@ -62,6 +63,77 @@ def test_prune_missing_dir(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "missing"))
     assert logs.prune() == 0
     assert "nada a remover" in capsys.readouterr().out
+
+
+def test_prune_lock_conflict(tmp_path, monkeypatch, capsys):
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    monkeypatch.setattr(paths, "LOG_DIR", str(log_dir))
+    old = _write(log_dir, "old.log", 10)
+    new = _write(log_dir, "new.log", 0)
+    lock_path = tmp_path / "forward-logs.lock"
+    with open(lock_path, "w", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert logs.prune(days=3, assume_yes=True) == 1
+    assert old.exists()
+    assert "outro prune-logs em execução" in capsys.readouterr().err
+    assert logs.prune(days=3, assume_yes=True) == 0
+    assert not old.exists()
+    assert new.exists()
+
+
+def test_rotate_run_log_below_threshold(tmp_path):
+    path = tmp_path / "forward-run.log"
+    path.write_text("small", encoding="utf-8")
+    assert logs.rotate_run_log(str(path), max_bytes=1024, keep=3) is False
+    assert path.read_text(encoding="utf-8") == "small"
+    assert not (tmp_path / "forward-run.log.1").exists()
+
+
+def test_rotate_run_log_copies_truncates_and_keeps(tmp_path):
+    path = tmp_path / "forward-run.log"
+    path.write_bytes(b"a" * 100)
+    os.chmod(path, 0o640)
+    assert logs.rotate_run_log(str(path), max_bytes=10, keep=3) is True
+    assert path.read_bytes() == b""
+    backup = tmp_path / "forward-run.log.1"
+    assert backup.read_bytes() == b"a" * 100
+    assert oct(backup.stat().st_mode & 0o777) == "0o640"
+
+    for content in (b"b", b"c", b"d"):
+        path.write_bytes(content * 100)
+        assert logs.rotate_run_log(str(path), max_bytes=10, keep=3) is True
+    assert (tmp_path / "forward-run.log.1").read_bytes() == b"d" * 100
+    assert (tmp_path / "forward-run.log.2").read_bytes() == b"c" * 100
+    assert (tmp_path / "forward-run.log.3").read_bytes() == b"b" * 100
+    assert not (tmp_path / "forward-run.log.4").exists()
+    assert not (tmp_path / "forward-run.log.1.tmp").exists()
+
+
+def test_rotate_run_log_missing_and_invalid_options(tmp_path):
+    assert logs.rotate_run_log(str(tmp_path / "missing")) is False
+    path = tmp_path / "forward-run.log"
+    path.write_bytes(b"x" * 100)
+    assert logs.rotate_run_log(str(path), max_bytes=0) is False
+    assert logs.rotate_run_log(str(path), max_bytes=10, keep=0) is False
+
+
+def test_rotate_run_log_preserves_backups_on_copy_failure(tmp_path, monkeypatch):
+    path = tmp_path / "forward-run.log"
+    path.write_bytes(b"current" * 10)
+    for index, content in enumerate((b"one", b"two", b"three"), start=1):
+        (tmp_path / f"forward-run.log.{index}").write_bytes(content)
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(logs.shutil, "copyfileobj", fail)
+    assert logs.rotate_run_log(str(path), max_bytes=10, keep=3) is False
+    assert path.read_bytes() == b"current" * 10
+    assert (tmp_path / "forward-run.log.1").read_bytes() == b"one"
+    assert (tmp_path / "forward-run.log.2").read_bytes() == b"two"
+    assert (tmp_path / "forward-run.log.3").read_bytes() == b"three"
+    assert not (tmp_path / "forward-run.log.1.tmp").exists()
 
 
 def test_install_uninstall_timer(tmp_path, monkeypatch, capsys):

@@ -4,7 +4,6 @@ import json
 import pytest
 
 from clonegram.partition import (
-    add_max_bytes,
     build_parts,
     is_filler,
     iter_messages,
@@ -15,7 +14,7 @@ from clonegram.partition import (
     scan,
     topics_manifest,
     units_index,
-    write_parts,
+    write_built_parts,
 )
 from clonegram.signatures import signature
 
@@ -70,23 +69,16 @@ def test_scan(tmp_path):
     assert [x["id"] for x in filler_] == [104]
 
 
-def test_write_parts_and_max_bytes(tmp_path):
+def test_write_built_parts(tmp_path):
     topics = {100: [(1, 10, None), (2, 5, None)], 200: [(3, 0, None)]}
     titles = {100: "A", 200: "B"}
-    manifest = write_parts(str(tmp_path), topics, titles, 999, max_msgs=100)
+    parts, payloads = build_parts(topics, titles, 999, max_msgs=100)
+    manifest = write_built_parts(str(tmp_path), parts, payloads)
     assert len(manifest) == 2
     assert manifest[0]["bytes"] == 15
+    assert [p["max_bytes"] for p in manifest] == [10, 0]
     with open(manifest[0]["path"], encoding="utf-8") as f:
         assert json.load(f)["id"] == 999
-
-    sigs = {"1": ["", "", 10], "2": ["", "", 5], "3": ["", "", 0]}
-    manifest = add_max_bytes(manifest, sigs)
-    assert [p["max_bytes"] for p in manifest] == [10, 0]
-
-    manifest = write_parts(str(tmp_path), topics, titles, 999, max_msgs=100)
-    sizes = {"1": 10, "2": 5, "3": 0}
-    manifest = add_max_bytes(manifest, sizes)
-    assert [p["max_bytes"] for p in manifest] == [10, 0]
 
 
 def test_topics_manifest():

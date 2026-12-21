@@ -77,7 +77,7 @@ git/tag `v1.0.0`.
 ## Testes
 
 ```bash
-cd ~/Projects/clonegram-refactor
+cd ~/Projects/clonegram
 ~/Projects/clonegram/.venv/bin/python -m pytest -q
 ```
 

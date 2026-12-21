@@ -161,7 +161,7 @@ sudo lxc-start -n clonegram-lxc -d
 No `/var/lib/lxc/clonegram-lxc/config`, monte repo, `tdl`, dados, sessão e config:
 
 ```
-lxc.mount.entry = /home/guilherme-heats/Projects/clonegram-refactor opt/clonegram none bind,ro,create=dir 0 0
+lxc.mount.entry = /home/guilherme-heats/Projects/clonegram opt/clonegram none bind,ro,create=dir 0 0
 lxc.mount.entry = /home/guilherme-heats/.local/bin/tdl usr/local/bin/tdl none bind,ro,create=file 0 0
 lxc.mount.entry = /caminho/para/dados data none bind,create=dir 0 0
 lxc.mount.entry = /home/guilherme-heats/.tdl home/clonegram/.tdl none bind,create=dir 0 0

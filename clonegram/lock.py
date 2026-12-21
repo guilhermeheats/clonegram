@@ -1,7 +1,48 @@
+import errno
 import fcntl
 import os
 
 from . import paths
+
+
+class FileLock:
+    """Lock não bloqueante em arquivo arbitrário (False se ocupado/erro)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.busy = False
+        self.error = ""
+        self._fp = None
+
+    def acquire(self):
+        try:
+            directory = os.path.dirname(self.path)
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            fp = open(self.path, "a+", encoding="utf-8")
+        except OSError as exc:
+            self.error = str(exc)
+            return False
+        try:
+            fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            fp.close()
+            self.busy = isinstance(exc, BlockingIOError) or exc.errno in (
+                errno.EAGAIN,
+                errno.EWOULDBLOCK,
+            )
+            self.error = str(exc)
+            return False
+        self._fp = fp
+        return True
+
+    def release(self):
+        if self._fp is not None:
+            try:
+                fcntl.flock(self._fp, fcntl.LOCK_UN)
+            finally:
+                self._fp.close()
+                self._fp = None
 
 
 class WorkerLock:

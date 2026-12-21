@@ -426,3 +426,26 @@ def test_check_without_chat_does_not_fail(monkeypatch, tmp_path, capsys):
     assert alert.check() == 0
     assert "não configurado" in capsys.readouterr().out
     assert not (tmp_path / "alert.json").exists()
+
+
+def test_check_lock_conflict(monkeypatch, tmp_path, capsys):
+    import fcntl
+
+    FakeBot.sent = []
+    FakeBot.ok = True
+    _fake_env(monkeypatch)
+    state_path = tmp_path / "alert-state.json"
+    monkeypatch.setattr(paths, "ALERT_STATE", str(state_path))
+    monkeypatch.setattr(alert, "Bot", FakeBot)
+    monkeypatch.setattr(alert, "snapshot", lambda now=None: snap(auth="not authorized"))
+    monkeypatch.setattr(alert, "load_state_file", lambda path=None: {})
+    lock_path = tmp_path / "alert-state.json.lock"
+    with open(lock_path, "w", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert alert.check() == 1
+        assert FakeBot.sent == []
+        assert not state_path.exists()
+    assert "outro alert check em execução" in capsys.readouterr().err
+    assert alert.check() == 0
+    assert FakeBot.sent
+    assert state_path.exists()
