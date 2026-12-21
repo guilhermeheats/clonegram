@@ -413,6 +413,8 @@ def test_worker_run_reads_part_timeout_after_env_load(tmp_path, monkeypatch):
 
     monkeypatch.setattr(worker, "forward", fake_forward)
     monkeypatch.setattr(worker, "STOP", False)
+    monkeypatch.setattr(worker.atexit, "register", lambda fn: None)
+    monkeypatch.setattr(worker.signal, "signal", lambda *args: None)
     assert worker.run(["--once"]) == 0
     assert seen["timeout"] == 7
 

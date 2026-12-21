@@ -241,12 +241,13 @@ def run(argv=None):
         return 1
 
     with WorkerLock():
-        with open(paths.PID, "w", encoding="utf-8") as f:
+        pid_path = paths.PID
+        with open(pid_path, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
 
         def _remove_pid():
             try:
-                os.remove(paths.PID)
+                os.remove(pid_path)
             except OSError:
                 pass
 
