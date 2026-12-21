@@ -583,6 +583,114 @@ def test_run_scans_without_callback_when_signatures_exist(tmp_path, monkeypatch)
     assert "signatures_out" not in calls[0]
 
 
+def test_run_force_rewrites_signatures_in_single_scan(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(3 << 30))
+    monkeypatch.setenv("CLONEGRAM_SOURCE_ID", "999")
+    sigs = tmp_path / "signatures.json"
+    sigs.write_text("{}", encoding="utf-8")
+    manifest = tmp_path / "parts2-manifest.json"
+    manifest.write_text("[]", encoding="utf-8")
+    topics_manifest = tmp_path / "topics-manifest.json"
+    topics = tmp_path / "dest-topics.json"
+    monkeypatch.setattr(paths, "BASE", str(tmp_path))
+    monkeypatch.setattr(paths, "MANIFEST", str(manifest))
+    monkeypatch.setattr(paths, "SIGS", str(sigs))
+    monkeypatch.setattr(paths, "TOPICS_MANIFEST", str(topics_manifest))
+    monkeypatch.setattr(paths, "TOPICS", str(topics))
+    monkeypatch.setattr(
+        bootstrap,
+        "_collect_source_topics",
+        lambda source: [{"id": 100, "title": "T"}],
+    )
+    calls = []
+    original_scan = bootstrap.partition.scan
+
+    def scan(*args, **kwargs):
+        calls.append(kwargs)
+        return original_scan(*args, **kwargs)
+
+    monkeypatch.setattr(bootstrap.partition, "scan", scan)
+    monkeypatch.setattr(
+        bootstrap.signatures,
+        "build",
+        lambda *args: (_ for _ in ()).throw(AssertionError("build separado")),
+    )
+
+    class FakeBot:
+        @classmethod
+        def from_file(cls, *args, **kwargs):
+            return cls()
+
+    monkeypatch.setattr(bootstrap, "Bot", FakeBot)
+    monkeypatch.setattr(
+        bootstrap.topics,
+        "create",
+        lambda bot, manifest, path: ({}, []),
+    )
+    assert (
+        bootstrap.run(
+            force=True,
+            skip_export=True,
+            split=True,
+            size="2GiB",
+            yes=True,
+        )
+        == 0
+    )
+    assert len(calls) == 1
+    assert "signatures_out" in calls[0]
+    saved = json.loads(sigs.read_text(encoding="utf-8"))
+    assert "100" in saved
+
+
+def test_run_explicit_split_with_missing_sigs_uses_single_scan(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("CLONEGRAM_SOURCE_ID", "999")
+    sigs = tmp_path / "signatures.json"
+    topics_manifest = tmp_path / "topics-manifest.json"
+    topics = tmp_path / "dest-topics.json"
+    monkeypatch.setattr(paths, "SIGS", str(sigs))
+    monkeypatch.setattr(paths, "TOPICS_MANIFEST", str(topics_manifest))
+    monkeypatch.setattr(paths, "TOPICS", str(topics))
+    calls = []
+    original_scan = bootstrap.partition.scan
+
+    def scan(*args, **kwargs):
+        calls.append(kwargs)
+        return original_scan(*args, **kwargs)
+
+    monkeypatch.setattr(bootstrap.partition, "scan", scan)
+    monkeypatch.setattr(
+        bootstrap.signatures,
+        "build",
+        lambda *args: (_ for _ in ()).throw(AssertionError("build separado")),
+    )
+
+    class FakeBot:
+        @classmethod
+        def from_file(cls, *args, **kwargs):
+            return cls()
+
+    monkeypatch.setattr(bootstrap, "Bot", FakeBot)
+    monkeypatch.setattr(
+        bootstrap.topics,
+        "create",
+        lambda bot, manifest, path: ({}, []),
+    )
+    assert (
+        bootstrap.run(
+            skip_export=True,
+            split=True,
+            size="1GiB",
+            yes=True,
+        )
+        == 0
+    )
+    assert len(calls) == 1
+    assert "signatures_out" in calls[0]
+    assert sigs.exists()
+
+
 def test_content_manifest_does_not_preserve_stale_done(tmp_path, monkeypatch):
     _content_setup(tmp_path, monkeypatch)
     manifest_path = Path(paths.MANIFEST)
