@@ -12,6 +12,7 @@ from . import config, paths, service, sizes, tuning
 from .lock import WorkerLock
 from .state import load as load_state
 from .state import save as save_state
+from .state import stamp as file_stamp
 from .telegram.tdl import auth_error_line, forward
 
 
@@ -147,11 +148,7 @@ def load_json(path):
 
 
 def manifest_stamp(path=None):
-    try:
-        stat = os.stat(path or paths.MANIFEST)
-    except OSError:
-        return None
-    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    return file_stamp(path or paths.MANIFEST)
 
 
 def load_manifest():
@@ -224,7 +221,8 @@ def exhausted_parts(parts, topics, state):
     return sorted(keys)
 
 
-def mark_idle(parts, topics, state):
+def mark_idle(parts, topics, state, manifest):
+    stamp_value = list(manifest) if manifest is not None else None
     exhausted = exhausted_parts(parts, topics, state)
     if exhausted:
         print(
@@ -235,6 +233,7 @@ def mark_idle(parts, topics, state):
             paths.WORKER_STATE,
             {
                 "state": "failed_exhausted",
+                "manifest": stamp_value,
                 "count": len(exhausted),
                 "parts": exhausted[:20],
                 "ts": int(time.time()),
@@ -244,7 +243,11 @@ def mark_idle(parts, topics, state):
     print("nada pendente; clone concluído", flush=True)
     save_state(
         paths.WORKER_STATE,
-        {"state": "complete", "ts": int(time.time())},
+        {
+            "state": "complete",
+            "manifest": stamp_value,
+            "ts": int(time.time()),
+        },
     )
 
 
@@ -273,11 +276,6 @@ def run(argv=None):
 
     dest = str(config.require("CLONEGRAM_DEST_ID", config.dest_id()))
 
-    try:
-        os.remove(paths.WORKER_STATE)
-    except OSError:
-        pass
-
     if not os.path.exists(paths.MANIFEST):
         print(f"erro: {paths.MANIFEST} ausente", flush=True)
         return 1
@@ -305,6 +303,11 @@ def run(argv=None):
         except OSError as exc:
             print(f"erro: {exc}", flush=True)
             return 1
+        if not args.dry_run:
+            try:
+                os.remove(paths.WORKER_STATE)
+            except OSError:
+                pass
 
         pass_no = 0
         missing = []
@@ -345,7 +348,7 @@ def run(argv=None):
                         flush=True,
                     )
                     return 1
-                mark_idle(parts, topics_data, state)
+                mark_idle(parts, topics_data, state, current_manifest)
                 break
 
             total_bytes = sum(p["bytes"] for p in queue)
@@ -595,7 +598,7 @@ def run(argv=None):
             pending = len(build_queue(parts, topics_data, state, topic_bytes))
             if args.once:
                 if not pending and not missing_sids(parts, topics_data):
-                    mark_idle(parts, topics_data, state)
+                    mark_idle(parts, topics_data, state, current_manifest)
                 print("pass único concluído; encerrando", flush=True)
                 break
             if pending:

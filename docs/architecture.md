@@ -88,11 +88,13 @@ também o export.
 - `tmp`: `ram` (`/dev/shm`) ou `disk`.
 - `tune`: `threads/pool/delay/limit` usados no bloco (`16/16/200ms/2`); blocos
   anteriores a essa telemetria aparecem como `legacy` no `clonegram bench`.
-- `worker-state.json`: escrito quando a fila fica vazia — `{"state":"complete"}`
-  quando todos os blocos estão concluídos, ou
-  `{"state":"failed_exhausted", ...}` quando restam apenas falhas com
-  tentativas esgotadas. É limpo no startup; `complete` suprime alertas de
-  `down`/`stalled`; `failed_exhausted` continua alertando como `down`.
+- `worker-state.json`: escrito quando a fila fica vazia, com o stamp
+  (`mtime_ns`/tamanho/inode) do manifesto usado — `{"state":"complete"}` quando
+  todos os blocos estão concluídos, ou `{"state":"failed_exhausted", ...}`
+  quando restam apenas falhas com tentativas esgotadas. É limpo no startup
+  (exceto `--dry-run`); `complete` suprime alertas de `down`/`stalled` somente
+  se o stamp do manifesto atual casar; `failed_exhausted` continua alertando
+  como `down`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
 - Gravação atômica: `.tmp` + `fsync` + `rename`.
@@ -174,7 +176,7 @@ garante start no boot.
 ## Observabilidade
 
 - `status --json` inclui `running`, `paused`, `manager`, `sid/part`, progresso,
-  `failed_parts` e `last`.
+  `failed_parts`, `worker_state` e `last`.
 - Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
   log mais recente de `forward-logs/`.
 - `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.

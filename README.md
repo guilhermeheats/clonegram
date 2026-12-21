@@ -175,8 +175,10 @@ Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o últi
 check), ausência de bloco concluído por mais de 4h e pouco espaço em disco
 (<10 GiB livres ou <10%). O `install` habilita o timer por padrão; use
 `--no-alerts` para pular. Quando o clone termina (`worker-state.json` com
-`state=complete`), os alertas de `down` e `stalled` são suprimidos; falhas com
-tentativas esgotadas (`failed_exhausted`) continuam alertando.
+`state=complete` e o stamp do manifesto atual), os alertas de `down` e
+`stalled` são suprimidos; falhas com tentativas esgotadas (`failed_exhausted`)
+continuam alertando. Se o manifesto mudar depois (ex.: `bootstrap`), o estado
+antigo deixa de valer.
 
 Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
 falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e

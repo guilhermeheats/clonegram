@@ -38,9 +38,10 @@ tdl chat ls
 tdl login -T qr
 ```
 
-Se a sessão corrompeu após queda de energia, refaça o login. O worker volta
-sozinho depois (systemd `Restart=on-failure` para falhas; conclusão limpa não
-reinicia).
+Se a sessão corrompeu após queda de energia, refaça o login (`tdl login -T qr`).
+Se o worker pausou por perda de auth, rode `clonegram resume`; o
+`Restart=on-failure` cobre falhas com exit ≠ 0 (exceto 75), não a pausa
+intencional por auth.
 
 ## Erros por mensagem no log
 

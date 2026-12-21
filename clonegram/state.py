@@ -21,6 +21,14 @@ def save(path, state):
     os.replace(tmp, path)
 
 
+def stamp(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
 def done_keys(state):
     return {k for k, v in state.items() if v.get("status") == "done"}
 

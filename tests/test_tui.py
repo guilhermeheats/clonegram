@@ -188,7 +188,12 @@ def test_get_status_exposes_metrics(monkeypatch):
     monkeypatch.setattr(
         tui,
         "collect_status",
-        lambda: _status(paused=True, tmp="ram", last="linha"),
+        lambda: _status(
+            paused=True,
+            tmp="ram",
+            last="linha",
+            worker_state="complete",
+        ),
     )
     monkeypatch.setattr(tui, "tail_lines", lambda n=3: ["a", "b"])
     status = tui.get_status()
@@ -199,6 +204,7 @@ def test_get_status_exposes_metrics(monkeypatch):
     assert status["eta"] == 19.0
     assert status["boot"] == "enabled"
     assert status["linger"] is True
+    assert status["worker_state"] == "complete"
 
 
 def test_human_units():
@@ -245,6 +251,22 @@ def test_worker_state():
     assert tui.worker_state({"running": True, "paused": False})[0] == "RODANDO"
     assert tui.worker_state({"running": True, "paused": True})[0] == "PAUSADO"
     assert tui.worker_state({"running": False, "paused": False})[0] == "PARADO"
+    assert (
+        tui.worker_state(
+            {"running": False, "paused": False, "worker_state": "complete"}
+        )[0]
+        == "CONCLUÍDO"
+    )
+    assert (
+        tui.worker_state(
+            {
+                "running": False,
+                "paused": False,
+                "worker_state": "failed_exhausted",
+            }
+        )[0]
+        == "BLOQUEADO"
+    )
 
 
 def test_tab_layout_invariants():
