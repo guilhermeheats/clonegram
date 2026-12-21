@@ -88,6 +88,32 @@ def _cached_state(path):
     return data
 
 
+def _load_manifest(path):
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+    except OSError as exc:
+        raise SystemExit(f"erro: não foi possível ler {path}: {exc}") from exc
+
+
+def _cached_manifest(path):
+    current = state_stamp(path)
+    key = ("manifest", os.path.abspath(path))
+    if current is None:
+        _STATUS_CACHE.pop(key, None)
+        return _load_manifest(path)
+    cached = _STATUS_CACHE.get(key)
+    if cached and cached[0] == current and cached[1] is _load_manifest:
+        return cached[2]
+    data = _load_manifest(path)
+    _STATUS_CACHE[key] = (current, _load_manifest, data)
+    return data
+
+
 def _pid():
     return service.pid()
 
@@ -148,17 +174,30 @@ def _tdl_info():
     return sid, part, tmp
 
 
-def _valid_manifest(manifest):
-    if not isinstance(manifest, list):
+def _valid_manifest_part(part):
+    if not isinstance(part, dict):
         return False
-    for part in manifest:
-        if not isinstance(part, dict):
+    sid = part.get("sid")
+    if not isinstance(sid, (int, str)) or isinstance(sid, bool):
+        return False
+    name = part.get("name")
+    if not isinstance(name, str) or not name:
+        return False
+    if not isinstance(part.get("bytes", 0), (int, float)):
+        return False
+    return True
+
+
+def _valid_state_records(state):
+    for rec in state.values():
+        if not isinstance(rec, dict):
             return False
-        if part.get("sid") is None:
-            return False
-        if not isinstance(part.get("name"), str) or not part.get("name"):
-            return False
-        if not isinstance(part.get("bytes", 0), (int, float)):
+        for field in ("seconds", "bytes", "ts"):
+            value = rec.get(field)
+            if value is not None and not isinstance(value, (int, float)):
+                return False
+        tune = rec.get("tune")
+        if tune is not None and not isinstance(tune, str):
             return False
     return True
 
@@ -180,11 +219,26 @@ def collect_status():
         state = {}
         if not state_error:
             state_error = "estado inválido (registros devem ser objetos)"
-    manifest = _cached_json(paths.MANIFEST, [])
+    elif not _valid_state_records(state):
+        state = {}
+        if not state_error:
+            state_error = "estado inválido (campos com tipo inválido)"
     manifest_error = ""
-    if not _valid_manifest(manifest):
+    try:
+        manifest = _cached_manifest(paths.MANIFEST)
+    except (SystemExit, OSError, ValueError) as exc:
         manifest = []
-        manifest_error = "manifesto inválido (itens devem ter sid/name)"
+        manifest_error = str(exc) or "manifesto inválido"
+        if manifest_error.startswith("erro: "):
+            manifest_error = manifest_error[len("erro: ") :]
+    if not isinstance(manifest, list):
+        manifest = []
+        if not manifest_error:
+            manifest_error = "manifesto inválido (esperado lista)"
+    elif not all(_valid_manifest_part(part) for part in manifest):
+        manifest = []
+        if not manifest_error:
+            manifest_error = "manifesto inválido (itens devem ter sid/name)"
     worker_state = valid_worker_state(
         _cached_json(paths.WORKER_STATE, {}),
         paths.MANIFEST,

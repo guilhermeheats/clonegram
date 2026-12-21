@@ -191,6 +191,26 @@ def test_cmd_reset_timeout_clears_pause(tmp_path, monkeypatch, capsys):
     assert calls == []
     assert "timeout reset" in capsys.readouterr().err
 
+    calls.clear()
+    monkeypatch.setattr(
+        cli.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+    assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=False)) == 130
+    assert calls == []
+    assert "cancelado" in capsys.readouterr().err
+
+    (tmp_path / "pause").unlink()
+    calls.clear()
+    monkeypatch.setattr(cli.service, "resume", lambda: calls.append("resume"))
+    assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=False)) == 130
+    assert calls == ["resume"]
+    calls.clear()
+    assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=True)) == 130
+    assert calls == []
+    capsys.readouterr()
+
 
 def test_collect_status_error_and_status_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_STATUS_CACHE", {})
@@ -253,6 +273,28 @@ def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
     assert cli.cmd_status(args(json=False)) == 1
     assert "sid/name" in capsys.readouterr().err
 
+    manifest_path.write_text(json.dumps({"a": 1}), encoding="utf-8")
+    data = cli.collect_status()
+    assert "esperado lista" in data["error"]
+
+    state_path.write_text(
+        json.dumps({"1:001.json": {"status": "done", "seconds": "10"}}),
+        encoding="utf-8",
+    )
+    manifest_path.write_text("[]", encoding="utf-8")
+    data = cli.collect_status()
+    assert "campos com tipo inválido" in data["error"]
+
+    state_path.write_text("{}", encoding="utf-8")
+    manifest_path.write_text("{invalido", encoding="utf-8")
+    data = cli.collect_status()
+    assert "JSON inválido" in data["error"]
+    assert data["total_parts"] == 0
+    assert cli.cmd_status(args(json=False)) == 1
+    err = capsys.readouterr().err
+    assert "erro:" in err
+    assert "JSON inválido" in err
+
 
 def test_collect_status_caches_state_and_manifest_by_stamp(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_STATUS_CACHE", {})
@@ -278,19 +320,18 @@ def test_collect_status_caches_state_and_manifest_by_stamp(tmp_path, monkeypatch
 
     reads = {"state": 0, "manifest": 0}
     real_state_loader = cli.load_state
-    real_json_loader = cli._json
+    real_manifest_loader = cli._load_manifest
 
     def load_state(path):
         reads["state"] += 1
         return real_state_loader(path)
 
-    def load_json(path, default):
-        if path == str(manifest_path):
-            reads["manifest"] += 1
-        return real_json_loader(path, default)
+    def load_manifest(path):
+        reads["manifest"] += 1
+        return real_manifest_loader(path)
 
     monkeypatch.setattr(cli, "load_state", load_state)
-    monkeypatch.setattr(cli, "_json", load_json)
+    monkeypatch.setattr(cli, "_load_manifest", load_manifest)
 
     assert cli.collect_status()["done_parts"] == 0
     assert cli.collect_status()["done_parts"] == 0
@@ -720,8 +761,15 @@ def test_cmd_status_metrics_and_boot(monkeypatch, capsys):
 
 def test_collect_status_rate_and_eta(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    manifest_path = tmp_path / "manifest.json"
+    manifest = [
+        {"sid": 1, "name": "001.json", "bytes": 2 << 20},
+        {"sid": 1, "name": "002.json", "bytes": 2 << 20},
+        {"sid": 1, "name": "003.json", "bytes": 1024 << 20},
+    ]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     monkeypatch.setattr(cli.paths, "STATE", str(tmp_path / "state.json"))
-    monkeypatch.setattr(cli.paths, "MANIFEST", str(tmp_path / "manifest.json"))
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest_path))
     monkeypatch.setattr(cli.paths, "WORKER_STATE", str(tmp_path / "worker.json"))
     monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
     monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
@@ -729,13 +777,7 @@ def test_collect_status_rate_and_eta(tmp_path, monkeypatch):
         "1:001.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 2},
         "1:002.json": {"status": "done", "bytes": 2 << 20, "seconds": 10, "ts": 1},
     }
-    manifest = [
-        {"sid": 1, "name": "001.json", "bytes": 2 << 20},
-        {"sid": 1, "name": "002.json", "bytes": 2 << 20},
-        {"sid": 1, "name": "003.json", "bytes": 1024 << 20},
-    ]
     monkeypatch.setattr(cli, "load_state", lambda _path: state)
-    monkeypatch.setattr(cli, "_json", lambda _path, default: manifest)
     monkeypatch.setattr(cli, "_systemd_active", lambda: True)
     monkeypatch.setattr(cli, "_tmux_active", lambda: False)
     monkeypatch.setattr(cli, "_pid", lambda: None)

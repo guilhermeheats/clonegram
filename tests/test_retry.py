@@ -132,6 +132,15 @@ def test_retry_auth_preserves_existing_pause_on_timeout(tmp_path, monkeypatch, c
     assert calls == []
     assert "timeout retry" in capsys.readouterr().err
 
+    monkeypatch.setattr(
+        retry.service,
+        "pause_and_wait",
+        lambda: (_ for _ in ()).throw(KeyboardInterrupt()),
+    )
+    assert retry.run(assume_yes=True) == 130
+    assert calls == []
+    assert "cancelado" in capsys.readouterr().err
+
 
 def test_retry_auth_keeps_existing_pause(tmp_path, monkeypatch):
     _, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
