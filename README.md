@@ -97,17 +97,21 @@ O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
 ./clonegram.sh doctor           # deps, bot, disco, systemd e lock
 ./clonegram.sh start            # inicia o unit systemd
 ./clonegram.sh start --dry-run  # simula um bloco, sem gravar estado
-./clonegram.sh stop             # gracioso: termina o bloco atual
+./clonegram.sh stop             # encerra rápido; interrompe o bloco atual (será refeito)
 ./clonegram.sh restart          # stop + start
 ./clonegram.sh service          # unit, ativo, boot e linger
 ./clonegram.sh service on --now # habilita no boot e inicia
 ./clonegram.sh service off --now# desabilita e para
 ./clonegram.sh pause            # pausa assíncrona ao fim do bloco
-./clonegram.sh pause --wait     # espera o worker pausar
+./clonegram.sh pause --wait     # espera o worker pausar (parada graciosa)
 ./clonegram.sh resume
 ./clonegram.sh logs 100         # últimas linhas de forward-run.log
 ./clonegram.sh logs -f          # acompanha
 ```
+
+`stop` cancela o `tdl` ativo e não espera o bloco terminar; o bloco
+interrompido permanece pendente e é refeito no próximo start. Para aguardar o
+fim do bloco atual, use `pause --wait` e depois `stop`.
 
 ### TUI
 
@@ -137,6 +141,21 @@ Chaves em `~/.config/clonegram/env`: `CLONEGRAM_TDL_THREADS` (1..16),
 `tdl upload` em um grupo descartável; `clonegram bench` compara os blocos por
 configuração e projeta o ETA. A TUI expõe a mesma tela em
 **Performance (upload)**.
+
+### Temporários, I/O e parada
+
+O worker aceita `CLONEGRAM_TMP_MODE=auto|tmpfs|disk` (default `auto`) e
+`CLONEGRAM_TMP_RAM_MAX` (default `1GiB`). No modo `auto`, um bloco usa
+`/dev/shm` quando o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX`, há pelo menos
+`max_bytes + 1,5 GiB` de RAM disponível e espaço suficiente em `/dev/shm`; caso
+contrário usa `CLONEGRAM_TMP_DISK` (default `<CLONEGRAM_DIR>/tmp`). Blocos
+maiores podem ser direcionados para outro disco, por exemplo:
+`CLONEGRAM_TMP_DISK=/mnt/repositorio_secundario/clonegram-tmp`.
+
+No systemd, o unit usa `TimeoutStopSec=120`, `KillMode=mixed`, `CPUWeight=20`,
+`IOWeight=10` e `Nice=10`. Ao receber `SIGTERM`, o worker cancela o processo
+`tdl` ativo (grupo de processos) em até `CLONEGRAM_STOP_GRACE` segundos
+(default 15) e não marca o bloco como `failed`; ele é refeito no próximo start.
 
 ### Alertas
 

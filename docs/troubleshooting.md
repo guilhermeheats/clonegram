@@ -72,18 +72,33 @@ sozinho depois (systemd `Restart=always`).
 - Rode `verify-topic`/`repair-topic` no tópico afetado.
 - O estado é atômico; não deve corromper.
 
-## Stop demora
+## Stop e desligamento
 
-`./clonegram.sh stop` espera o bloco atual terminar (até 2h). É intencional para
-não duplicar. Para inspecionar sem parar, use `pause` (assíncrono) ou
-`pause --wait`.
+`./clonegram.sh stop` encerra rápido: o worker cancela o processo `tdl` ativo
+(com até `CLONEGRAM_STOP_GRACE`, default 15s, antes de `SIGKILL`) e sai sem
+marcar o bloco como `failed`; o bloco permanece pendente e é refeito no
+próximo start. O unit usa `TimeoutStopSec=120`, então o desligamento não espera
+o bloco atual terminar.
+
+Para aguardar o fim do bloco atual antes de parar, use `pause --wait` e depois
+`stop`. Para inspecionar o estado sem parar, use `pause` (assíncrono).
+
+Se o desligamento ainda demorar, verifique no journal se `clonegram.service`
+ficou em `Stopping` e confira se os processos `clonegram`/`tdl` responderam ao
+`SIGTERM` (`systemctl --user status clonegram.service`).
 
 ## Disco / RAM
 
 - `doctor` mostra disco, `/dev/shm` e RAM.
-- O worker usa RAM só se o maior arquivo do bloco ≤100 MiB, há ≥1,5 GiB livres e
-  espaço em `/dev/shm`.
-- Em container, `/dev/shm` padrão é 64 MB; monte `--tmpfs /dev/shm:size=512m`.
+- O worker usa RAM no modo `auto` quando o maior arquivo do bloco cabe em
+  `CLONEGRAM_TMP_RAM_MAX` (default 1 GiB), há pelo menos `max_bytes + 1,5 GiB`
+  de RAM disponível e espaço em `/dev/shm`; senão usa `CLONEGRAM_TMP_DISK`.
+- Em blocos grandes no disco, o arquivo temporário e o page cache aparecem em
+  `MemoryCurrent`/`memory.stat` do cgroup; para aliviar o SSD do sistema, aponte
+  `CLONEGRAM_TMP_DISK` para outro disco (ex.:
+  `/mnt/repositorio_secundario/clonegram-tmp`).
+- Em container, `/dev/shm` padrão é 64 MB; monte `--tmpfs /dev/shm:size=512m` e
+  ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho montado (ex.: `512MiB`).
 
 ## Reset de um tópico
 
