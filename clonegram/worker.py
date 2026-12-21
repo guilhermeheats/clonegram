@@ -156,11 +156,16 @@ def manifest_stamp(path=None):
 
 
 def load_manifest():
-    parts = load_json(paths.MANIFEST)
+    while True:
+        before = manifest_stamp()
+        parts = load_json(paths.MANIFEST)
+        after = manifest_stamp()
+        if before is not None and before == after:
+            break
     topic_bytes = {}
     for part in parts:
         topic_bytes[part["sid"]] = topic_bytes.get(part["sid"], 0) + part["bytes"]
-    return parts, topic_bytes, manifest_stamp()
+    return parts, topic_bytes, after
 
 
 def part_matches(rec, part):
@@ -528,6 +533,12 @@ def run(argv=None):
 
             if STOP:
                 break
+            if not reload_manifest and manifest_stamp() != current_manifest:
+                print(
+                    "manifesto alterado; recarregando fila",
+                    flush=True,
+                )
+                reload_manifest = True
             if reload_manifest:
                 continue
             if auth_blocked:

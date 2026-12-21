@@ -233,7 +233,8 @@ de 4 GiB.
 
 Se o worker estiver rodando, o `bootstrap` o pausa ao fim do bloco; ao retomar,
 o worker detecta que `parts2-manifest.json` mudou, recarrega o manifesto e
-recalcula a fila sem precisar de restart.
+recalcula a fila sem precisar de restart. Se o manifesto mudar durante um bloco,
+o bloco atual termina e é gravado antes do reload.
 
 ### Manutenção
 
