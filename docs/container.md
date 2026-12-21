@@ -25,7 +25,7 @@ Montagens necessárias:
 
 ```bash
 docker run -d --name clonegram \
-  --restart unless-stopped \
+  --restart on-failure:5 \
   --stop-timeout 120 \
   --health-cmd "python -m clonegram status --json" \
   --health-interval 60s --health-timeout 20s --health-retries 3 \
@@ -82,8 +82,11 @@ docker run --rm ... clonegram:local doctor
 ## Healthcheck
 
 O compose usa `python -m clonegram status --json`: retorna 0 só quando o worker
-está rodando (pid em `/data/worker.pid`). O `restart: unless-stopped` recria o
-container se o worker sair.
+está rodando (pid em `/data/worker.pid`). O `restart: on-failure:5` reinicia o
+container se o worker falhar (exit ≠ 0), com no máximo 5 tentativas, mas não em
+conclusão limpa (exit 0). Diferente do systemd (que não reinicia no exit 75),
+`worker.lock` ocupado pode consumir algumas tentativas antes de o container
+parar.
 
 ## Escolha de runtime e de temp
 

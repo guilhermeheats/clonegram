@@ -1,6 +1,6 @@
 import json
 
-from clonegram import alert, config, paths
+from clonegram import alert, config, paths, state
 from clonegram.telegram.bot import Bot
 
 NOW = 1_000_000
@@ -34,6 +34,14 @@ def test_conditions_down_auth_stalled():
     stalled = alert.conditions(snap(done_ts=NOW - alert.STALL_SECONDS - 1), NOW)
     assert stalled["stalled"] is True
     assert alert.conditions(snap(done_ts=0), NOW)["stalled"] is False
+
+
+def test_conditions_completed_suppresses_down_and_stalled():
+    assert alert.conditions(snap(active=False, completed=True), NOW)["down"] is False
+    stalled = snap(completed=True, done_ts=NOW - alert.STALL_SECONDS - 1)
+    assert alert.conditions(stalled, NOW)["stalled"] is False
+    exhausted = snap(active=False, completed=False)
+    assert alert.conditions(exhausted, NOW)["down"] is True
 
 
 def test_conditions_disk():
@@ -107,6 +115,15 @@ def test_format_message_disk():
     assert "5.0 GiB de 100.0 GiB" in text
 
 
+def test_format_message_failed_exhausted():
+    text = alert.format_message(
+        snap(worker_state={"state": "failed_exhausted"}),
+        ["down"],
+    )
+    assert "worker PARADO" in text
+    assert "tentativas esgotadas" in text
+
+
 def test_snapshot_disk(monkeypatch, tmp_path):
     monkeypatch.setattr(alert, "load_state", lambda path: {})
     monkeypatch.setattr(alert.service, "is_enabled", lambda: "enabled")
@@ -127,6 +144,62 @@ def test_snapshot_disk(monkeypatch, tmp_path):
     assert result["disk_free"] == 5 << 30
     assert result["disk_total"] == 100 << 30
     assert result["disk_pct"] == 5.0
+
+
+def test_snapshot_completed_from_worker_state(monkeypatch, tmp_path):
+    manifest = tmp_path / "parts2-manifest.json"
+    manifest.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(paths, "MANIFEST", str(manifest))
+    monkeypatch.setattr(alert, "load_state", lambda path: {})
+    monkeypatch.setattr(alert.service, "is_enabled", lambda: "enabled")
+    monkeypatch.setattr(alert.service, "systemd_installed", lambda: True)
+    monkeypatch.setattr(alert.service, "running", lambda: False)
+    monkeypatch.setattr(alert, "auth_error", lambda: "")
+    monkeypatch.setattr(alert, "_last_line", lambda path: "")
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    worker_state = tmp_path / "worker-state.json"
+    worker_state.write_text(
+        json.dumps(
+            {
+                "state": "complete",
+                "manifest": list(state.stamp(manifest)),
+                "ts": NOW,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(paths, "WORKER_STATE", str(worker_state))
+
+    class Usage:
+        total = 100 << 30
+        used = 50 << 30
+        free = 50 << 30
+
+    monkeypatch.setattr(alert.shutil, "disk_usage", lambda path: Usage())
+    result = alert.snapshot(now=NOW)
+    assert result["completed"] is True
+    assert alert.conditions(result, NOW)["down"] is False
+
+    manifest.write_text('[{"sid": 1}]', encoding="utf-8")
+    stale = alert.snapshot(now=NOW)
+    assert stale["completed"] is False
+    assert stale["worker_state"] == {}
+    assert alert.conditions(stale, NOW)["down"] is True
+
+
+def test_evaluate_recovered_when_completed():
+    prev = {"sent": {"down": NOW}, "active": {"down": True}, "last": {}}
+    assert alert.evaluate(snap(active=False, completed=True), prev, NOW) == [
+        "recovered:down"
+    ]
+    prev = {"sent": {"stalled": NOW}, "active": {"stalled": True}, "last": {}}
+    stalled = snap(
+        active=True,
+        completed=True,
+        done_ts=NOW - alert.STALL_SECONDS - 1,
+    )
+    assert alert.evaluate(stalled, prev, NOW) == ["recovered:stalled"]
 
 
 def test_auth_error_detects_latest_log(tmp_path, monkeypatch):

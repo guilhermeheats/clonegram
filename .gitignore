@@ -12,6 +12,7 @@ dest-topics.json
 forward-state.json
 forward-state.v1.json
 alert-state.json
+worker-state.json
 forwarded.json
 signatures*.json
 excluded-*.json

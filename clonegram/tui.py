@@ -137,6 +137,7 @@ def get_status():
         "eta": st.get("eta_hours", 0),
         "boot": st.get("boot", "unknown"),
         "linger": st.get("linger"),
+        "worker_state": st.get("worker_state", ""),
         "tail": tail_lines() or ([st["last"]] if st["last"] else []),
     }
 
@@ -320,6 +321,11 @@ def draw_tabs(win, active, y, w):
 
 
 def worker_state(st):
+    state = st.get("worker_state", "")
+    if not st["running"] and state == "complete":
+        return "CONCLUÍDO", cp(1) | curses.A_BOLD, GLYPHS["stop"]
+    if not st["running"] and state == "failed_exhausted":
+        return "BLOQUEADO", cp(2) | curses.A_BOLD, GLYPHS["pause"]
     if st["running"] and st.get("paused"):
         return "PAUSADO", cp(3) | curses.A_BOLD, GLYPHS["pause"]
     if st["running"]:

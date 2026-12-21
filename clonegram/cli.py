@@ -28,6 +28,7 @@ from . import (
     worker,
 )
 from .state import load as load_state
+from .state import valid_worker_state
 from .telegram.bot import Bot
 
 HOME = os.path.expanduser("~")
@@ -124,6 +125,10 @@ def collect_status():
     manifest = _json(paths.MANIFEST, [])
     if not isinstance(manifest, list):
         manifest = []
+    worker_state = valid_worker_state(
+        _json(paths.WORKER_STATE, {}),
+        paths.MANIFEST,
+    )
 
     total_parts = len(manifest)
     total_bytes = sum(p.get("bytes", 0) for p in manifest)
@@ -200,6 +205,7 @@ def collect_status():
         "total_bytes": total_bytes,
         "percent": round(percent, 2),
         "failed_parts": failed,
+        "worker_state": worker_state.get("state", ""),
         "last": last,
         "tune": tune_config,
         "tune_running": tune_running,
@@ -248,6 +254,11 @@ def cmd_status(args):
                 )
         if st["last"]:
             print(f"ultima:   {st['last']}")
+        worker_state = st.get("worker_state", "")
+        if worker_state == "complete":
+            print("estado:   concluído (manifesto finalizado)")
+        elif worker_state == "failed_exhausted":
+            print("estado:   bloqueado (tentativas esgotadas)")
     return 0 if st["running"] else 1
 
 

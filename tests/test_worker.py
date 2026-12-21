@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from clonegram import paths, worker
+from clonegram import paths, state, worker
 from clonegram.worker import (
     _env_float,
     _env_int,
@@ -102,6 +102,8 @@ def test_worker_marks_done(tmp_path):
     assert state["100:001.json"]["exit"] == 0
     assert state["100:001.json"]["timeout"] is False
     assert state["100:001.json"]["tune"] == "16/16/200ms/2"
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved["state"] == "complete"
     calls = marker.read_text()
     assert "forward" in calls
     assert "--threads 16" in calls
@@ -111,10 +113,40 @@ def test_worker_marks_done(tmp_path):
     assert "tune=16/16/200ms/2" in res.stdout
 
 
+def test_worker_marks_complete_state(tmp_path):
+    env, _ = setup(tmp_path)
+    res = run(env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "clone concluído" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved["state"] == "complete"
+    manifest = tmp_path / "parts2-manifest.json"
+    assert saved["manifest"] == list(state.stamp(manifest))
+
+
+def test_worker_marks_failed_exhausted_state(tmp_path):
+    env, _ = setup(tmp_path, body="exit 1")
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "2"
+    env["CLONEGRAM_RETRY_SLEEP"] = "1"
+    res = run(env, timeout=15)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "tentativas esgotadas" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved["state"] == "failed_exhausted"
+    manifest = tmp_path / "parts2-manifest.json"
+    assert saved["manifest"] == list(state.stamp(manifest))
+    assert saved["count"] == 1
+    assert saved["parts"] == ["100:001.json"]
+
+
 def test_worker_auth_error_pauses_without_state(tmp_path):
     env, marker = setup(
         tmp_path,
         body='echo "Error: not authorized. please login first"; exit 1',
+    )
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete", "manifest": [1, 2, 3]}),
+        encoding="utf-8",
     )
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
@@ -122,6 +154,7 @@ def test_worker_auth_error_pauses_without_state(tmp_path):
     assert "tdl login" in res.stdout
     assert (tmp_path / "pause").exists()
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
+    assert not (tmp_path / "worker-state.json").exists()
     assert len(marker.read_text().splitlines()) == 1
 
 
@@ -171,9 +204,15 @@ def test_worker_timeout(tmp_path):
 
 def test_worker_dry_run_does_not_write_state(tmp_path):
     env, marker = setup(tmp_path)
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete", "manifest": [1, 2, 3]}),
+        encoding="utf-8",
+    )
     res = run(env, "--dry-run")
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved == {"state": "complete", "manifest": [1, 2, 3]}
     assert "--dry-run" in marker.read_text()
 
 
@@ -403,6 +442,7 @@ def test_worker_run_reads_part_timeout_after_env_load(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "forward-logs"))
     monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
     monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(paths, "WORKER_STATE", str(tmp_path / "worker-state.json"))
     monkeypatch.setattr(paths, "TMP_DISK", str(tmp_path / "disk"))
     monkeypatch.setattr(paths, "TMP_RAM", str(tmp_path / "ram"))
     seen = {}
@@ -433,6 +473,9 @@ def test_worker_stop_cancels_active_block_without_state(tmp_path):
         }
     }
     (tmp_path / "forward-state.json").write_text(json.dumps(initial), encoding="utf-8")
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete"}), encoding="utf-8"
+    )
     proc = subprocess.Popen(
         [sys.executable, "-m", "clonegram", "worker", "--once"],
         cwd=str(ROOT),
@@ -453,6 +496,7 @@ def test_worker_stop_cancels_active_block_without_state(tmp_path):
     assert elapsed < 5, out
     assert "interrompido" in out
     assert json.loads((tmp_path / "forward-state.json").read_text()) == initial
+    assert not (tmp_path / "worker-state.json").exists()
 
 
 def test_worker_tmp_ram_max_env_limits_tmpfs(tmp_path):
@@ -702,12 +746,32 @@ def test_worker_dry_run_timeout(tmp_path):
 
 def test_worker_lock_conflict(tmp_path):
     env, _ = setup(tmp_path)
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete", "manifest": [1, 2, 3]}),
+        encoding="utf-8",
+    )
     lock_path = tmp_path / "worker.lock"
     with open(lock_path, "w", encoding="utf-8") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         res = run(env, "--once")
     assert res.returncode == 75
     assert "worker.lock" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved == {"state": "complete", "manifest": [1, 2, 3]}
+
+
+def test_worker_missing_manifest_preserves_state(tmp_path):
+    env, _ = setup(tmp_path)
+    (tmp_path / "worker-state.json").write_text(
+        json.dumps({"state": "complete", "manifest": [1, 2, 3]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "parts2-manifest.json").unlink()
+    res = run(env, "--once")
+    assert res.returncode == 1
+    assert "ausente" in res.stdout
+    saved = json.loads((tmp_path / "worker-state.json").read_text())
+    assert saved == {"state": "complete", "manifest": [1, 2, 3]}
 
 
 def test_worker_tmp_modes(tmp_path):

@@ -38,8 +38,10 @@ tdl chat ls
 tdl login -T qr
 ```
 
-Se a sessão corrompeu após queda de energia, refaça o login. O worker volta
-sozinho depois (systemd `Restart=always`).
+Se a sessão corrompeu após queda de energia, refaça o login (`tdl login -T qr`).
+Se o worker pausou por perda de auth, rode `clonegram resume`; o
+`Restart=on-failure` cobre falhas com exit ≠ 0 (exceto 75), não a pausa
+intencional por auth.
 
 ## Erros por mensagem no log
 
@@ -67,8 +69,9 @@ sozinho depois (systemd `Restart=always`).
 
 ## Queda de energia
 
-- O systemd reinicia no boot (linger + `Restart=always`).
-- O bloco em andamento é refeito; pode duplicar até 100 mensagens.
+- O systemd reinicia no boot (linger + `Restart=on-failure`; conclusão limpa
+  não reinicia).
+- O bloco em andamento é refeito; pode duplicar até o tamanho do bloco.
 - Rode `verify-topic`/`repair-topic` no tópico afetado.
 - O estado é atômico; não deve corromper.
 

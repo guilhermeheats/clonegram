@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import config, paths, service
 from .state import load as load_state
+from .state import valid_worker_state
 from .telegram.bot import Bot
 from .telegram.tdl import auth_error_line
 
@@ -64,6 +65,10 @@ def auth_error():
 def snapshot(now=None):
     now = int(now if now is not None else time.time())
     state = load_state(paths.STATE)
+    worker_state = valid_worker_state(
+        load_state_file(paths.WORKER_STATE),
+        paths.MANIFEST,
+    )
     failed = sum(1 for value in state.values() if value.get("status") == "failed")
     done_values = [value for value in state.values() if value.get("status") == "done"]
     try:
@@ -83,6 +88,8 @@ def snapshot(now=None):
         "installed": service.systemd_installed(),
         "active": service.running(),
         "paused": os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED),
+        "completed": worker_state.get("state") == "complete",
+        "worker_state": worker_state,
         "auth": auth_error(),
         "last_line": _last_line(paths.LOG),
         "disk_free": disk_free,
@@ -92,16 +99,19 @@ def snapshot(now=None):
 
 
 def conditions(snap, now):
+    completed = bool(snap.get("completed"))
     down = bool(
         snap["installed"]
         and str(snap["enabled"]).startswith("enabled")
         and not snap["active"]
         and not snap["paused"]
+        and not completed
     )
     auth = bool(snap["auth"])
     stalled = bool(
         snap["active"]
         and not snap["paused"]
+        and not completed
         and snap["done_ts"]
         and now - snap["done_ts"] > STALL_SECONDS
     )
@@ -140,6 +150,8 @@ def format_message(snap, rules):
         if rule == "down":
             lines.append("⚠️ CloneGram: worker PARADO")
             lines.append("A unit está habilitada, mas o worker não está ativo.")
+            if (snap.get("worker_state") or {}).get("state") == "failed_exhausted":
+                lines.append("Há partes com tentativas esgotadas.")
         elif rule == "auth":
             lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
             lines.append(f"Log: {snap['auth'][:200]}")
