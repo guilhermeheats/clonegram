@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import alert, config, paths, service
+from . import alert, config, paths, service, systemd_units
 from .atomic import atomic_write_text
 from .telegram.bot import Bot
 
@@ -87,22 +87,11 @@ def _write_token(path, token):
 
 
 def _unit_text(unit_name, tmp_mode):
-    text = Path(UNIT_TEMPLATE).read_text(encoding="utf-8")
-    text = text.replace(
-        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
-    )
-    text = text.replace(
-        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={paths.BASE}",
-    )
+    text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
     text = text.replace(
         f"Environment=CLONEGRAM_DIR={paths.BASE}",
         f"Environment=CLONEGRAM_DIR={paths.BASE}\n"
         f"Environment=CLONEGRAM_TMP_MODE={tmp_mode}",
-    )
-    text = text.replace(
-        "/usr/bin/python3 -u -m clonegram worker",
-        f"{sys.executable} -u -m clonegram worker",
     )
     text = text.replace(
         "StandardOutput=append:%h/Projects/clonegram",

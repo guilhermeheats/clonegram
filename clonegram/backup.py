@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__ as VERSION
-from . import paths
+from . import paths, systemd_units
 from .atomic import atomic_write_json
 
 HOME = os.path.expanduser("~")
@@ -440,51 +440,42 @@ def status():
 
 
 def _unit_text(path):
-    text = Path(path).read_text(encoding="utf-8")
-    text = text.replace(
-        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={REPO}"
-    )
-    text = text.replace(
-        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={paths.BASE}",
-    )
-    text = text.replace("/usr/bin/python3", sys.executable)
-    return text
+    return systemd_units.render_unit_text(path, REPO, paths.BASE)
 
 
 def install_timer(quiet=False):
     try:
-        os.makedirs(UNIT_DIR, exist_ok=True)
-        for name, template in (
-            ("clonegram-backup.service", SERVICE_TEMPLATE),
-            ("clonegram-backup.timer", TIMER_TEMPLATE),
-        ):
-            Path(os.path.join(UNIT_DIR, name)).write_text(
-                _unit_text(template), encoding="utf-8"
-            )
-    except OSError as exc:
+        systemd_units.write_units(
+            UNIT_DIR,
+            (
+                ("clonegram-backup.service", SERVICE_TEMPLATE, None),
+                ("clonegram-backup.timer", TIMER_TEMPLATE, None),
+            ),
+            REPO,
+            paths.BASE,
+        )
+    except (OSError, ValueError) as exc:
         _say(f"erro: instalar unit: {exc}", quiet, err=True)
         return 1
-    ok, detail = _systemctl("daemon-reload")
+    ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-backup.timer")
     if not ok:
-        _say(f"erro: daemon-reload: {detail}", quiet, err=True)
-        return 1
-    ok, detail = _systemctl("enable", "--now", "clonegram-backup.timer")
-    if not ok:
-        _say(f"erro: enable timer: {detail}", quiet, err=True)
+        _say(f"erro: {detail}", quiet, err=True)
         return 1
     _say("timer de backup instalado e habilitado", quiet)
     return 0
 
 
 def uninstall_timer(quiet=False):
-    _systemctl("disable", "--now", "clonegram-backup.timer")
-    for name in ("clonegram-backup.service", "clonegram-backup.timer"):
-        try:
-            os.remove(os.path.join(UNIT_DIR, name))
-        except OSError:
-            pass
-    _systemctl("daemon-reload")
+    errors = systemd_units.remove_units(
+        _systemctl,
+        UNIT_DIR,
+        ("clonegram-backup.service", "clonegram-backup.timer"),
+        "clonegram-backup.timer",
+    )
+    if errors:
+        for error in errors:
+            _say(f"erro: {error}", quiet, err=True)
+        return 1
     _say("timer de backup removido", quiet)
     return 0
 

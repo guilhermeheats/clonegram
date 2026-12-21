@@ -1,6 +1,5 @@
-import json
-
 from .atomic import atomic_write_json
+from .partition import iter_messages
 
 
 def doc_name(doc):
@@ -23,24 +22,14 @@ def signature(raw):
     return (raw.get("Message") or "", "", 0)
 
 
-def build(raw_path, out_path):
-    with open(raw_path, encoding="utf-8") as f:
-        data = f.read()
-
-    start = data.index('"messages"')
-    start = data.index("[", start) + 1
-    dec = json.JSONDecoder()
-    i = start
-    sigs = {}
-
-    while True:
-        while i < len(data) and data[i] in " \t\r\n,":
-            i += 1
-        if i >= len(data) or data[i] == "]":
-            break
-        msg, i = dec.raw_decode(data, i)
-        sigs[str(msg.get("id"))] = signature(msg.get("raw") or {})
-        del msg
-
+def save(sigs, out_path):
     atomic_write_json(out_path, sigs, ensure_ascii=False)
+
+
+def build(raw_path, out_path):
+    sigs = {}
+    with open(raw_path, encoding="utf-8") as f:
+        for msg in iter_messages(f):
+            sigs[str(msg.get("id"))] = signature(msg.get("raw") or {})
+    save(sigs, out_path)
     return len(sigs)

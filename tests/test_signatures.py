@@ -52,3 +52,19 @@ def test_build(tmp_path):
     out = tmp_path / "sig.json"
     assert build(str(src), str(out)) == 2
     assert json.loads(out.read_text()) == {"1": ["a", "", 0], "2": ["", "f", 5]}
+
+
+def test_build_streams_through_iter_messages(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_iter_messages(handle):
+        calls.append(handle)
+        yield {"id": 1, "raw": {"Message": "a"}}
+
+    monkeypatch.setattr("clonegram.signatures.iter_messages", fake_iter_messages)
+    src = tmp_path / "raw.json"
+    src.write_text("{}", encoding="utf-8")
+    out = tmp_path / "sig.json"
+    assert build(str(src), str(out)) == 1
+    assert calls
+    assert json.loads(out.read_text()) == {"1": ["a", "", 0]}
