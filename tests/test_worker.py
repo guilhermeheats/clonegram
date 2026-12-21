@@ -425,6 +425,7 @@ def test_worker_run_reads_part_timeout_after_env_load(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "forward-logs"))
     monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
     monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(paths, "WORKER_STATE", str(tmp_path / "worker-state.json"))
     monkeypatch.setattr(paths, "TMP_DISK", str(tmp_path / "disk"))
     monkeypatch.setattr(paths, "TMP_RAM", str(tmp_path / "ram"))
     seen = {}
