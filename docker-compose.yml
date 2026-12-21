@@ -3,7 +3,7 @@ services:
     build: .
     image: clonegram:local
     restart: unless-stopped
-    stop_grace_period: 2h
+    stop_grace_period: 120s
     user: "${CLONEGRAM_UID:-1000}:${CLONEGRAM_GID:-1000}"
     environment:
       CLONEGRAM_DIR: /data

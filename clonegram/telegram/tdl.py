@@ -1,5 +1,7 @@
 import os
+import signal
 import subprocess
+import time
 
 from .. import tuning
 
@@ -10,6 +12,8 @@ AUTH_MARKERS = (
     "unauthorized",
     "session revoked",
 )
+CANCEL_GRACE = 15.0
+TIMEOUT_GRACE = 1.0
 
 
 def auth_error_line(text):
@@ -21,6 +25,70 @@ def auth_error_line(text):
     return ""
 
 
+def _signal_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        try:
+            proc.send_signal(sig)
+        except OSError:
+            pass
+
+
+def _stop_process(proc, grace):
+    _signal_group(proc, signal.SIGTERM)
+    try:
+        proc.wait(timeout=max(0.0, grace))
+    except subprocess.TimeoutExpired:
+        _signal_group(proc, signal.SIGKILL)
+        proc.wait()
+        return
+    if _group_alive(proc.pid):
+        _signal_group(proc, signal.SIGKILL)
+
+
+def _group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _run_cancellable(
+    cmd, env, timeout, log=None, cancel=None, cancel_grace=CANCEL_GRACE
+):
+    stdout = log if log is not None else None
+    stderr = subprocess.STDOUT if log is not None else None
+    proc = subprocess.Popen(
+        cmd,
+        stdout=stdout,
+        stderr=stderr,
+        env=env,
+        start_new_session=True,
+    )
+    started = time.monotonic()
+    try:
+        while True:
+            rc = proc.poll()
+            if rc is not None:
+                return rc, False, False
+            if cancel is not None and cancel():
+                _stop_process(proc, cancel_grace)
+                return proc.returncode, False, True
+            if time.monotonic() - started >= timeout:
+                _stop_process(proc, TIMEOUT_GRACE)
+                return 124, True, False
+            time.sleep(0.1)
+    except BaseException:
+        _stop_process(proc, TIMEOUT_GRACE)
+        raise
+
+
 def forward(
     part_path,
     dest,
@@ -30,8 +98,10 @@ def forward(
     log_path=None,
     dry_run=False,
     options=None,
+    cancel=None,
+    cancel_grace=CANCEL_GRACE,
 ):
-    """Executa tdl forward; devolve (returncode, timed_out)."""
+    """Executa tdl forward; devolve (returncode, timed_out, cancelled)."""
     opts = options or tuning.effective()[0]
     cmd = [
         "tdl",
@@ -55,24 +125,24 @@ def forward(
     ]
     if dry_run:
         cmd.append("--dry-run")
-        try:
-            return subprocess.run(cmd, env=env, timeout=timeout).returncode, False
-        except subprocess.TimeoutExpired:
-            return 124, True
+        return _run_cancellable(
+            cmd,
+            env,
+            timeout,
+            cancel=cancel,
+            cancel_grace=cancel_grace,
+        )
 
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w", encoding="utf-8") as log:
-        try:
-            rc = subprocess.run(
-                cmd,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=env,
-                timeout=timeout,
-            ).returncode
-            return rc, False
-        except subprocess.TimeoutExpired:
-            return 124, True
+        return _run_cancellable(
+            cmd,
+            env,
+            timeout,
+            log=log,
+            cancel=cancel,
+            cancel_grace=cancel_grace,
+        )
 
 
 def run(args, env=None, timeout=None):

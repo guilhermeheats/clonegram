@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -69,3 +70,14 @@ def test_set_unit_updates_service_and_cli(monkeypatch):
     install._set_unit("custom.service")
     assert service.UNIT == "custom.service"
     assert cli.UNIT == "custom.service"
+
+
+def test_service_template_has_resource_and_stop_controls():
+    text = Path(install.UNIT_TEMPLATE).read_text(encoding="utf-8")
+    for line in (
+        "CPUWeight=20",
+        "IOWeight=10",
+        "Nice=10",
+        "TimeoutStopSec=120",
+    ):
+        assert line in text

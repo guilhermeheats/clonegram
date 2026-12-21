@@ -209,6 +209,42 @@ def test_stop_systemd_resumes_only_on_success(monkeypatch):
     assert calls == []
 
 
+def test_stop_systemd_uses_bounded_timeout(monkeypatch):
+    seen = []
+    monkeypatch.setattr(service, "systemd_active", lambda: True)
+    monkeypatch.setattr(service, "resume", lambda: None)
+    monkeypatch.setattr(
+        service,
+        "_run",
+        lambda args, timeout=10: seen.append((args, timeout)) or _result(),
+    )
+    assert service.stop() == 0
+    assert seen[0][1] == service.SYSTEMD_STOP_TIMEOUT == 180
+
+
+def test_stop_process_reports_alive_worker(monkeypatch):
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
+    monkeypatch.setattr(service, "pid", lambda: 99999999)
+    monkeypatch.setattr(service, "tmux_active", lambda: False)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    monkeypatch.setattr(service, "resume", lambda: None)
+    monkeypatch.setattr(service.time, "sleep", lambda _: None)
+    monkeypatch.setattr(service.os, "kill", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        service.os.path,
+        "exists",
+        lambda path: path == "/proc/99999999",
+    )
+    assert service.stop() == 1
+
+
+def test_process_stop_wait_derives_from_grace(monkeypatch):
+    monkeypatch.setenv("CLONEGRAM_STOP_GRACE", "45")
+    assert service._process_stop_wait() == 60
+    monkeypatch.setenv("CLONEGRAM_STOP_GRACE", "inf")
+    assert service._process_stop_wait() == 30
+
+
 def test_enabled_cache(monkeypatch):
     monkeypatch.setattr(service, "_CACHE", {})
     calls = []

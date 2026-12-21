@@ -11,10 +11,13 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=CLONEGRAM_DIR=%h/Projects/clonegram
 EnvironmentFile=-%h/.config/clonegram/env
 ExecStart=/usr/bin/python3 -u -m clonegram worker
+CPUWeight=20
+IOWeight=10
+Nice=10
 Restart=always
 RestartSec=30
 KillMode=mixed
-TimeoutStopSec=7200
+TimeoutStopSec=120
 RestartPreventExitStatus=75
 StandardOutput=append:%h/Projects/clonegram/forward-run.log
 StandardError=append:%h/Projects/clonegram/forward-run.log

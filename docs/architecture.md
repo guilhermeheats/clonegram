@@ -117,24 +117,28 @@ tamanho conhecido é usado no packing do bloco.
 ## Worker
 
 - **Env**: o entrypoint `clonegram/__main__.py` carrega o env file antes de
-  importar os módulos; `CLONEGRAM_TMP_MODE` é lido depois do load.
+  importar os módulos; `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX` e
+  `CLONEGRAM_STOP_GRACE` são lidos depois do load.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
   `paused`. `pause --wait` espera; o default é assíncrono.
-- **Stop gracioso**: SIGTERM marca `STOP`; o bloco atual termina, o estado é
-  salvo e o worker sai. `KillMode=mixed` + `TimeoutStopSec=2h`.
-- **Timeout**: `subprocess.run(timeout=CLONEGRAM_PART_TIMEOUT)` (3h); `exit=124`.
+- **Stop rápido**: SIGTERM marca `STOP` e cancela o grupo de processos do `tdl`
+  ativo (`SIGTERM`, espera `CLONEGRAM_STOP_GRACE`, depois `SIGKILL`). O bloco
+  interrompido não é marcado `failed` nem incrementa `attempts`; ele permanece
+  pendente e é refeito no próximo start. `KillMode=mixed` +
+  `TimeoutStopSec=120`.
+- **Timeout**: `Popen` com timeout `CLONEGRAM_PART_TIMEOUT` (3h); `exit=124`.
 - **Retry**: `failed` com `attempts < MAX` volta na próxima passada, após 5 min.
-- **Híbrido**: bloco com `max_bytes <= 100 MiB`, `MemAvailable >= 1,5 GiB` e
-  espaço em `/dev/shm` → tmpfs; senão disco. `tmpfs` estrito considera também
-  `bytes` total do bloco.
-- **Limpeza**: `tdl_*` órfãos no startup.
+- **Híbrido**: bloco com `max_bytes <= CLONEGRAM_TMP_RAM_MAX` (default 1 GiB),
+  `MemAvailable >= max_bytes + 1,5 GiB` e espaço em `/dev/shm` → tmpfs; senão
+  disco. `tmpfs` estrito considera também `bytes` total do bloco.
+- **Limpeza**: `tdl_*` órfãos no startup e após cancelamento de bloco.
 
 ## systemd
 
 `clonegram.service` (usuário), `Restart=always`, `RestartPreventExitStatus=75`,
-`KillMode=mixed`, `TimeoutStopSec=7200`,
-`EnvironmentFile=-~/.config/clonegram/env`.
+`KillMode=mixed`, `TimeoutStopSec=120`, `CPUWeight=20`, `IOWeight=10`,
+`Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
 `loginctl enable-linger` garante start no boot.
 
 ## Segurança

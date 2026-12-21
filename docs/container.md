@@ -26,7 +26,7 @@ Montagens necessárias:
 ```bash
 docker run -d --name clonegram \
   --restart unless-stopped \
-  --stop-timeout 7200 \
+  --stop-timeout 120 \
   --health-cmd "python -m clonegram status --json" \
   --health-interval 60s --health-timeout 20s --health-retries 3 \
   --user "$(id -u):$(id -g)" \
@@ -44,8 +44,11 @@ docker run -d --name clonegram \
 
 O `--user` evita que os arquivos criados em `/data` virem root no host.
 `/dev/shm` de 512 MB mantém o híbrido RAM/disco funcional (o default do Docker é
-64 MB; sem ele o worker cai para disco). `--stop-timeout 7200` alinha o stop do
-container com o timeout do bloco; sem isso o Docker mata o worker em 10s.
+64 MB; sem ele o worker cai para disco). `--stop-timeout 120` dá ao worker tempo
+de cancelar o `tdl` ativo e sair; sem isso o Docker mata o worker em 10s.
+Ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho de `/dev/shm` (ex.: `480MiB` com
+`--tmpfs /dev/shm:size=512m`, deixando a margem de 32 MiB) para permitir
+arquivos maiores em RAM.
 O healthcheck usa `status --json` (exit 1 quando parado).
 
 ## Compose
@@ -57,7 +60,7 @@ docker compose exec clonegram python -m clonegram status --json
 ```
 
 O compose usa `${HOME}` e os grupos do host; ajuste `CLONEGRAM_UID`/`CLONEGRAM_GID`
-se necessário (padrão 1000/1000). Ele também define `stop_grace_period: 2h` e o
+se necessário (padrão 1000/1000). Ele também define `stop_grace_period: 120s` e o
 healthcheck de 60s.
 
 ## Comandos avulsos
@@ -100,13 +103,14 @@ Também aceita flags (`--runtime docker --tmp-mode tmpfs -y`).
 
 | `CLONEGRAM_TMP_MODE` | Comportamento |
 |---|---|
-| `auto` (padrão) | híbrido: RAM se o maior arquivo do bloco ≤100 MiB, RAM ≥1,5 GiB e espaço em `/dev/shm`; senão disco |
+| `auto` (padrão) | híbrido: RAM se o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX` (default 1 GiB), `MemAvailable >= max_bytes + 1,5 GiB` e há espaço em `/dev/shm` (com margem de 32 MiB); senão disco |
 | `tmpfs` | sempre RAM; se não couber em `/dev/shm`, o bloco falha com `exit=126` |
 | `disk` | sempre disco |
 
 Em Docker/Podman, monte `/dev/shm` com 512 MB+ para `auto`/`tmpfs`
-(`--tmpfs /dev/shm:size=512m`). No systemd, o modo vai no `Environment` do unit.
-LXC usa o modelo systemd dentro do container.
+(`--tmpfs /dev/shm:size=512m`) e ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho
+montado (ex.: `480MiB`, deixando a margem de 32 MiB). No systemd, o modo vai no
+`Environment` do unit. LXC usa o modelo systemd dentro do container.
 
 ## Cuidados
 
