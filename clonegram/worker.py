@@ -1,6 +1,7 @@
 import argparse
 import atexit
 import json
+import math
 import os
 import shutil
 import signal
@@ -23,9 +24,12 @@ def _env_int(name, default):
 
 def _env_float(name, default):
     try:
-        return float(os.environ.get(name, default))
+        value = float(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+    if not math.isfinite(value) or value < 0:
+        return default
+    return value
 
 
 def _env_size(name, default):
@@ -34,7 +38,7 @@ def _env_size(name, default):
         return default
     try:
         return sizes.parse_size(raw)
-    except ValueError:
+    except (ValueError, OverflowError):
         return default
 
 
@@ -123,6 +127,16 @@ def wait_if_paused():
     except OSError:
         pass
     return not STOP
+
+
+def sleep_interruptible(seconds):
+    deadline = time.monotonic() + max(0.0, seconds)
+    while not STOP:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        time.sleep(min(0.5, remaining))
+    return False
 
 
 def load_json(path):
@@ -287,7 +301,7 @@ def run(argv=None):
                 else:
                     wait = min(item["not_before"] for item in retries) - now
                     if wait > 0 and not STOP:
-                        time.sleep(min(wait, 5))
+                        sleep_interruptible(min(wait, 5))
                     continue
                 n += 1
                 info = load_json(paths.TOPICS).get(str(p["sid"]))
@@ -344,7 +358,7 @@ def run(argv=None):
 
                 t0 = time.time()
                 try:
-                    rc, timed_out = forward(
+                    rc, timed_out, cancelled = forward(
                         paths.part_path(p["sid"], p["name"]),
                         dest,
                         p["thread_id"],
@@ -357,7 +371,7 @@ def run(argv=None):
                         cancel_grace=STOP_GRACE,
                     )
                 except OSError as exc:
-                    rc, timed_out = 127, False
+                    rc, timed_out, cancelled = 127, False, False
                     try:
                         os.makedirs(paths.LOG_DIR, exist_ok=True)
                         with open(log_path, "w", encoding="utf-8") as log:
@@ -367,6 +381,12 @@ def run(argv=None):
                 elapsed = time.time() - t0
 
                 if args.dry_run:
+                    if cancelled or (STOP and rc != 0):
+                        print(
+                            "parada solicitada; dry-run interrompido",
+                            flush=True,
+                        )
+                        return 0
                     if timed_out:
                         print(f"dry-run: tdl timeout após {elapsed:.0f}s", flush=True)
                         return 124
@@ -380,7 +400,7 @@ def run(argv=None):
                     print("dry-run concluído; nenhum estado gravado", flush=True)
                     return 0
 
-                if STOP and rc != 0:
+                if cancelled or (STOP and rc != 0):
                     print(
                         "parada solicitada; bloco interrompido e será refeito",
                         flush=True,
@@ -486,6 +506,7 @@ def run(argv=None):
                     f"sobrou {pending} parte(s); nova tentativa em {RETRY_SLEEP}s",
                     flush=True,
                 )
-                time.sleep(RETRY_SLEEP)
+                if not sleep_interruptible(RETRY_SLEEP):
+                    break
 
     return 1 if missing else 0

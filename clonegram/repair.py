@@ -79,7 +79,7 @@ def run(sid, assume_yes=False, force_extras=False):
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(forward_payload(source, chunk), f, separators=(",", ":"))
             log_path = os.path.join(paths.LOG_DIR, f"repair-{sid}-{n}.log")
-            rc, _ = forward(
+            rc, _, _ = forward(
                 path,
                 str(dest),
                 data["thread"],

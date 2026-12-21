@@ -1,3 +1,4 @@
+import math
 import os
 import signal
 import subprocess
@@ -9,7 +10,17 @@ from . import paths
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
 SYSTEMD_STOP_TIMEOUT = 180
-PROCESS_STOP_WAIT = 30
+
+
+def _process_stop_wait():
+    raw = os.environ.get("CLONEGRAM_STOP_GRACE")
+    try:
+        grace = float(raw) if raw else 15.0
+    except (TypeError, ValueError):
+        grace = 15.0
+    if not math.isfinite(grace) or grace < 0:
+        grace = 15.0
+    return max(30, int(grace) + 15)
 
 
 def _run(args, timeout=10):
@@ -272,7 +283,7 @@ def stop():
             os.kill(value, signal.SIGTERM)
         except OSError:
             pass
-        for _ in range(PROCESS_STOP_WAIT):
+        for _ in range(_process_stop_wait()):
             if not os.path.exists(f"/proc/{value}"):
                 break
             time.sleep(1)
@@ -287,4 +298,6 @@ def stop():
             if tdl_running():
                 _run(["pkill", "-KILL", "-x", "tdl"])
     resume()
+    if value and os.path.exists(f"/proc/{value}"):
+        return 1
     return 0

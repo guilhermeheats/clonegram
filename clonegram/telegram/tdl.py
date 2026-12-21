@@ -44,6 +44,19 @@ def _stop_process(proc, grace):
     except subprocess.TimeoutExpired:
         _signal_group(proc, signal.SIGKILL)
         proc.wait()
+        return
+    if _group_alive(proc.pid):
+        _signal_group(proc, signal.SIGKILL)
+
+
+def _group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def _run_cancellable(
@@ -63,13 +76,13 @@ def _run_cancellable(
         while True:
             rc = proc.poll()
             if rc is not None:
-                return rc, False
+                return rc, False, False
             if cancel is not None and cancel():
                 _stop_process(proc, cancel_grace)
-                return proc.returncode, False
+                return proc.returncode, False, True
             if time.monotonic() - started >= timeout:
                 _stop_process(proc, TIMEOUT_GRACE)
-                return 124, True
+                return 124, True, False
             time.sleep(0.1)
     except BaseException:
         _stop_process(proc, TIMEOUT_GRACE)
@@ -88,7 +101,7 @@ def forward(
     cancel=None,
     cancel_grace=CANCEL_GRACE,
 ):
-    """Executa tdl forward; devolve (returncode, timed_out)."""
+    """Executa tdl forward; devolve (returncode, timed_out, cancelled)."""
     opts = options or tuning.effective()[0]
     cmd = [
         "tdl",
@@ -112,10 +125,13 @@ def forward(
     ]
     if dry_run:
         cmd.append("--dry-run")
-        try:
-            return subprocess.run(cmd, env=env, timeout=timeout).returncode, False
-        except subprocess.TimeoutExpired:
-            return 124, True
+        return _run_cancellable(
+            cmd,
+            env,
+            timeout,
+            cancel=cancel,
+            cancel_grace=cancel_grace,
+        )
 
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w", encoding="utf-8") as log:

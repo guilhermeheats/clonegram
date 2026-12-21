@@ -7,7 +7,14 @@ import sys
 import time
 from pathlib import Path
 
-from clonegram.worker import _env_int, build_queue, part_matches
+from clonegram.worker import (
+    _env_float,
+    _env_int,
+    _env_size,
+    build_queue,
+    part_matches,
+    sleep_interruptible,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -211,6 +218,91 @@ def test_env_int_invalid_uses_default(monkeypatch):
     assert _env_int("CLONEGRAM_TEST_INT", 7) == 7
     monkeypatch.setenv("CLONEGRAM_TEST_INT", "9")
     assert _env_int("CLONEGRAM_TEST_INT", 7) == 9
+
+
+def test_env_float_rejects_invalid_and_nonfinite(monkeypatch):
+    for raw in ("abc", "inf", "-inf", "nan", "-1"):
+        monkeypatch.setenv("CLONEGRAM_TEST_FLOAT", raw)
+        assert _env_float("CLONEGRAM_TEST_FLOAT", 7.5) == 7.5
+    monkeypatch.setenv("CLONEGRAM_TEST_FLOAT", "0.25")
+    assert _env_float("CLONEGRAM_TEST_FLOAT", 7.5) == 0.25
+
+
+def test_env_size_accepts_suffix_and_rejects_overflow(monkeypatch):
+    monkeypatch.setenv("CLONEGRAM_TEST_SIZE", "512MiB")
+    assert _env_size("CLONEGRAM_TEST_SIZE", 1) == 512 << 20
+    monkeypatch.setenv("CLONEGRAM_TEST_SIZE", "9" * 400)
+    assert _env_size("CLONEGRAM_TEST_SIZE", 123) == 123
+    monkeypatch.setenv("CLONEGRAM_TEST_SIZE", "0")
+    assert _env_size("CLONEGRAM_TEST_SIZE", 123) == 123
+
+
+def test_sleep_interruptible_stops_on_stop(monkeypatch):
+    monkeypatch.setattr("clonegram.worker.STOP", False)
+    calls = []
+
+    def fake_sleep(seconds):
+        calls.append(seconds)
+        monkeypatch.setattr("clonegram.worker.STOP", True)
+
+    monkeypatch.setattr("clonegram.worker.time.sleep", fake_sleep)
+    assert sleep_interruptible(300) is False
+    assert calls and calls[0] <= 0.5
+
+
+def test_worker_stop_during_retry_wait(tmp_path):
+    env, marker = setup(tmp_path, body="exit 1")
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "5"
+    env["CLONEGRAM_RETRY_SLEEP"] = "300"
+    env["CLONEGRAM_STOP_GRACE"] = "0.2"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clonegram", "worker", "--once"],
+        cwd=str(ROOT),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            state = json.loads((tmp_path / "forward-state.json").read_text())
+        except (OSError, ValueError):
+            state = {}
+        if state.get("100:001.json", {}).get("attempts") == 1:
+            break
+        time.sleep(0.05)
+    assert marker.exists()
+    started = time.monotonic()
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=10)
+    assert proc.returncode == 0, out
+    assert time.monotonic() - started < 3, out
+    saved = json.loads((tmp_path / "forward-state.json").read_text())
+    assert saved["100:001.json"]["attempts"] == 1
+    assert saved["100:001.json"]["status"] == "failed"
+
+
+def test_worker_dry_run_stop_is_clean(tmp_path):
+    env, marker = setup(tmp_path, body="exec sleep 30")
+    env["CLONEGRAM_STOP_GRACE"] = "0.2"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clonegram", "worker", "--dry-run"],
+        cwd=str(ROOT),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    deadline = time.time() + 10
+    while time.time() < deadline and not marker.exists():
+        time.sleep(0.05)
+    assert marker.exists()
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=10)
+    assert proc.returncode == 0, out
+    assert "dry-run interrompido" in out
+    assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
 
 
 def test_worker_marks_failed_when_tdl_missing(tmp_path):
