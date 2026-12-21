@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import config, paths, service
 from .state import load as load_state
-from .state import stamp as file_stamp
+from .state import valid_worker_state
 from .telegram.bot import Bot
 from .telegram.tdl import auth_error_line
 
@@ -65,16 +65,10 @@ def auth_error():
 def snapshot(now=None):
     now = int(now if now is not None else time.time())
     state = load_state(paths.STATE)
-    raw_worker_state = load_state_file(paths.WORKER_STATE)
-    manifest_stamp = file_stamp(paths.MANIFEST)
-    recorded_stamp = raw_worker_state.get("manifest")
-    stamp_matches = (
-        manifest_stamp is not None
-        and isinstance(recorded_stamp, (list, tuple))
-        and len(recorded_stamp) == 3
-        and tuple(recorded_stamp) == manifest_stamp
+    worker_state = valid_worker_state(
+        load_state_file(paths.WORKER_STATE),
+        paths.MANIFEST,
     )
-    worker_state = raw_worker_state if stamp_matches else {}
     failed = sum(1 for value in state.values() if value.get("status") == "failed")
     done_values = [value for value in state.values() if value.get("status") == "done"]
     try:

@@ -269,6 +269,18 @@ def test_worker_state():
     )
 
 
+def test_get_status_ignores_empty_worker_state(monkeypatch):
+    monkeypatch.setattr(
+        tui,
+        "collect_status",
+        lambda: _status(running=False, worker_state=""),
+    )
+    monkeypatch.setattr(tui, "tail_lines", lambda n=3: [])
+    state = tui.get_status()
+    assert state["worker_state"] == ""
+    assert tui.worker_state(state)[0] == "PARADO"
+
+
 def test_tab_layout_invariants():
     for h in range(3, 41):
         spec = tui.tab_layout(h)

@@ -28,6 +28,7 @@ from . import (
     worker,
 )
 from .state import load as load_state
+from .state import valid_worker_state
 from .telegram.bot import Bot
 
 HOME = os.path.expanduser("~")
@@ -124,9 +125,10 @@ def collect_status():
     manifest = _json(paths.MANIFEST, [])
     if not isinstance(manifest, list):
         manifest = []
-    worker_state = _json(paths.WORKER_STATE, {})
-    if not isinstance(worker_state, dict):
-        worker_state = {}
+    worker_state = valid_worker_state(
+        _json(paths.WORKER_STATE, {}),
+        paths.MANIFEST,
+    )
 
     total_parts = len(manifest)
     total_bytes = sum(p.get("bytes", 0) for p in manifest)

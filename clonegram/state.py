@@ -29,6 +29,25 @@ def stamp(path):
     return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
+VALID_WORKER_STATES = ("complete", "failed_exhausted")
+
+
+def valid_worker_state(data, manifest_path):
+    if not isinstance(data, dict):
+        return {}
+    if data.get("state") not in VALID_WORKER_STATES:
+        return {}
+    recorded = data.get("manifest")
+    current = stamp(manifest_path)
+    if current is None:
+        return {}
+    if not isinstance(recorded, (list, tuple)) or len(recorded) != 3:
+        return {}
+    if tuple(recorded) != current:
+        return {}
+    return data
+
+
 def done_keys(state):
     return {k for k, v in state.items() if v.get("status") == "done"}
 

@@ -2,7 +2,7 @@ import json
 import os
 from types import SimpleNamespace
 
-from clonegram import cli
+from clonegram import cli, state
 
 
 def args(**kwargs):
@@ -543,6 +543,32 @@ def test_collect_status_rate_and_eta(monkeypatch):
     assert status_data["eta_hours"] > 0
     assert status_data["boot"] == "enabled"
     assert status_data["linger"] is True
+
+
+def test_collect_status_validates_worker_state(tmp_path, monkeypatch):
+    manifest = tmp_path / "parts2-manifest.json"
+    manifest.write_text("[]", encoding="utf-8")
+    worker_state = tmp_path / "worker-state.json"
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest))
+    monkeypatch.setattr(cli.paths, "WORKER_STATE", str(worker_state))
+    monkeypatch.setattr(cli, "load_state", lambda _path: {})
+    monkeypatch.setattr(cli, "_systemd_active", lambda: True)
+    monkeypatch.setattr(cli, "_tmux_active", lambda: False)
+    monkeypatch.setattr(cli, "_pid", lambda: None)
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
+    monkeypatch.setattr(cli, "_latest_log", lambda: None)
+    monkeypatch.setattr(cli.service, "is_enabled_cached", lambda: "enabled")
+    monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
+    worker_state.write_text(
+        json.dumps({"state": "complete", "manifest": [1, 2, 3]}),
+        encoding="utf-8",
+    )
+    assert cli.collect_status()["worker_state"] == ""
+    worker_state.write_text(
+        json.dumps({"state": "complete", "manifest": list(state.stamp(manifest))}),
+        encoding="utf-8",
+    )
+    assert cli.collect_status()["worker_state"] == "complete"
 
 
 def test_cmd_install_no_alerts(monkeypatch):
