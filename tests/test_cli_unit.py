@@ -571,6 +571,46 @@ def test_collect_status_validates_worker_state(tmp_path, monkeypatch):
     assert cli.collect_status()["worker_state"] == "complete"
 
 
+def test_collect_status_ignores_stale_done(tmp_path, monkeypatch):
+    manifest = tmp_path / "parts2-manifest.json"
+    manifest.write_text(
+        json.dumps(
+            [
+                {
+                    "sid": 1,
+                    "part": 1,
+                    "name": "001.json",
+                    "count": 1,
+                    "bytes": 100,
+                    "sha256": "new",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest))
+    monkeypatch.setattr(cli.paths, "WORKER_STATE", str(tmp_path / "missing"))
+    monkeypatch.setattr(cli, "_systemd_active", lambda: True)
+    monkeypatch.setattr(cli, "_tmux_active", lambda: False)
+    monkeypatch.setattr(cli, "_pid", lambda: None)
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
+    monkeypatch.setattr(cli, "_latest_log", lambda: None)
+    monkeypatch.setattr(cli.service, "is_enabled_cached", lambda: "enabled")
+    monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
+    stale = {
+        "1:001.json": {
+            "status": "done",
+            "count": 1,
+            "bytes": 100,
+            "sha256": "old",
+        }
+    }
+    monkeypatch.setattr(cli, "load_state", lambda _path: stale)
+    assert cli.collect_status()["done_parts"] == 0
+    stale["1:001.json"]["sha256"] = "new"
+    assert cli.collect_status()["done_parts"] == 1
+
+
 def test_cmd_install_no_alerts(monkeypatch):
     calls = []
     monkeypatch.setattr(cli.install, "run", lambda *a, **k: calls.append((a, k)) or 0)

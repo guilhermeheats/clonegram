@@ -8,12 +8,12 @@ import time
 from pathlib import Path
 
 from clonegram import paths, state, worker
+from clonegram.state import part_matches
 from clonegram.worker import (
     _env_float,
     _env_int,
     _env_size,
     build_queue,
-    part_matches,
     sleep_interruptible,
 )
 
