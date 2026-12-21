@@ -231,6 +231,10 @@ A preservação é por ID de mensagem: edições de conteúdo em mensagens já
 concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
 de 4 GiB.
 
+Se o worker estiver rodando, o `bootstrap` o pausa ao fim do bloco; ao retomar,
+o worker detecta que `parts2-manifest.json` mudou, recarrega o manifesto e
+recalcula a fila sem precisar de restart.
+
 ### Manutenção
 
 ```bash

@@ -122,6 +122,10 @@ tamanho conhecido é usado no packing do bloco.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
   `paused`. `pause --wait` espera; o default é assíncrono.
+- **Reload de manifesto**: o worker acompanha `parts2-manifest.json`
+  (`mtime_ns`/tamanho/inode). Se o manifesto mudar durante uma pausa
+  (ex.: `bootstrap`) ou no meio de uma passada, ele descarta a fila antiga,
+  recarrega `parts`/`topic_bytes` e recalcula a fila sem precisar de restart.
 - **Stop rápido**: SIGTERM marca `STOP` e cancela o grupo de processos do `tdl`
   ativo (`SIGTERM`, espera `CLONEGRAM_STOP_GRACE`, depois `SIGKILL`). O bloco
   interrompido não é marcado `failed` nem incrementa `attempts`; ele permanece
