@@ -5,6 +5,7 @@ import statistics
 import sys
 
 from . import config, partition, paths, signatures, sizes, topics
+from .atomic import atomic_write_json
 from .state import load as load_state
 from .state import save as save_state
 from .telegram import tdl
@@ -374,10 +375,7 @@ def _load(path):
 
 
 def _write(path, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    atomic_write_json(path, data, ensure_ascii=False, indent=2)
 
 
 def _changed_sids(old_manifest, new_manifest):

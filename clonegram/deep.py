@@ -1,10 +1,10 @@
 import hashlib
-import json
 import os
 import shutil
 from collections import defaultdict
 
 from . import config, paths, verify
+from .atomic import atomic_write_json
 from .telegram import tdl
 
 
@@ -103,9 +103,6 @@ def run(sid, max_mb=200, limit=5, all_=False):
         shutil.rmtree(work, ignore_errors=True)
 
     report = os.path.join(paths.BASE, f"deep-verify-{sid}.json")
-    tmp = report + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(results, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, report)
+    atomic_write_json(report, results, ensure_ascii=False, indent=2)
     print(f"resumo: ok={ok} diferentes={diff} erros={err} relatorio={report}")
     return 0 if diff == 0 and err == 0 else 2

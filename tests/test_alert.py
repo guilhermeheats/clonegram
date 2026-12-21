@@ -115,6 +115,14 @@ def test_format_message_disk():
     assert "5.0 GiB de 100.0 GiB" in text
 
 
+def test_alert_unit_text_separates_repo_and_base(monkeypatch):
+    monkeypatch.setattr(alert, "REPO", "/repo")
+    monkeypatch.setattr(alert.paths, "BASE", "/data")
+    text = alert._unit_text(alert.SERVICE_TEMPLATE)
+    assert "WorkingDirectory=/repo" in text
+    assert "Environment=CLONEGRAM_DIR=/data" in text
+
+
 def test_format_message_failed_exhausted():
     text = alert.format_message(
         snap(worker_state={"state": "failed_exhausted"}),

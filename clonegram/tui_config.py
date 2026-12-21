@@ -1,6 +1,8 @@
 import json
 import os
 
+from .atomic import atomic_write_json
+
 HOME = os.path.expanduser("~")
 VALID = ("full", "essential")
 DEFAULT = "full"
@@ -46,13 +48,7 @@ def save_settings(values, path=None):
     data.setdefault("density", DEFAULT)
     data.setdefault("theme", DEFAULT_THEME)
     path = path or config_path()
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    atomic_write_json(path, data)
     return data
 
 

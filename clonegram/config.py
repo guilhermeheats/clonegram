@@ -1,5 +1,7 @@
 import os
 
+from . import atomic
+
 HOME = os.path.expanduser("~")
 
 
@@ -32,9 +34,6 @@ def _line_key(line):
 def update_env(updates, remove=(), path=None):
     """Grava chaves no env preservando comentários e chaves desconhecidas."""
     path = path or env_file_path()
-    parent = os.path.dirname(path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
     lines = []
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -52,9 +51,7 @@ def update_env(updates, remove=(), path=None):
             out.append(line)
     out.extend(f"{key}={value}" for key, value in pending.items())
 
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-    os.chmod(path, 0o600)
+    atomic.atomic_write_text(path, "\n".join(out) + "\n", mode=0o600)
     return path
 
 

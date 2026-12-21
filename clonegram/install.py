@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from . import alert, config, paths, service
+from .atomic import atomic_write_text
 from .telegram.bot import Bot
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -81,6 +82,10 @@ def _validate_bot(chat_id):
     return me
 
 
+def _write_token(path, token):
+    atomic_write_text(path, token, mode=0o600)
+
+
 def _unit_text(unit_name, tmp_mode):
     text = Path(UNIT_TEMPLATE).read_text(encoding="utf-8")
     text = text.replace(
@@ -141,10 +146,7 @@ def run(
             token = getpass.getpass("Bot token: ").strip()
             if not token:
                 raise SystemExit("erro: token vazio")
-            os.makedirs(os.path.dirname(paths.BOT_TOKEN), exist_ok=True)
-            with open(paths.BOT_TOKEN, "w", encoding="utf-8") as f:
-                f.write(token)
-            os.chmod(paths.BOT_TOKEN, 0o600)
+            _write_token(paths.BOT_TOKEN, token)
             print(f"token salvo: {paths.BOT_TOKEN}")
     else:
         print(f"token existente: {paths.BOT_TOKEN}")

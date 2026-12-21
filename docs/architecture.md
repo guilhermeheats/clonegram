@@ -97,7 +97,9 @@ também o export.
   como `down`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
-- Gravação atômica: `.tmp` + `fsync` + `rename`.
+- Gravação atômica: `clonegram/atomic.py` (tempfile no mesmo diretório,
+  `fsync` do arquivo e do diretório, `os.replace`); `env`, token e
+  `backup.json` usam modo `0600`.
 
 `parts2-manifest.json` — array de blocos:
 
@@ -163,7 +165,9 @@ tamanho conhecido é usado no packing do bloco.
 `Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
 Conclusão limpa (`worker-state.json` `complete`/`failed_exhausted`, exit 0) não
 reinicia; falhas (exit ≠ 0, exceto 75) reiniciam. `loginctl enable-linger`
-garante start no boot.
+garante start no boot. As units de serviço de alert/backup/prune (disparadas
+pelos timers) usam o repositório como `WorkingDirectory` e
+`CLONEGRAM_DIR=paths.BASE` separadamente.
 
 ## Segurança
 
