@@ -117,11 +117,21 @@ tamanho conhecido é usado no packing do bloco.
 ## Worker
 
 - **Env**: o entrypoint `clonegram/__main__.py` carrega o env file antes de
-  importar os módulos; `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX` e
-  `CLONEGRAM_STOP_GRACE` são lidos depois do load.
+  importar os módulos; `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX`,
+  `CLONEGRAM_STOP_GRACE` e `CLONEGRAM_PART_TIMEOUT` são lidos depois do load
+  (`part_timeout` é recalculado dentro de `worker.run()` e em
+  `service.pause_timeout()`).
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
-  `paused`. `pause --wait` espera; o default é assíncrono.
+  `paused`. `pause --wait` espera; o default é assíncrono. `pause_and_wait`
+  aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min de margem.
+- **PID**: o worker só é considerado ativo se o PID em `worker.pid` tiver
+  `clonegram`/`worker` no `cmdline` (aceita `python -m clonegram worker`,
+  console script ou `__main__.py`). `tdl_running` consulta filhos do worker
+  (`pgrep -P`) quando o PID é conhecido; sem PID validado, usa `pgrep -x tdl`
+  global como fallback. No `stop()` em modo processo, os PIDs de `tdl` filhos
+  são capturados antes do `SIGTERM` do worker e mortos por PID verificado; não
+  há `pkill -x tdl` global no fallback tmux.
 - **Reload de manifesto**: o worker acompanha `parts2-manifest.json`
   (`mtime_ns`/tamanho/inode). Se o manifesto mudar durante uma pausa
   (ex.: `bootstrap`) ou no meio de uma passada, o bloco em execução termina e

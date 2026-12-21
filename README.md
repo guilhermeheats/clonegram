@@ -111,7 +111,8 @@ O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
 
 `stop` cancela o `tdl` ativo e não espera o bloco terminar; o bloco
 interrompido permanece pendente e é refeito no próximo start. Para aguardar o
-fim do bloco atual, use `pause --wait` e depois `stop`.
+fim do bloco atual, use `pause --wait` (até `CLONEGRAM_PART_TIMEOUT` + 5 min)
+e depois `stop`.
 
 ### TUI
 

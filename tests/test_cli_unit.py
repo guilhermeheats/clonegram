@@ -122,6 +122,13 @@ def test_cmd_worker(monkeypatch):
     assert calls == [["--once", "--dry-run"]]
 
 
+def test_cli_pid_delegates_to_service(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli.service, "pid", lambda: calls.append(1) or 42)
+    assert cli._pid() == 42
+    assert calls == [1]
+
+
 def test_cmd_verify_repair_deep_dispatch(monkeypatch):
     monkeypatch.setattr(cli, "_with_pause", lambda fn: fn())
     calls = []

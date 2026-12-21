@@ -45,7 +45,6 @@ def _env_size(name, default):
 STOP = False
 MAX_ATTEMPTS = _env_int("CLONEGRAM_MAX_ATTEMPTS", 10)
 RETRY_SLEEP = _env_int("CLONEGRAM_RETRY_SLEEP", 300)
-PART_TIMEOUT = _env_int("CLONEGRAM_PART_TIMEOUT", 3 * 3600)
 STOP_GRACE = _env_float("CLONEGRAM_STOP_GRACE", 15.0)
 RAM_LIMIT = _env_size("CLONEGRAM_TMP_RAM_MAX", 1 << 30)
 MEM_RESERVE = 1536 << 20
@@ -220,6 +219,7 @@ def run(argv=None):
     args = parser.parse_args(argv)
 
     config.load_env_file()
+    part_timeout = config.part_timeout()
     if args.tmp_mode:
         os.environ["CLONEGRAM_TMP_MODE"] = args.tmp_mode
     tmp_mode = os.environ.get("CLONEGRAM_TMP_MODE", "auto")
@@ -241,12 +241,13 @@ def run(argv=None):
         return 1
 
     with WorkerLock():
-        with open(paths.PID, "w", encoding="utf-8") as f:
+        pid_path = paths.PID
+        with open(pid_path, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
 
         def _remove_pid():
             try:
-                os.remove(paths.PID)
+                os.remove(pid_path)
             except OSError:
                 pass
 
@@ -407,7 +408,7 @@ def run(argv=None):
                         dest,
                         p["thread_id"],
                         env,
-                        PART_TIMEOUT,
+                        part_timeout,
                         log_path,
                         dry_run=args.dry_run,
                         options=options,

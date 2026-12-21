@@ -5,11 +5,12 @@ import subprocess
 import sys
 import time
 
-from . import paths
+from . import config, paths
 
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
 SYSTEMD_STOP_TIMEOUT = 180
+PAUSE_MARGIN = 300
 
 
 def _process_stop_wait():
@@ -45,15 +46,66 @@ def tmux_active():
     return bool(r and r.returncode == 0)
 
 
+def _cmdline(pid_value):
+    try:
+        with open(f"/proc/{pid_value}/cmdline", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    return [part for part in raw.decode("utf-8", "replace").split("\0") if part]
+
+
+def is_worker_pid(pid_value):
+    args = _cmdline(pid_value)
+    if "worker" not in args:
+        return False
+    return any(
+        os.path.basename(arg) == "clonegram"
+        or (
+            os.path.basename(arg) == "__main__.py"
+            and os.path.basename(os.path.dirname(arg)) == "clonegram"
+        )
+        for arg in args
+    )
+
+
 def pid():
     try:
-        value = int(open(paths.PID, encoding="utf-8").read().strip())
-        return value if os.path.exists(f"/proc/{value}") else None
-    except Exception:
+        with open(paths.PID, encoding="utf-8") as f:
+            value = int(f.read().strip())
+    except (OSError, ValueError):
         return None
+    if value <= 0 or not is_worker_pid(value):
+        return None
+    return value
+
+
+def worker_tdl_pids(worker_pid=None):
+    value = worker_pid if worker_pid is not None else pid()
+    if not value:
+        return []
+    r = _run(["pgrep", "-P", str(value), "-x", "tdl"])
+    if not r or r.returncode != 0:
+        return []
+    pids = []
+    for token in (r.stdout or "").split():
+        if token.isdigit():
+            pids.append(int(token))
+    return pids
+
+
+def _pid_is_tdl(pid_value):
+    try:
+        with open(f"/proc/{pid_value}/comm", encoding="utf-8") as f:
+            return f.read().strip() == "tdl"
+    except OSError:
+        return False
 
 
 def tdl_running():
+    worker_pid = pid()
+    if worker_pid:
+        return bool(worker_tdl_pids(worker_pid))
     r = _run(["pgrep", "-x", "tdl"])
     return bool(r and r.returncode == 0)
 
@@ -217,8 +269,14 @@ def _paused_matches(worker_pid):
     return worker_pid is None or paused_pid == worker_pid
 
 
-def pause_and_wait(timeout=7200):
+def pause_timeout():
+    return config.part_timeout() + PAUSE_MARGIN
+
+
+def pause_and_wait(timeout=None):
     """Pausa ao fim do bloco; devolve True se estava rodando."""
+    if timeout is None:
+        timeout = pause_timeout()
     if not running():
         return False
     worker_pid = pid()
@@ -278,6 +336,7 @@ def stop():
             resume()
         return rc
     value = pid()
+    tdl_pids = worker_tdl_pids(value) if value else []
     if value:
         try:
             os.kill(value, signal.SIGTERM)
@@ -290,13 +349,20 @@ def stop():
     had_tmux = tmux_active()
     if had_tmux:
         _run(["tmux", "kill-session", "-t", SESSION])
-    if value or had_tmux:
-        # só mata tdl quando há um worker nosso identificado; evita pkill global
-        if tdl_running():
-            _run(["pkill", "-TERM", "-x", "tdl"])
-            time.sleep(1)
-            if tdl_running():
-                _run(["pkill", "-KILL", "-x", "tdl"])
+    if tdl_pids:
+        for tdl_pid in tdl_pids:
+            if _pid_is_tdl(tdl_pid):
+                try:
+                    os.kill(tdl_pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        time.sleep(1)
+        for tdl_pid in tdl_pids:
+            if _pid_is_tdl(tdl_pid):
+                try:
+                    os.kill(tdl_pid, signal.SIGKILL)
+                except OSError:
+                    pass
     resume()
     if value and os.path.exists(f"/proc/{value}"):
         return 1

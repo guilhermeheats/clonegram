@@ -1,4 +1,7 @@
+import signal
 from types import SimpleNamespace
+
+import pytest
 
 from clonegram import paths, service
 
@@ -27,6 +30,75 @@ def test_paused_matches_pid(tmp_path, monkeypatch):
     assert service._paused_matches(123) is False
 
 
+def test_pid_requires_clonegram_worker_cmdline(tmp_path, monkeypatch):
+    pid_path = tmp_path / "worker.pid"
+    pid_path.write_text("123", encoding="utf-8")
+    monkeypatch.setattr(paths, "PID", str(pid_path))
+    for cmdline in (
+        ["/usr/bin/python3", "-u", "-m", "clonegram", "worker"],
+        ["/usr/local/bin/clonegram", "worker"],
+        ["python3", "/opt/clonegram/__main__.py", "worker"],
+    ):
+        monkeypatch.setattr(service, "_cmdline", lambda value, c=cmdline: c)
+        assert service.pid() == 123
+    for cmdline in (
+        ["/usr/bin/python3", "-m", "clonegram", "tui"],
+        ["sleep", "123"],
+        [],
+    ):
+        monkeypatch.setattr(service, "_cmdline", lambda value, c=cmdline: c)
+        assert service.pid() is None
+    pid_path.write_text("invalido", encoding="utf-8")
+    assert service.pid() is None
+
+
+def test_worker_tdl_pids_and_tdl_running(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "pid", lambda: 123)
+
+    def fake_run(args, timeout=10):
+        calls.append(args)
+        if "-P" in args:
+            return _result(returncode=0, stdout="555\n777\n")
+        return _result(returncode=0)
+
+    monkeypatch.setattr(service, "_run", fake_run)
+    assert service.worker_tdl_pids(123) == [555, 777]
+    assert service.tdl_running() is True
+    assert calls == [
+        ["pgrep", "-P", "123", "-x", "tdl"],
+        ["pgrep", "-P", "123", "-x", "tdl"],
+    ]
+    calls.clear()
+    monkeypatch.setattr(service, "pid", lambda: None)
+    assert service.tdl_running() is True
+    assert calls == [["pgrep", "-x", "tdl"]]
+
+
+def test_pause_timeout_uses_part_timeout(monkeypatch):
+    monkeypatch.setenv("CLONEGRAM_PART_TIMEOUT", "60")
+    assert service.pause_timeout() == 360
+    monkeypatch.delenv("CLONEGRAM_PART_TIMEOUT")
+    assert service.pause_timeout() == 3 * 3600 + 300
+
+
+def test_pause_and_wait_default_uses_pause_timeout(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(service, "running", lambda: True)
+    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    monkeypatch.setattr(service, "request_pause", lambda: None)
+    monkeypatch.setattr(service, "pause_timeout", lambda: 0)
+    monkeypatch.setattr(
+        service.time,
+        "sleep",
+        lambda _: (_ for _ in ()).throw(AssertionError("não deveria dormir")),
+    )
+    with pytest.raises(TimeoutError):
+        service.pause_and_wait()
+
+
 def test_pause_and_wait_already_paused(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
     monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
@@ -38,22 +110,24 @@ def test_pause_and_wait_already_paused(tmp_path, monkeypatch):
     assert service.pause_and_wait(timeout=1) is True
 
 
-def test_stop_kills_tdl(monkeypatch):
+def test_stop_kills_captured_tdl_children(monkeypatch):
     calls = []
-    states = iter([True, False])
     monkeypatch.setattr(service, "systemd_active", lambda: False)
     monkeypatch.setattr(service, "pid", lambda: 99999999)
+    monkeypatch.setattr(service, "worker_tdl_pids", lambda value: [555])
     monkeypatch.setattr(service, "tmux_active", lambda: False)
-    monkeypatch.setattr(service, "tdl_running", lambda: next(states, False))
+    monkeypatch.setattr(service, "_pid_is_tdl", lambda value: True)
     monkeypatch.setattr(
-        service,
-        "_run",
-        lambda args, timeout=10: calls.append(args) or None,
+        service.os,
+        "kill",
+        lambda value, sig: calls.append(("kill", value, sig)),
     )
     monkeypatch.setattr(service.time, "sleep", lambda _: None)
     monkeypatch.setattr(service, "resume", lambda: None)
     assert service.stop() == 0
-    assert ["pkill", "-TERM", "-x", "tdl"] in calls
+    assert ("kill", 99999999, signal.SIGTERM) in calls
+    assert ("kill", 555, signal.SIGTERM) in calls
+    assert ("kill", 555, signal.SIGKILL) in calls
 
 
 def test_stop_without_own_worker_does_not_pkill(monkeypatch):
@@ -68,6 +142,20 @@ def test_stop_without_own_worker_does_not_pkill(monkeypatch):
     monkeypatch.setattr(service, "resume", lambda: None)
     assert service.stop() == 0
     assert calls == []
+
+
+def test_stop_tmux_without_pid_does_not_pkill_tdl(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "systemd_active", lambda: False)
+    monkeypatch.setattr(service, "pid", lambda: None)
+    monkeypatch.setattr(service, "tmux_active", lambda: True)
+    monkeypatch.setattr(
+        service, "_run", lambda args, timeout=10: calls.append(args) or None
+    )
+    monkeypatch.setattr(service, "resume", lambda: None)
+    assert service.stop() == 0
+    assert ["tmux", "kill-session", "-t", service.SESSION] in calls
+    assert not any(call and call[0] == "pkill" for call in calls)
 
 
 def test_start_rejects_active_tdl(monkeypatch):
