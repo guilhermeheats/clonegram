@@ -126,6 +126,11 @@ Nos Logs, `/` busca (case-insensitive), `n`/`N` vão para a próxima/anterior e
 `Esc` limpa a busca. O mouse seleciona abas e itens de ação, e a roda rola o
 log.
 
+O status é cacheado por `mtime_ns`/tamanho/inode do estado e do manifesto, então
+a TUI não relê o JSON inteiro a cada atualização. Estado inválido aparece como
+erro no Dashboard sem derrubar a TUI. Na prévia de bootstrap, respostas antigas
+são descartadas; cancelar uma ação que pausa o worker remove a pausa pendente.
+
 ### Performance do upload
 
 ```bash
@@ -204,7 +209,12 @@ O destino default é `~/Projects/Backups/clonegram-backup`. O backup gera
 `parts2/`, metadados e `full-raw.json` (opcional). A retenção default mantém os
 14 mais recentes. O timer systemd diário (`clonegram-backup.timer`, 03:00) só é
 habilitado quando o backup automático está ligado. `verify` confere `.sha256`,
-abre o tar e valida estado/manifesto.
+abre o tar e valida estado/manifesto, a existência de cada parte do manifesto em
+`parts2/` e a coerência dos blocos `done` com o manifesto. A criação também
+rejeita a origem se essas checagens falharem. Se o timer falhar ao salvar a
+configuração, `setup` e a TUI restauram o conjunto completo anterior de
+destino/retenção/full-raw (mantendo desabilitado quando a remoção do timer
+falha).
 
 Na TUI, **Ajustes → Backup** permite editar destino, automático, retenção e
 `full-raw`, salvar (`s`), executar agora (`r`) e ver o último backup/timer.

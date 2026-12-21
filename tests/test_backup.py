@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import io
 import json
 import os
 import tarfile
@@ -338,6 +339,94 @@ def test_setup_rolls_back_previous_enabled(tmp_path, monkeypatch):
         == 1
     )
     assert backup.load_settings()["enabled"] is True
+
+
+def test_setup_rolls_back_full_settings_on_timer_failure(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    previous = backup.save_settings(
+        {
+            "dir": str(tmp_path / "old"),
+            "enabled": False,
+            "keep": 7,
+            "include_raw": False,
+        }
+    )
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 1)
+    assert (
+        backup.setup(
+            dir=str(tmp_path / "new"),
+            enabled=True,
+            keep=3,
+            include_raw=True,
+        )
+        == 1
+    )
+    assert backup.load_settings() == previous
+
+
+def _write_archive(dest, state, manifest, members=None):
+    dest.mkdir(parents=True, exist_ok=True)
+    archive = dest / "clonegram-backup-20260101-000000.tar.gz"
+    entries = {
+        "forward-state.json": json.dumps(state).encode("utf-8"),
+        "parts2-manifest.json": json.dumps(manifest).encode("utf-8"),
+    }
+    entries.update(members or {})
+    with tarfile.open(archive, "w:gz") as tar:
+        directory = tarfile.TarInfo("parts2/")
+        directory.type = tarfile.DIRTYPE
+        tar.addfile(directory)
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    Path(str(archive) + ".sha256").write_text(
+        f"{digest}  {archive.name}\n", encoding="utf-8"
+    )
+    return archive
+
+
+def test_verify_reports_missing_manifest_part(tmp_path, capsys):
+    dest = tmp_path / "out"
+    _write_archive(dest, {}, [{"sid": 1, "name": "001.json"}])
+    assert backup.verify(settings=_settings(tmp_path, dir=str(dest))) == 1
+    err = capsys.readouterr().err
+    assert "parts2/1/001.json" in err
+    assert "ausente" in err
+
+
+def test_verify_rejects_state_done_without_manifest_or_divergent(tmp_path, capsys):
+    dest = tmp_path / "out1"
+    _write_archive(
+        dest,
+        {"2:001.json": {"status": "done"}},
+        [],
+        members={"parts2/2/001.json": b"{}"},
+    )
+    assert backup.verify(settings=_settings(tmp_path, dir=str(dest))) == 1
+    assert "estado done sem bloco no manifesto" in capsys.readouterr().err
+
+    dest2 = tmp_path / "out2"
+    _write_archive(
+        dest2,
+        {"1:001.json": {"status": "done", "count": 5, "bytes": 10}},
+        [{"sid": 1, "name": "001.json", "count": 1, "bytes": 10}],
+        members={"parts2/1/001.json": b"{}"},
+    )
+    assert backup.verify(settings=_settings(tmp_path, dir=str(dest2))) == 1
+    assert "estado done divergente do manifesto" in capsys.readouterr().err
+
+
+def test_run_rejects_missing_manifest_part_before_archiving(tmp_path):
+    src = _source(tmp_path)
+    (src / "parts2" / "100" / "001.json").unlink()
+    settings = _settings(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        backup.run(settings, source=src, now=1_700_000_000)
+    assert "ausente" in str(exc.value)
+    dest = Path(settings["dir"])
+    assert not dest.exists()
 
 
 def test_temp_archive_is_private_with_existing_dest(tmp_path, monkeypatch):

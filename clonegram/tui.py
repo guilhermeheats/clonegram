@@ -4,6 +4,7 @@ import json
 import locale
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -21,6 +22,14 @@ ACTION = [sys.executable, "-m", "clonegram"]
 BASE = paths.BASE
 MANIFEST = paths.MANIFEST
 LOG = paths.LOG
+PAUSING_COMMANDS = {
+    "bootstrap",
+    "verify-topic",
+    "repair-topic",
+    "deep-verify",
+    "reset-topic",
+    "retry",
+}
 
 TABS = [
     ("Dashboard", "dashboard"),
@@ -118,8 +127,34 @@ def tail_lines(n=3):
         return []
 
 
+def _error_status(error):
+    return {
+        "running": False,
+        "paused": False,
+        "pid": "",
+        "uptime": "",
+        "part": "",
+        "tmp": "",
+        "done": 0,
+        "done_bytes": 0,
+        "failed": 0,
+        "tune": "",
+        "tune_running": "",
+        "rate": 0,
+        "eta": 0,
+        "boot": "unknown",
+        "linger": None,
+        "worker_state": "",
+        "tail": [],
+        "error": error,
+    }
+
+
 def get_status():
-    st = collect_status()
+    try:
+        st = collect_status()
+    except (SystemExit, Exception) as exc:
+        return _error_status(str(exc) or exc.__class__.__name__)
     part = f"sid {st['sid']} parte {st['part']}" if st["sid"] else ""
     return {
         "running": st["running"],
@@ -139,6 +174,7 @@ def get_status():
         "linger": st.get("linger"),
         "worker_state": st.get("worker_state", ""),
         "tail": tail_lines() or ([st["last"]] if st["last"] else []),
+        "error": st.get("error", ""),
     }
 
 
@@ -386,8 +422,13 @@ def draw_dashboard(win, st, density, y, h, w):
 
     if h > tail_y - y + 1:
         safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
-        for i, line in enumerate(st["tail"][: max(0, h - (tail_y - y) - 1)]):
-            safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
+        row = tail_y
+        error = st.get("error", "")
+        if error:
+            safe_addstr(win, row, 2, f"ERRO: {error}", cp(2) | curses.A_BOLD)
+            row += 1
+        for i, line in enumerate(st["tail"][: max(0, h - (row - y) - 1)]):
+            safe_addstr(win, row + i, 2, line, curses.A_DIM)
 
 
 def draw_actions(win, title, actions, sel, y, h, w):
@@ -650,6 +691,7 @@ def choose(win, title, options):
 
 
 def run_action(win, title, argv):
+    was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     win.timeout(200)
     try:
         proc = subprocess.Popen(
@@ -685,6 +727,7 @@ def run_action(win, title, argv):
     lines = deque(maxlen=500)
     started = time.time()
     canceled = False
+    cancel_at = None
     finished = False
     while not finished:
         try:
@@ -698,6 +741,8 @@ def run_action(win, title, argv):
             pass
         if proc.poll() is not None:
             finished = True
+        if canceled and proc.poll() is None and time.time() - cancel_at > 5:
+            proc.kill()
 
         win.erase()
         screen_header(win, title)
@@ -722,14 +767,20 @@ def run_action(win, title, argv):
         ch = win.getch()
         if ch == curses.KEY_RESIZE:
             continue
-        if ch == 3 and proc.poll() is None:
-            proc.terminate()
+        if ch == 3 and proc.poll() is None and not canceled:
             canceled = True
+            cancel_at = time.time()
+            try:
+                proc.send_signal(signal.SIGINT)
+            except (AttributeError, OSError):
+                proc.terminate()
 
     try:
         proc.wait(timeout=3)
     except Exception:
         proc.kill()
+    if canceled and argv and argv[0] in PAUSING_COMMANDS and not was_paused:
+        service.resume()
     time.sleep(0.2)
     try:
         while True:
@@ -1014,22 +1065,12 @@ def backup_screen(win):
                 elif sel == 3:
                     settings["include_raw"] = not settings["include_raw"]
             elif ch == ord("s"):
-                previous_enabled = backup.load_settings()["enabled"]
                 try:
-                    settings = backup.save_settings(settings)
+                    settings, rc = backup.save_with_timer(settings, quiet=True)
                 except OSError as exc:
                     message = f"erro ao salvar: {exc}"
                     continue
-                try:
-                    rc = backup.apply_timer(settings, quiet=True)
-                except Exception:
-                    rc = 1
                 if rc != 0:
-                    settings["enabled"] = previous_enabled
-                    try:
-                        settings = backup.save_settings(settings)
-                    except OSError:
-                        pass
                     message = f"salvo; timer falhou ({rc})"
                 else:
                     message = "salvo; timer aplicado"
@@ -1111,6 +1152,20 @@ def _bootstrap_apply(win, target, split, preview, content_aware=True):
     run_action(win, "bootstrap", argv)
 
 
+def _preview_results(results, request_id):
+    latest = None
+    arrived = False
+    while True:
+        try:
+            rid, result = results.get_nowait()
+        except queue.Empty:
+            break
+        if rid == request_id:
+            latest = result
+            arrived = True
+    return latest, arrived
+
+
 def bootstrap_screen(win):
     split = True
     size_num = "2"
@@ -1119,28 +1174,33 @@ def bootstrap_screen(win):
     sel = 0
     preview = None
     computing = False
+    request_id = 0
     results = queue.Queue()
 
     def start_preview():
-        nonlocal computing
+        nonlocal computing, request_id
+        request_id += 1
+        current = request_id
         computing = True
         target = f"{size_num}{unit}"
-        threading.Thread(
-            target=lambda: results.put(
-                _bootstrap_preview(target, split, content_aware)
-            ),
-            daemon=True,
-        ).start()
+        args = (target, split, content_aware)
+
+        def run_preview():
+            try:
+                result = _bootstrap_preview(*args)
+            except Exception as exc:
+                result = {"error": str(exc)}
+            results.put((current, result))
+
+        threading.Thread(target=run_preview, daemon=True).start()
 
     start_preview()
     try:
         while True:
-            while True:
-                try:
-                    preview = results.get_nowait()
-                    computing = False
-                except queue.Empty:
-                    break
+            result, arrived = _preview_results(results, request_id)
+            if arrived:
+                preview = result
+                computing = False
             win.erase()
             h, w = screen_size(win)
             screen_header(win, "Bootstrap / blocos")
@@ -1342,7 +1402,10 @@ def main(win):
     while True:
         if toast_text and time.time() > toast_until:
             toast_text = ""
-        st = get_status()
+        try:
+            st = get_status()
+        except (SystemExit, Exception) as exc:
+            st = _error_status(str(exc) or exc.__class__.__name__)
         try:
             draw_ui(
                 win,

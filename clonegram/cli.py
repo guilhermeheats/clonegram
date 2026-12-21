@@ -29,11 +29,13 @@ from . import (
 )
 from .state import is_done, valid_worker_state
 from .state import load as load_state
+from .state import stamp as state_stamp
 from .telegram.bot import Bot
 
 HOME = os.path.expanduser("~")
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
+_STATUS_CACHE = {}
 
 
 def _run(args, timeout=10):
@@ -58,6 +60,32 @@ def _valid_json(path):
         return True
     except Exception:
         return False
+
+
+def _cached_json(path, default):
+    current = state_stamp(path)
+    if current is None:
+        return _json(path, default)
+    key = ("json", os.path.abspath(path))
+    cached = _STATUS_CACHE.get(key)
+    if cached and cached[0] == current and cached[1] is _json:
+        return cached[2]
+    data = _json(path, default)
+    _STATUS_CACHE[key] = (current, _json, data)
+    return data
+
+
+def _cached_state(path):
+    current = state_stamp(path)
+    if current is None:
+        return load_state(path)
+    key = ("state", os.path.abspath(path))
+    cached = _STATUS_CACHE.get(key)
+    if cached and cached[0] == current and cached[1] is load_state:
+        return cached[2]
+    data = load_state(path)
+    _STATUS_CACHE[key] = (current, load_state, data)
+    return data
 
 
 def _pid():
@@ -121,12 +149,23 @@ def _tdl_info():
 
 
 def collect_status():
-    state = load_state(paths.STATE)
-    manifest = _json(paths.MANIFEST, [])
+    state_error = ""
+    try:
+        state = _cached_state(paths.STATE)
+    except (SystemExit, OSError, ValueError) as exc:
+        state = {}
+        state_error = str(exc) or "estado inválido"
+        if state_error.startswith("erro: "):
+            state_error = state_error[len("erro: ") :]
+    if not isinstance(state, dict):
+        state = {}
+        if not state_error:
+            state_error = "estado inválido (esperado objeto)"
+    manifest = _cached_json(paths.MANIFEST, [])
     if not isinstance(manifest, list):
         manifest = []
     worker_state = valid_worker_state(
-        _json(paths.WORKER_STATE, {}),
+        _cached_json(paths.WORKER_STATE, {}),
         paths.MANIFEST,
     )
 
@@ -186,7 +225,7 @@ def collect_status():
     tune_running = latest["tune"] if latest else ""
     tune_block = f"sid={latest.get('sid')} part={latest.get('part')}" if latest else ""
 
-    return {
+    result = {
         "running": running,
         "paused": paused,
         "manager": manager,
@@ -211,12 +250,20 @@ def collect_status():
         "boot": service.is_enabled_cached(),
         "linger": service.linger_enabled_cached(),
     }
+    if state_error:
+        result["error"] = state_error
+    return result
 
 
 def cmd_status(args):
     st = collect_status()
     if args.json:
         print(json.dumps(st, ensure_ascii=False))
+        if st.get("error"):
+            return 1
+    elif st.get("error"):
+        print(f"erro: {st['error']}", file=sys.stderr)
+        return 1
     else:
         if st["running"]:
             extra = f", há {st['uptime']}" if st["uptime"] else ""
@@ -481,9 +528,21 @@ def cmd_resume(_args):
 
 
 def _with_pause(fn):
-    paused = service.pause_and_wait()
+    paused = False
+    was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     try:
+        paused = service.pause_and_wait()
         return fn()
+    except TimeoutError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        if not was_paused:
+            service.resume()
+        return 1
+    except KeyboardInterrupt:
+        print("cancelado", file=sys.stderr)
+        if not paused and not was_paused:
+            service.resume()
+        return 130
     finally:
         if paused:
             service.resume()
@@ -508,7 +567,12 @@ def cmd_reset(args):
         paused = service.pause_and_wait()
     except TimeoutError as exc:
         print(f"erro: {exc}", file=sys.stderr)
+        service.resume()
         return 1
+    except KeyboardInterrupt:
+        print("cancelado", file=sys.stderr)
+        service.resume()
+        return 130
     try:
         return reset.run(args.sid, args.yes, getattr(args, "force", False))
     finally:

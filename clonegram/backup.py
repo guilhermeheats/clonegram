@@ -17,6 +17,7 @@ from pathlib import Path
 from . import __version__ as VERSION
 from . import paths, systemd_units
 from .atomic import atomic_write_json
+from .state import part_matches
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(HOME, ".config/clonegram")
@@ -120,6 +121,54 @@ def _validate_json(path):
     return data
 
 
+def _validate_consistency(manifest, state, exists):
+    if not isinstance(manifest, list):
+        raise SystemExit("erro: parts2-manifest.json inválido: esperado lista")
+    if not isinstance(state, dict):
+        raise SystemExit("erro: forward-state.json inválido: esperado objeto")
+    parts = {}
+    missing = []
+    for entry in manifest:
+        if not isinstance(entry, dict):
+            raise SystemExit("erro: parts2-manifest.json inválido: item não é objeto")
+        sid = entry.get("sid")
+        name = entry.get("name")
+        if sid is None or not isinstance(name, str) or not name:
+            raise SystemExit("erro: parts2-manifest.json inválido: item sem sid/name")
+        parts[f"{sid}:{name}"] = entry
+        arcname = f"{PARTS_DIR}/{sid}/{name}"
+        if not exists(arcname):
+            missing.append(arcname)
+    if missing:
+        extra = f" (e mais {len(missing) - 5})" if len(missing) > 5 else ""
+        raise SystemExit(
+            f"erro: {len(missing)} arquivo(s) de parte ausente(s): "
+            f"{', '.join(missing[:5])}{extra}"
+        )
+    orphan = []
+    divergent = []
+    for key, rec in state.items():
+        if not isinstance(rec, dict) or rec.get("status") != "done":
+            continue
+        part = parts.get(key)
+        if part is None:
+            orphan.append(key)
+        elif not part_matches(rec, part):
+            divergent.append(key)
+    if orphan:
+        extra = f" (e mais {len(orphan) - 5})" if len(orphan) > 5 else ""
+        raise SystemExit(
+            f"erro: estado done sem bloco no manifesto: {len(orphan)}: "
+            f"{', '.join(sorted(orphan)[:5])}{extra}"
+        )
+    if divergent:
+        extra = f" (e mais {len(divergent) - 5})" if len(divergent) > 5 else ""
+        raise SystemExit(
+            f"erro: estado done divergente do manifesto: {len(divergent)}: "
+            f"{', '.join(sorted(divergent)[:5])}{extra}"
+        )
+
+
 def _check_source(source, include_raw):
     source = Path(source)
     for name in REQUIRED_FILES:
@@ -131,8 +180,13 @@ def _check_source(source, include_raw):
     files.extend(name for name in OPTIONAL_FILES if (source / name).is_file())
     if include_raw and (source / RAW_FILE).is_file():
         files.append(RAW_FILE)
-    _validate_json(source / "forward-state.json")
-    _validate_json(source / "parts2-manifest.json")
+    state = _validate_json(source / "forward-state.json")
+    manifest = _validate_json(source / "parts2-manifest.json")
+    _validate_consistency(
+        manifest,
+        state,
+        lambda name: (source / name).is_file(),
+    )
     return files
 
 
@@ -154,19 +208,25 @@ def _forbidden(name):
 def _verify_archive(path, files=None):
     try:
         with tarfile.open(path, "r:gz") as tar:
-            names = tar.getnames()
+            members = {member.name: member for member in tar.getmembers()}
+            names = list(members)
+            parsed = {}
             for name in ("forward-state.json", "parts2-manifest.json"):
-                if name not in names:
+                member = members.get(name)
+                if member is None or not member.isfile():
                     raise SystemExit(f"erro: archive sem {name}")
-                member = tar.extractfile(name)
-                if member is None:
+                content = tar.extractfile(member)
+                if content is None:
                     raise SystemExit(f"erro: archive sem {name}")
                 try:
-                    data = json.loads(member.read())
+                    parsed[name] = json.loads(content.read())
                 except ValueError as exc:
                     raise SystemExit(f"erro: {name} inválido no archive: {exc}")
-                if not isinstance(data, (dict, list)):
-                    raise SystemExit(f"erro: {name} inválido no archive")
+            _validate_consistency(
+                parsed["parts2-manifest.json"],
+                parsed["forward-state.json"],
+                lambda name: name in members and members[name].isfile(),
+            )
     except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         raise SystemExit(f"erro: archive inválido: {exc}") from None
     if not any(name.startswith("parts2/") for name in names):
@@ -493,6 +553,28 @@ def apply_timer(settings=None, quiet=False):
     return uninstall_timer(quiet=quiet)
 
 
+def save_with_timer(values, quiet=False):
+    previous = load_settings()
+    settings = save_settings(values)
+    try:
+        if quiet:
+            rc = apply_timer(settings, quiet=True)
+        else:
+            rc = apply_timer(settings)
+    except Exception:
+        rc = 1
+    if rc != 0:
+        rollback = dict(previous)
+        if not settings["enabled"]:
+            rollback["enabled"] = False
+        try:
+            save_settings(rollback)
+        except OSError:
+            pass
+        return rollback, rc
+    return settings, rc
+
+
 def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False):
     current = load_settings()
     interactive = sys.stdin.isatty() and not assume_yes
@@ -532,7 +614,7 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
                 include_raw = current["include_raw"]
         else:
             include_raw = current["include_raw"]
-    settings = save_settings(
+    settings, rc = save_with_timer(
         {
             "dir": dir,
             "enabled": enabled,
@@ -546,19 +628,12 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
         f"keep={settings['keep']} full-raw="
         f"{'sim' if settings['include_raw'] else 'não'}"
     )
-    rc = apply_timer(settings)
-    if rc != 0 and settings["enabled"]:
-        save_settings({"enabled": current["enabled"]})
     return rc
 
 
 def set_enabled(value):
-    previous = load_settings()["enabled"]
-    settings = save_settings({"enabled": bool(value)})
-    rc = apply_timer(settings)
+    _, rc = save_with_timer({"enabled": bool(value)})
     if rc != 0:
-        if value:
-            save_settings({"enabled": previous})
         return rc
     print(f"backup automático: {'habilitado' if value else 'desabilitado'}")
     return 0
