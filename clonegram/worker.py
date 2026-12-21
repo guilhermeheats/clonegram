@@ -243,7 +243,6 @@ def run(argv=None):
     args = parser.parse_args(argv)
 
     config.load_env_file()
-    logs.rotate_run_log()
     part_timeout = config.part_timeout()
     if args.tmp_mode:
         os.environ["CLONEGRAM_TMP_MODE"] = args.tmp_mode
@@ -266,6 +265,7 @@ def run(argv=None):
         return 1
 
     with WorkerLock():
+        logs.rotate_run_log()
         pid_path = paths.PID
         with open(pid_path, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))

@@ -774,6 +774,20 @@ def test_worker_rotates_run_log_on_start(tmp_path):
     assert rotated.stat().st_size == len(big)
 
 
+def test_worker_lock_conflict_does_not_rotate_log(tmp_path):
+    env, _ = setup(tmp_path)
+    log_path = tmp_path / "forward-run.log"
+    big = b"x" * ((5 << 20) + 1)
+    log_path.write_bytes(big)
+    lock_path = tmp_path / "worker.lock"
+    with open(lock_path, "w", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        res = run(env, "--once")
+    assert res.returncode == 75
+    assert log_path.read_bytes() == big
+    assert not (tmp_path / "forward-run.log.1").exists()
+
+
 def test_worker_missing_manifest_preserves_state(tmp_path):
     env, _ = setup(tmp_path)
     (tmp_path / "worker-state.json").write_text(

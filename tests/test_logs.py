@@ -118,6 +118,24 @@ def test_rotate_run_log_missing_and_invalid_options(tmp_path):
     assert logs.rotate_run_log(str(path), max_bytes=10, keep=0) is False
 
 
+def test_rotate_run_log_preserves_backups_on_copy_failure(tmp_path, monkeypatch):
+    path = tmp_path / "forward-run.log"
+    path.write_bytes(b"current" * 10)
+    for index, content in enumerate((b"one", b"two", b"three"), start=1):
+        (tmp_path / f"forward-run.log.{index}").write_bytes(content)
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(logs.shutil, "copyfileobj", fail)
+    assert logs.rotate_run_log(str(path), max_bytes=10, keep=3) is False
+    assert path.read_bytes() == b"current" * 10
+    assert (tmp_path / "forward-run.log.1").read_bytes() == b"one"
+    assert (tmp_path / "forward-run.log.2").read_bytes() == b"two"
+    assert (tmp_path / "forward-run.log.3").read_bytes() == b"three"
+    assert not (tmp_path / "forward-run.log.1.tmp").exists()
+
+
 def test_install_uninstall_timer(tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))

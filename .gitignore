@@ -4,6 +4,9 @@ chats.json
 chats.err
 *.tmp
 *.log
+*.log.*
+alert-state.json.lock
+forward-logs.lock
 
 # mapeamentos e estado do clone
 source-topics.json

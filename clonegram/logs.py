@@ -51,15 +51,15 @@ def rotate_run_log(path=None, max_bytes=None, keep=None):
         return False
     tmp = f"{path}.1.tmp"
     try:
-        for index in range(keep - 1, 0, -1):
-            source = f"{path}.{index}"
-            if os.path.exists(source):
-                os.replace(source, f"{path}.{index + 1}")
         with open(path, "rb") as source, open(tmp, "wb") as target:
             shutil.copyfileobj(source, target, 1 << 20)
             target.flush()
             os.fsync(target.fileno())
         os.chmod(tmp, stat.st_mode & 0o777)
+        for index in range(keep - 1, 0, -1):
+            source = f"{path}.{index}"
+            if os.path.exists(source):
+                os.replace(source, f"{path}.{index + 1}")
         os.replace(tmp, f"{path}.1")
         with open(path, "r+b") as handle:
             handle.truncate(0)

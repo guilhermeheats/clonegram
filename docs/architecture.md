@@ -209,9 +209,9 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 - Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
   log mais recente de `forward-logs/`.
 - `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.
-- `alert check` e `prune-logs` usam `flock` não bloqueante
-  (`alert-state.json.lock` e `forward-logs.lock`) para evitar execuções
-  concorrentes; o segundo processo retorna erro amigável.
+- `alert check` e `prune-logs` (quando não `--dry-run`) usam `flock` não
+  bloqueante (`alert-state.json.lock` e `forward-logs.lock`) para evitar
+  execuções concorrentes; o segundo processo retorna erro amigável.
 - Erros do `Bot` redigem o token (`***`/`bot***`) antes de expor descrições.
 
 ## Backup
