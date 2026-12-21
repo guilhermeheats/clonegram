@@ -9,6 +9,7 @@ from collections import deque
 
 from . import config, paths, service, systemd_units
 from .atomic import atomic_write_json
+from .lock import FileLock
 from .state import load as load_state
 from .state import valid_worker_state
 from .telegram.bot import Bot
@@ -212,44 +213,55 @@ def _systemctl(*args):
 
 def check(dry_run=False):
     config.load_env_file()
-    now = int(time.time())
-    snap = snapshot(now)
-    prev = load_state_file()
-    rules = evaluate(snap, prev, now)
-    text = format_message(snap, rules) if rules else "sem alertas"
-    if dry_run:
-        print(text)
-        return 0
-
-    new_state = {
-        "last": {
-            "failed": snap["failed"],
-            "done": snap["done"],
-            "done_ts": snap["done_ts"],
-        },
-        "sent": dict(prev.get("sent", {})),
-        "active": conditions(snap, now),
-    }
-    if rules:
-        chat = config.alert_chat_id()
-        thread = config.alert_thread_id()
-        if not chat:
-            print("aviso: chat de alerta não configurado; alerta não enviado")
+    lock = FileLock(paths.ALERT_STATE + ".lock")
+    if not dry_run and not lock.acquire():
+        if lock.busy:
+            print("erro: outro alert check em execução", file=sys.stderr)
+        else:
+            print(f"erro: lock do alerta: {lock.error}", file=sys.stderr)
+        return 1
+    try:
+        now = int(time.time())
+        snap = snapshot(now)
+        prev = load_state_file()
+        rules = evaluate(snap, prev, now)
+        text = format_message(snap, rules) if rules else "sem alertas"
+        if dry_run:
+            print(text)
             return 0
-        bot = Bot.from_file(paths.BOT_TOKEN, chat)
-        result = bot.send_message(text, chat_id=chat, thread_id=thread or None)
-        if not result.get("ok"):
-            print(
-                f"erro: sendMessage: {result.get('description')}",
-                file=sys.stderr,
-            )
-            return 1
-        for rule in rules:
-            if rule in COOLDOWNS:
-                new_state["sent"][rule] = now
-        print("alerta enviado: " + ", ".join(rules))
-    save_state_file(new_state)
-    return 0
+
+        new_state = {
+            "last": {
+                "failed": snap["failed"],
+                "done": snap["done"],
+                "done_ts": snap["done_ts"],
+            },
+            "sent": dict(prev.get("sent", {})),
+            "active": conditions(snap, now),
+        }
+        if rules:
+            chat = config.alert_chat_id()
+            thread = config.alert_thread_id()
+            if not chat:
+                print("aviso: chat de alerta não configurado; alerta não enviado")
+                return 0
+            bot = Bot.from_file(paths.BOT_TOKEN, chat)
+            result = bot.send_message(text, chat_id=chat, thread_id=thread or None)
+            if not result.get("ok"):
+                print(
+                    f"erro: sendMessage: {result.get('description')}",
+                    file=sys.stderr,
+                )
+                return 1
+            for rule in rules:
+                if rule in COOLDOWNS:
+                    new_state["sent"][rule] = now
+            print("alerta enviado: " + ", ".join(rules))
+        save_state_file(new_state)
+        return 0
+    finally:
+        if not dry_run:
+            lock.release()
 
 
 def test():

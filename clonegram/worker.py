@@ -8,7 +8,7 @@ import signal
 import time
 from collections import deque
 
-from . import config, paths, service, sizes, tuning
+from . import config, logs, paths, service, sizes, tuning
 from .lock import WorkerLock
 from .state import is_done
 from .state import load as load_state
@@ -243,6 +243,7 @@ def run(argv=None):
     args = parser.parse_args(argv)
 
     config.load_env_file()
+    logs.rotate_run_log()
     part_timeout = config.part_timeout()
     if args.tmp_mode:
         os.environ["CLONEGRAM_TMP_MODE"] = args.tmp_mode
@@ -541,6 +542,7 @@ def run(argv=None):
                     f"{done_bytes / 1024**3:.1f}GiB ETA {eta_h:.0f}h",
                     flush=True,
                 )
+                logs.rotate_run_log()
 
                 if rc != 0:
                     attempts = p["attempts"] + 1

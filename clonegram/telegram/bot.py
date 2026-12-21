@@ -1,7 +1,20 @@
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
+
+TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+
+def redact_token(text, token=None):
+    text = str(text or "")
+    if token:
+        text = text.replace(token, "***")
+        encoded = urllib.parse.quote(token, safe="")
+        if encoded != token:
+            text = text.replace(encoded, "***")
+    return TOKEN_RE.sub("bot***", text)
 
 
 class Bot:
@@ -15,6 +28,9 @@ class Bot:
         with open(path, encoding="utf-8") as f:
             return cls(f.read(), chat_id)
 
+    def _redact(self, text):
+        return redact_token(text, self.token)
+
     def call(self, method, params=None):
         data = urllib.parse.urlencode(params or {}).encode()
         url = f"https://api.telegram.org/bot{self.token}/{method}"
@@ -24,11 +40,14 @@ class Bot:
                 return json.loads(resp.read().decode())
         except urllib.error.HTTPError as e:
             try:
-                return json.loads(e.read().decode())
+                result = json.loads(e.read().decode())
             except Exception:
                 return {"ok": False, "description": "http error"}
+            if isinstance(result, dict) and "description" in result:
+                result["description"] = self._redact(result.get("description"))
+            return result
         except Exception as e:
-            return {"ok": False, "description": str(e)}
+            return {"ok": False, "description": self._redact(str(e))}
 
     def get_me(self):
         return self.call("getMe")

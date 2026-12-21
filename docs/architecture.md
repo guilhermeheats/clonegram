@@ -48,12 +48,12 @@ Resta apenas o template do unit em `scripts/clonegram.service`.
 
 1. `tdl chat export --all --raw` → `full-raw.json` (ou reaproveita existente).
 2. `tdl chat ls -o json` → `chats.json` → `source-topics.json`.
-3. `signatures.build` → `signatures.json`.
-4. `partition.scan` + `write_parts` → `parts2/` + `parts2-manifest.json`.
-5. `partition.add_max_bytes` → `max_bytes` por bloco (maior arquivo/foto).
-6. `partition.topics_manifest` → `topics-manifest.json`.
-7. `topics.create` → `dest-topics.json` (thread_id por tópico).
-8. `worker` inicia.
+3. `signatures.build` → `signatures.json` (streaming do raw).
+4. `partition.scan` + `partition.build_parts`/`write_built_parts` →
+   `parts2/` + `parts2-manifest.json` (cada bloco já recebe `max_bytes`).
+5. `partition.topics_manifest` → `topics-manifest.json`.
+6. `topics.create` → `dest-topics.json` (thread_id por tópico).
+7. `worker` inicia.
 
 Os exports gravam em arquivo temporário no mesmo diretório (modo preservado ou
 `0600` para novo) e só substituem `full-raw.json`/`chats.json` após
@@ -171,6 +171,9 @@ tamanho conhecido é usado no packing do bloco.
   `MemAvailable >= max_bytes + 1,5 GiB` e espaço em `/dev/shm` → tmpfs; senão
   disco. `tmpfs` estrito considera também `bytes` total do bloco.
 - **Limpeza**: `tdl_*` órfãos no startup e após cancelamento de bloco.
+- **Log**: `forward-run.log` é rotacionado pelo worker no startup e após cada
+  bloco quando atinge 5 MiB (copytruncate, preservando o fd do systemd),
+  mantendo até 3 backups `forward-run.log.1..3`.
 
 ## systemd
 
@@ -206,6 +209,10 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 - Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
   log mais recente de `forward-logs/`.
 - `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.
+- `alert check` e `prune-logs` usam `flock` não bloqueante
+  (`alert-state.json.lock` e `forward-logs.lock`) para evitar execuções
+  concorrentes; o segundo processo retorna erro amigável.
+- Erros do `Bot` redigem o token (`***`/`bot***`) antes de expor descrições.
 
 ## Backup
 

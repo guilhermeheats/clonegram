@@ -1,11 +1,15 @@
 import os
+import shutil
 import subprocess
 import sys
 import time
 
 from . import paths, systemd_units
+from .lock import FileLock
 
 DEFAULT_DAYS = 3
+DEFAULT_RUN_LOG_MAX_BYTES = 5 << 20
+DEFAULT_RUN_LOG_KEEP = 3
 HOME = os.path.expanduser("~")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,10 +36,45 @@ def _log_entries():
     return files
 
 
-def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
-    if days < 1:
-        print("erro: --days deve ser >= 1", file=sys.stderr)
-        return 2
+def rotate_run_log(path=None, max_bytes=None, keep=None):
+    """Rotaciona forward-run.log com copytruncate preservando o fd do systemd."""
+    path = path or paths.LOG
+    max_bytes = DEFAULT_RUN_LOG_MAX_BYTES if max_bytes is None else max_bytes
+    keep = DEFAULT_RUN_LOG_KEEP if keep is None else keep
+    if max_bytes <= 0 or keep < 1:
+        return False
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    if stat.st_size < max_bytes:
+        return False
+    tmp = f"{path}.1.tmp"
+    try:
+        for index in range(keep - 1, 0, -1):
+            source = f"{path}.{index}"
+            if os.path.exists(source):
+                os.replace(source, f"{path}.{index + 1}")
+        with open(path, "rb") as source, open(tmp, "wb") as target:
+            shutil.copyfileobj(source, target, 1 << 20)
+            target.flush()
+            os.fsync(target.fileno())
+        os.chmod(tmp, stat.st_mode & 0o777)
+        os.replace(tmp, f"{path}.1")
+        with open(path, "r+b") as handle:
+            handle.truncate(0)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def _prune(days, assume_yes, dry_run):
     files = _log_entries()
     if not files:
         print("nada a remover")
@@ -76,6 +115,26 @@ def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
             print(f"erro: {path}: {exc}", file=sys.stderr)
     print(f"removidos={removed} liberado={freed / 1024**2:.1f} MiB")
     return 0 if removed == len(targets) else 1
+
+
+def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
+    if days < 1:
+        print("erro: --days deve ser >= 1", file=sys.stderr)
+        return 2
+    if dry_run:
+        return _prune(days, assume_yes, dry_run=True)
+    lock_path = paths.LOG_DIR.rstrip(os.sep) + ".lock"
+    lock = FileLock(lock_path)
+    if not lock.acquire():
+        if lock.busy:
+            print("erro: outro prune-logs em execução", file=sys.stderr)
+        else:
+            print(f"erro: lock do prune-logs: {lock.error}", file=sys.stderr)
+        return 1
+    try:
+        return _prune(days, assume_yes, dry_run=False)
+    finally:
+        lock.release()
 
 
 def _run(args, timeout=30):
