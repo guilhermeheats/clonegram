@@ -7,7 +7,7 @@ import signal
 import time
 from collections import deque
 
-from . import config, paths, service, tuning
+from . import config, paths, service, sizes, tuning
 from .lock import WorkerLock
 from .state import load as load_state
 from .state import save as save_state
@@ -21,16 +21,41 @@ def _env_int(name, default):
         return default
 
 
+def _env_float(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_size(name, default):
+    raw = os.environ.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        return sizes.parse_size(raw)
+    except ValueError:
+        return default
+
+
 STOP = False
 MAX_ATTEMPTS = _env_int("CLONEGRAM_MAX_ATTEMPTS", 10)
 RETRY_SLEEP = _env_int("CLONEGRAM_RETRY_SLEEP", 300)
 PART_TIMEOUT = _env_int("CLONEGRAM_PART_TIMEOUT", 3 * 3600)
-RAM_LIMIT = 100 << 20
+STOP_GRACE = _env_float("CLONEGRAM_STOP_GRACE", 15.0)
+RAM_LIMIT = _env_size("CLONEGRAM_TMP_RAM_MAX", 1 << 30)
 MEM_RESERVE = 1536 << 20
 TMP_MARGIN = 32 << 20
 
 
-def choose_tmp(mode, max_bytes, shm_free, mem_available, block_bytes=None):
+def choose_tmp(
+    mode,
+    max_bytes,
+    shm_free,
+    mem_available,
+    block_bytes=None,
+    ram_limit=None,
+):
     """Decide entre RAM e disco e sinaliza tmpfs insuficiente.
 
     Retorna (use_ram, insufficient).
@@ -41,9 +66,10 @@ def choose_tmp(mode, max_bytes, shm_free, mem_available, block_bytes=None):
     if mode in ("tmpfs", "ram"):
         required = max(max_bytes, block_bytes or 0)
         return True, shm_free < required + TMP_MARGIN
+    limit = RAM_LIMIT if ram_limit is None else ram_limit
     use = (
-        max_bytes <= RAM_LIMIT
-        and mem_available >= MEM_RESERVE
+        max_bytes <= limit
+        and mem_available >= max_bytes + MEM_RESERVE
         and shm_free >= max_bytes + TMP_MARGIN
     )
     return use, False
@@ -327,6 +353,8 @@ def run(argv=None):
                         log_path,
                         dry_run=args.dry_run,
                         options=options,
+                        cancel=lambda: STOP,
+                        cancel_grace=STOP_GRACE,
                     )
                 except OSError as exc:
                     rc, timed_out = 127, False
@@ -351,6 +379,14 @@ def run(argv=None):
                     )
                     print("dry-run concluído; nenhum estado gravado", flush=True)
                     return 0
+
+                if STOP and rc != 0:
+                    print(
+                        "parada solicitada; bloco interrompido e será refeito",
+                        flush=True,
+                    )
+                    clean_tmp()
+                    break
 
                 errors = 0
                 text = ""

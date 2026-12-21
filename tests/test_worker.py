@@ -1,8 +1,10 @@
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from clonegram.worker import _env_int, build_queue, part_matches
@@ -289,6 +291,51 @@ def test_worker_env_file_part_timeout(tmp_path):
     state = json.loads((tmp_path / "forward-state.json").read_text())
     assert state["100:001.json"]["timeout"] is True
     assert state["100:001.json"]["exit"] == 124
+
+
+def test_worker_stop_cancels_active_block_without_state(tmp_path):
+    env, marker = setup(tmp_path, body="exec sleep 30")
+    env["CLONEGRAM_MAX_ATTEMPTS"] = "5"
+    env["CLONEGRAM_PART_TIMEOUT"] = "60"
+    env["CLONEGRAM_STOP_GRACE"] = "0.2"
+    initial = {
+        "100:001.json": {
+            "status": "failed",
+            "attempts": 2,
+            "sid": 100,
+            "part": 1,
+        }
+    }
+    (tmp_path / "forward-state.json").write_text(json.dumps(initial), encoding="utf-8")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "clonegram", "worker", "--once"],
+        cwd=str(ROOT),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    deadline = time.time() + 10
+    while time.time() < deadline and not marker.exists():
+        time.sleep(0.05)
+    assert marker.exists()
+    started = time.monotonic()
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=10)
+    elapsed = time.monotonic() - started
+    assert proc.returncode == 0, out
+    assert elapsed < 5, out
+    assert "interrompido" in out
+    assert json.loads((tmp_path / "forward-state.json").read_text()) == initial
+
+
+def test_worker_tmp_ram_max_env_limits_tmpfs(tmp_path):
+    env, _ = setup(tmp_path)
+    env["CLONEGRAM_TMP_RAM_MAX"] = "1"
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    assert state["100:001.json"]["tmp"] == "disk"
 
 
 def test_worker_dry_run_fails_when_tdl_fails(tmp_path):

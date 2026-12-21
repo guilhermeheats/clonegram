@@ -1,4 +1,6 @@
+import os
 import subprocess
+import time
 
 from clonegram.telegram import tdl
 
@@ -77,3 +79,26 @@ def test_auth_error_line():
     assert tdl.auth_error_line("AUTH_KEY_UNREGISTERED") == "AUTH_KEY_UNREGISTERED"
     assert tdl.auth_error_line("erro qualquer") == ""
     assert tdl.auth_error_line("") == ""
+
+
+def test_forward_cancels_active_process_group(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_tdl = bin_dir / "tdl"
+    fake_tdl.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+    fake_tdl.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    started = time.monotonic()
+    rc, timed_out = tdl.forward(
+        "part.json",
+        "999",
+        7,
+        os.environ.copy(),
+        30,
+        str(tmp_path / "log"),
+        cancel=lambda: time.monotonic() - started >= 0.2,
+        cancel_grace=0.5,
+    )
+    assert timed_out is False
+    assert rc != 0
+    assert time.monotonic() - started < 5
