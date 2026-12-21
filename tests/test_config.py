@@ -11,6 +11,16 @@ def test_int_env(monkeypatch):
     assert config.dest_id() == 0
 
 
+def test_part_timeout_default_and_invalid(monkeypatch):
+    monkeypatch.delenv("CLONEGRAM_PART_TIMEOUT", raising=False)
+    assert config.part_timeout() == 3 * 3600
+    monkeypatch.setenv("CLONEGRAM_PART_TIMEOUT", "60")
+    assert config.part_timeout() == 60
+    for raw in ("0", "-5", "abc"):
+        monkeypatch.setenv("CLONEGRAM_PART_TIMEOUT", raw)
+        assert config.part_timeout() == 3 * 3600
+
+
 def test_require(monkeypatch):
     monkeypatch.delenv("CLONEGRAM_SOURCE_ID", raising=False)
     importlib.reload(config)

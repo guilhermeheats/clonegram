@@ -45,7 +45,7 @@ def _env_size(name, default):
 STOP = False
 MAX_ATTEMPTS = _env_int("CLONEGRAM_MAX_ATTEMPTS", 10)
 RETRY_SLEEP = _env_int("CLONEGRAM_RETRY_SLEEP", 300)
-PART_TIMEOUT = _env_int("CLONEGRAM_PART_TIMEOUT", 3 * 3600)
+PART_TIMEOUT = config.part_timeout()
 STOP_GRACE = _env_float("CLONEGRAM_STOP_GRACE", 15.0)
 RAM_LIMIT = _env_size("CLONEGRAM_TMP_RAM_MAX", 1 << 30)
 MEM_RESERVE = 1536 << 20

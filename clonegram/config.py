@@ -93,3 +93,11 @@ def require(name, value):
     if not value:
         raise SystemExit(f"erro: defina {name} em ~/.config/clonegram/env")
     return value
+
+
+DEFAULT_PART_TIMEOUT = 3 * 3600
+
+
+def part_timeout():
+    value = _int("CLONEGRAM_PART_TIMEOUT", DEFAULT_PART_TIMEOUT)
+    return value if value > 0 else DEFAULT_PART_TIMEOUT

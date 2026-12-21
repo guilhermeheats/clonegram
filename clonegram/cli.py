@@ -60,17 +60,7 @@ def _valid_json(path):
 
 
 def _pid():
-    try:
-        pid = int(open(paths.PID).read().strip())
-        if not os.path.exists(f"/proc/{pid}"):
-            return None
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            cmdline = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
-        if "clonegram" not in cmdline:
-            return None
-        return pid
-    except Exception:
-        return None
+    return service.pid()
 
 
 def _tail_line(path):

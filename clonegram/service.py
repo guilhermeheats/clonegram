@@ -5,11 +5,12 @@ import subprocess
 import sys
 import time
 
-from . import paths
+from . import config, paths
 
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
 SYSTEMD_STOP_TIMEOUT = 180
+PAUSE_MARGIN = 300
 
 
 def _process_stop_wait():
@@ -45,16 +46,38 @@ def tmux_active():
     return bool(r and r.returncode == 0)
 
 
+def _cmdline(pid_value):
+    try:
+        with open(f"/proc/{pid_value}/cmdline", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    return [part for part in raw.decode("utf-8", "replace").split("\0") if part]
+
+
+def is_worker_pid(pid_value):
+    args = _cmdline(pid_value)
+    return "clonegram" in args and "worker" in args
+
+
 def pid():
     try:
-        value = int(open(paths.PID, encoding="utf-8").read().strip())
-        return value if os.path.exists(f"/proc/{value}") else None
-    except Exception:
+        with open(paths.PID, encoding="utf-8") as f:
+            value = int(f.read().strip())
+    except (OSError, ValueError):
         return None
+    if value <= 0 or not is_worker_pid(value):
+        return None
+    return value
 
 
 def tdl_running():
-    r = _run(["pgrep", "-x", "tdl"])
+    worker_pid = pid()
+    cmd = ["pgrep"]
+    if worker_pid:
+        cmd.extend(["-P", str(worker_pid)])
+    cmd.extend(["-x", "tdl"])
+    r = _run(cmd)
     return bool(r and r.returncode == 0)
 
 
@@ -217,8 +240,14 @@ def _paused_matches(worker_pid):
     return worker_pid is None or paused_pid == worker_pid
 
 
-def pause_and_wait(timeout=7200):
+def pause_timeout():
+    return config.part_timeout() + PAUSE_MARGIN
+
+
+def pause_and_wait(timeout=None):
     """Pausa ao fim do bloco; devolve True se estava rodando."""
+    if timeout is None:
+        timeout = pause_timeout()
     if not running():
         return False
     worker_pid = pid()
@@ -293,10 +322,16 @@ def stop():
     if value or had_tmux:
         # só mata tdl quando há um worker nosso identificado; evita pkill global
         if tdl_running():
-            _run(["pkill", "-TERM", "-x", "tdl"])
+            if value:
+                _run(["pkill", "-TERM", "-P", str(value), "-x", "tdl"])
+            else:
+                _run(["pkill", "-TERM", "-x", "tdl"])
             time.sleep(1)
             if tdl_running():
-                _run(["pkill", "-KILL", "-x", "tdl"])
+                if value:
+                    _run(["pkill", "-KILL", "-P", str(value), "-x", "tdl"])
+                else:
+                    _run(["pkill", "-KILL", "-x", "tdl"])
     resume()
     if value and os.path.exists(f"/proc/{value}"):
         return 1

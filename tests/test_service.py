@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from clonegram import paths, service
 
 
@@ -25,6 +27,67 @@ def test_paused_matches_pid(tmp_path, monkeypatch):
     assert service._paused_matches(456) is False
     (tmp_path / "paused").write_text("invalido", encoding="utf-8")
     assert service._paused_matches(123) is False
+
+
+def test_pid_requires_clonegram_worker_cmdline(tmp_path, monkeypatch):
+    pid_path = tmp_path / "worker.pid"
+    pid_path.write_text("123", encoding="utf-8")
+    monkeypatch.setattr(paths, "PID", str(pid_path))
+    monkeypatch.setattr(
+        service,
+        "_cmdline",
+        lambda value: ["/usr/bin/python3", "-m", "clonegram", "worker"],
+    )
+    assert service.pid() == 123
+    for cmdline in (
+        ["/usr/bin/python3", "-m", "clonegram", "tui"],
+        ["sleep", "123"],
+        [],
+    ):
+        monkeypatch.setattr(service, "_cmdline", lambda value, c=cmdline: c)
+        assert service.pid() is None
+    pid_path.write_text("invalido", encoding="utf-8")
+    assert service.pid() is None
+
+
+def test_tdl_running_scopes_to_worker_children(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(
+        service,
+        "_run",
+        lambda args, timeout=10: calls.append(args) or _result(returncode=0),
+    )
+    assert service.tdl_running() is True
+    assert calls == [["pgrep", "-P", "123", "-x", "tdl"]]
+    calls.clear()
+    monkeypatch.setattr(service, "pid", lambda: None)
+    assert service.tdl_running() is True
+    assert calls == [["pgrep", "-x", "tdl"]]
+
+
+def test_pause_timeout_uses_part_timeout(monkeypatch):
+    monkeypatch.setenv("CLONEGRAM_PART_TIMEOUT", "60")
+    assert service.pause_timeout() == 360
+    monkeypatch.delenv("CLONEGRAM_PART_TIMEOUT")
+    assert service.pause_timeout() == 3 * 3600 + 300
+
+
+def test_pause_and_wait_default_uses_pause_timeout(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(service, "running", lambda: True)
+    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    monkeypatch.setattr(service, "request_pause", lambda: None)
+    monkeypatch.setattr(service, "pause_timeout", lambda: 0)
+    monkeypatch.setattr(
+        service.time,
+        "sleep",
+        lambda _: (_ for _ in ()).throw(AssertionError("não deveria dormir")),
+    )
+    with pytest.raises(TimeoutError):
+        service.pause_and_wait()
 
 
 def test_pause_and_wait_already_paused(tmp_path, monkeypatch):
@@ -53,7 +116,7 @@ def test_stop_kills_tdl(monkeypatch):
     monkeypatch.setattr(service.time, "sleep", lambda _: None)
     monkeypatch.setattr(service, "resume", lambda: None)
     assert service.stop() == 0
-    assert ["pkill", "-TERM", "-x", "tdl"] in calls
+    assert ["pkill", "-TERM", "-P", "99999999", "-x", "tdl"] in calls
 
 
 def test_stop_without_own_worker_does_not_pkill(monkeypatch):
