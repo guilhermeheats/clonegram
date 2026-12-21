@@ -57,7 +57,16 @@ def _cmdline(pid_value):
 
 def is_worker_pid(pid_value):
     args = _cmdline(pid_value)
-    return "clonegram" in args and "worker" in args
+    if "worker" not in args:
+        return False
+    return any(
+        os.path.basename(arg) == "clonegram"
+        or (
+            os.path.basename(arg) == "__main__.py"
+            and os.path.basename(os.path.dirname(arg)) == "clonegram"
+        )
+        for arg in args
+    )
 
 
 def pid():
@@ -71,13 +80,33 @@ def pid():
     return value
 
 
+def worker_tdl_pids(worker_pid=None):
+    value = worker_pid if worker_pid is not None else pid()
+    if not value:
+        return []
+    r = _run(["pgrep", "-P", str(value), "-x", "tdl"])
+    if not r or r.returncode != 0:
+        return []
+    pids = []
+    for token in (r.stdout or "").split():
+        if token.isdigit():
+            pids.append(int(token))
+    return pids
+
+
+def _pid_is_tdl(pid_value):
+    try:
+        with open(f"/proc/{pid_value}/comm", encoding="utf-8") as f:
+            return f.read().strip() == "tdl"
+    except OSError:
+        return False
+
+
 def tdl_running():
     worker_pid = pid()
-    cmd = ["pgrep"]
     if worker_pid:
-        cmd.extend(["-P", str(worker_pid)])
-    cmd.extend(["-x", "tdl"])
-    r = _run(cmd)
+        return bool(worker_tdl_pids(worker_pid))
+    r = _run(["pgrep", "-x", "tdl"])
     return bool(r and r.returncode == 0)
 
 
@@ -307,6 +336,7 @@ def stop():
             resume()
         return rc
     value = pid()
+    tdl_pids = worker_tdl_pids(value) if value else []
     if value:
         try:
             os.kill(value, signal.SIGTERM)
@@ -319,19 +349,20 @@ def stop():
     had_tmux = tmux_active()
     if had_tmux:
         _run(["tmux", "kill-session", "-t", SESSION])
-    if value or had_tmux:
-        # só mata tdl quando há um worker nosso identificado; evita pkill global
-        if tdl_running():
-            if value:
-                _run(["pkill", "-TERM", "-P", str(value), "-x", "tdl"])
-            else:
-                _run(["pkill", "-TERM", "-x", "tdl"])
-            time.sleep(1)
-            if tdl_running():
-                if value:
-                    _run(["pkill", "-KILL", "-P", str(value), "-x", "tdl"])
-                else:
-                    _run(["pkill", "-KILL", "-x", "tdl"])
+    if tdl_pids:
+        for tdl_pid in tdl_pids:
+            if _pid_is_tdl(tdl_pid):
+                try:
+                    os.kill(tdl_pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        time.sleep(1)
+        for tdl_pid in tdl_pids:
+            if _pid_is_tdl(tdl_pid):
+                try:
+                    os.kill(tdl_pid, signal.SIGKILL)
+                except OSError:
+                    pass
     resume()
     if value and os.path.exists(f"/proc/{value}"):
         return 1

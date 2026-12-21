@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from clonegram import paths, worker
 from clonegram.worker import (
     _env_float,
     _env_int,
@@ -383,6 +384,37 @@ def test_worker_env_file_part_timeout(tmp_path):
     state = json.loads((tmp_path / "forward-state.json").read_text())
     assert state["100:001.json"]["timeout"] is True
     assert state["100:001.json"]["exit"] == 124
+
+
+def test_worker_run_reads_part_timeout_after_env_load(tmp_path, monkeypatch):
+    env, _ = setup(tmp_path)
+    (tmp_path / "env").write_text("CLONEGRAM_PART_TIMEOUT=7\n", encoding="utf-8")
+    for key, value in env.items():
+        if key == "CLONEGRAM_PART_TIMEOUT":
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    monkeypatch.setattr(paths, "BASE", str(tmp_path))
+    monkeypatch.setattr(paths, "PID", str(tmp_path / "worker.pid"))
+    monkeypatch.setattr(paths, "LOCK", str(tmp_path / "worker.lock"))
+    monkeypatch.setattr(paths, "MANIFEST", str(tmp_path / "parts2-manifest.json"))
+    monkeypatch.setattr(paths, "TOPICS", str(tmp_path / "dest-topics.json"))
+    monkeypatch.setattr(paths, "STATE", str(tmp_path / "forward-state.json"))
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "forward-logs"))
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(paths, "TMP_DISK", str(tmp_path / "disk"))
+    monkeypatch.setattr(paths, "TMP_RAM", str(tmp_path / "ram"))
+    seen = {}
+
+    def fake_forward(part_path, dest, thread, env, timeout, *args, **kwargs):
+        seen["timeout"] = timeout
+        return 0, False, False
+
+    monkeypatch.setattr(worker, "forward", fake_forward)
+    monkeypatch.setattr(worker, "STOP", False)
+    assert worker.run(["--once"]) == 0
+    assert seen["timeout"] == 7
 
 
 def test_worker_stop_cancels_active_block_without_state(tmp_path):
