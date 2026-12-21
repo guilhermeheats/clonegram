@@ -65,10 +65,33 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
             pos += 1
         if pos >= len(buf):
             if eof:
-                return
+                raise ValueError("array messages não fechado")
             continue
         if buf[pos] == "]":
-            return
+            pos += 1
+            while True:
+                while pos < len(buf) and buf[pos] in " \t\r\n":
+                    pos += 1
+                if pos < len(buf):
+                    break
+                part = handle.read(chunk_size)
+                if not part:
+                    raise ValueError("objeto raiz não fechado")
+                buf = part
+                pos = 0
+            if buf[pos] != "}":
+                raise ValueError("objeto raiz inválido")
+            pos += 1
+            while True:
+                while pos < len(buf):
+                    if buf[pos] not in " \t\r\n":
+                        raise ValueError("conteúdo extra após objeto raiz")
+                    pos += 1
+                part = handle.read(chunk_size)
+                if not part:
+                    return
+                buf = part
+                pos = 0
         try:
             msg, end = decoder.raw_decode(buf, pos)
         except json.JSONDecodeError:
@@ -80,6 +103,8 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
             else:
                 eof = True
             continue
+        if not isinstance(msg, dict) or "id" not in msg:
+            raise ValueError("mensagem inválida no export")
         yield msg
         pos = end
         if pos > 4 * chunk_size:

@@ -1,4 +1,7 @@
 import json
+import stat
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -136,6 +139,228 @@ def test_plan_no_split_refuses_large_topic(tmp_path, monkeypatch):
     assert "no-split" in str(exc.value)
 
 
+def test_plan_ignores_stale_done_state(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(1 << 30, 1 << 30, 1 << 30))
+    manifest = [
+        {"sid": 100, "name": "001.json", "bytes": 1 << 30, "count": 1, "sha256": "x"},
+        {"sid": 100, "name": "002.json", "bytes": 1 << 30, "count": 1, "sha256": "x"},
+        {"sid": 100, "name": "003.json", "bytes": 1 << 30, "count": 2, "sha256": "x"},
+    ]
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (tmp_path / "state.json").write_text(
+        json.dumps(
+            {
+                "100:001.json": {
+                    "status": "done",
+                    "bytes": 1 << 30,
+                    "count": 1,
+                    "sha256": "old",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    changed = bootstrap.plan("2GiB")
+    assert changed["changed_sids"] == 1
+    assert changed["done_affected"] == 0
+
+
+def test_plan_counts_done_when_manifest_missing(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(3 << 30))
+    (tmp_path / "state.json").write_text(
+        json.dumps({"100:001.json": {"status": "done", "bytes": 1 << 30, "count": 1}}),
+        encoding="utf-8",
+    )
+    data = bootstrap.plan("2GiB")
+    assert data["changed_sids"] == 1
+    assert data["done_affected"] == 1
+
+
+def test_plan_ignores_failed_without_old_manifest(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, _messages(3 << 30))
+    (tmp_path / "state.json").write_text(
+        json.dumps({"100:001.json": {"status": "failed", "attempts": 1}}),
+        encoding="utf-8",
+    )
+    data = bootstrap.plan("2GiB")
+    assert data["changed_sids"] == 1
+    assert data["done_affected"] == 0
+
+
+def test_export_raw_atomic_preserves_old_on_failure(tmp_path, monkeypatch, capsys):
+    raw = tmp_path / "full-raw.json"
+    raw.write_text('{"old": true}', encoding="utf-8")
+    monkeypatch.setattr(paths, "RAW", str(raw))
+
+    def fail(_source, out_path):
+        Path(out_path).write_text("parcial", encoding="utf-8")
+        return SimpleNamespace(returncode=1, stderr="falha")
+
+    monkeypatch.setattr(bootstrap.tdl, "export_chat", fail)
+    assert bootstrap._export_raw(999) is False
+    assert raw.read_text(encoding="utf-8") == '{"old": true}'
+    assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
+    assert "export falhou" in capsys.readouterr().out
+
+
+def test_export_raw_atomic_replaces_on_success(tmp_path, monkeypatch):
+    raw = tmp_path / "full-raw.json"
+    raw.write_text('{"old": true}', encoding="utf-8")
+    monkeypatch.setattr(paths, "RAW", str(raw))
+
+    def ok(_source, out_path):
+        Path(out_path).write_text('{"messages": []}', encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "export_chat", ok)
+    assert bootstrap._export_raw(999) is True
+    assert raw.read_text(encoding="utf-8") == '{"messages": []}'
+    assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
+
+
+def test_export_raw_preserves_private_mode(tmp_path, monkeypatch):
+    raw = tmp_path / "full-raw.json"
+    raw.write_text('{"messages": []}', encoding="utf-8")
+    raw.chmod(0o600)
+    monkeypatch.setattr(paths, "RAW", str(raw))
+
+    def ok(_source, out_path):
+        Path(out_path).write_text('{"messages": []}', encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "export_chat", ok)
+    assert bootstrap._export_raw(999) is True
+    assert stat.S_IMODE(raw.stat().st_mode) == 0o600
+
+
+def test_export_raw_rejects_empty_and_invalid_json(tmp_path, monkeypatch, capsys):
+    raw = tmp_path / "full-raw.json"
+    raw.write_text('{"old": true}', encoding="utf-8")
+    monkeypatch.setattr(paths, "RAW", str(raw))
+
+    def empty(_source, out_path):
+        Path(out_path).write_text("", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "export_chat", empty)
+    assert bootstrap._export_raw(999) is False
+    assert raw.read_text(encoding="utf-8") == '{"old": true}'
+    assert "export vazio" in capsys.readouterr().out
+
+    def invalid(_source, out_path):
+        Path(out_path).write_text("{", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "export_chat", invalid)
+    assert bootstrap._export_raw(999) is False
+    assert raw.read_text(encoding="utf-8") == '{"old": true}'
+    assert "JSON inválido" in capsys.readouterr().out
+
+    for payload in (
+        '{"messages": [{"id": 1}',
+        '{"messages": []',
+        '{"messages": [1]}',
+    ):
+
+        def bad(_source, out_path, data=payload):
+            Path(out_path).write_text(data, encoding="utf-8")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        monkeypatch.setattr(bootstrap.tdl, "export_chat", bad)
+        assert bootstrap._export_raw(999) is False
+        assert raw.read_text(encoding="utf-8") == '{"old": true}'
+        assert "JSON inválido" in capsys.readouterr().out
+    assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
+
+
+def test_collect_source_topics_preserves_old_on_failure(tmp_path, monkeypatch):
+    chats = tmp_path / "chats.json"
+    chats.write_text('[{"old": true}]', encoding="utf-8")
+    monkeypatch.setattr(paths, "CHATS", str(chats))
+
+    def fail(out_path):
+        Path(out_path).write_text("parcial", encoding="utf-8")
+        return SimpleNamespace(returncode=1, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "chat_ls", fail)
+    assert bootstrap._collect_source_topics(999) is None
+    assert chats.read_text(encoding="utf-8") == '[{"old": true}]'
+    assert not list(tmp_path.glob(".*chats.json.*.tmp"))
+
+
+def test_collect_source_topics_rejects_invalid_and_missing(
+    tmp_path, monkeypatch, capsys
+):
+    chats = tmp_path / "chats.json"
+    chats.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(paths, "CHATS", str(chats))
+
+    def invalid(out_path):
+        Path(out_path).write_text("{", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "chat_ls", invalid)
+    assert bootstrap._collect_source_topics(999) is None
+    assert "chats inválido" in capsys.readouterr().out
+    assert chats.read_text(encoding="utf-8") == "[]"
+
+    for payload in ("null", "{}", "[1]"):
+
+        def bad_format(out_path, data=payload):
+            Path(out_path).write_text(data, encoding="utf-8")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        monkeypatch.setattr(bootstrap.tdl, "chat_ls", bad_format)
+        assert bootstrap._collect_source_topics(999) is None
+        assert "chats inválido" in capsys.readouterr().out
+        assert chats.read_text(encoding="utf-8") == "[]"
+
+    def missing(out_path):
+        Path(out_path).write_text(
+            json.dumps([{"id": 1, "topics": [{"id": 1, "title": "T"}]}]),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "chat_ls", missing)
+    assert bootstrap._collect_source_topics(999) is None
+    assert "não encontrada" in capsys.readouterr().out
+    assert chats.read_text(encoding="utf-8") == "[]"
+
+    def no_topics(out_path):
+        Path(out_path).write_text(
+            json.dumps([{"id": 999, "topics": []}]),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "chat_ls", no_topics)
+    assert bootstrap._collect_source_topics(999) is None
+    assert "sem tópicos" in capsys.readouterr().out
+    assert chats.read_text(encoding="utf-8") == "[]"
+    assert not list(tmp_path.glob(".*chats.json.*.tmp"))
+
+
+def test_collect_source_topics_atomic_on_success(tmp_path, monkeypatch):
+    chats = tmp_path / "chats.json"
+    chats.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(paths, "CHATS", str(chats))
+    topics = [{"id": 1, "title": "T"}]
+
+    def ok(out_path):
+        Path(out_path).write_text(
+            json.dumps([{"id": 999, "topics": topics}]),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(bootstrap.tdl, "chat_ls", ok)
+    assert bootstrap._collect_source_topics(999) == topics
+    saved = json.loads(chats.read_text(encoding="utf-8"))
+    assert saved[0]["id"] == 999
+    assert not list(tmp_path.glob(".*chats.json.*.tmp"))
+
+
 def test_dry_run_json(tmp_path, monkeypatch, capsys):
     _setup(tmp_path, monkeypatch, _messages())
     assert bootstrap.dry_run(size="1GiB", as_json=True) == 0
@@ -235,6 +460,28 @@ def test_content_plan_requires_split(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         bootstrap.plan(split=False, content_aware=True)
     assert "content-aware" in str(exc.value)
+
+
+def test_content_manifest_does_not_preserve_stale_done(tmp_path, monkeypatch):
+    _content_setup(tmp_path, monkeypatch)
+    manifest_path = Path(paths.MANIFEST)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest[0]["sha256"] = "new"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    state_path = tmp_path / "state.json"
+    state_data = json.loads(state_path.read_text(encoding="utf-8"))
+    state_data["100:001.json"]["sha256"] = "old"
+    state_path.write_text(json.dumps(state_data), encoding="utf-8")
+    titles = {100: "T"}
+    topics_map, _, _ = bootstrap.partition.scan(paths.RAW, titles)
+    old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    old_state = json.loads(state_path.read_text(encoding="utf-8"))
+    _parts, _payloads, keys, preserved, new_blocks = bootstrap._content_manifest(
+        topics_map, titles, 999, 1 << 30, old_manifest, old_state
+    )
+    assert preserved == 0
+    assert keys == set()
+    assert new_blocks >= 1
 
 
 def test_content_plan_rejects_invalid_done_payload(tmp_path, monkeypatch):

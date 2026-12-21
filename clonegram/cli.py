@@ -27,8 +27,8 @@ from . import (
     verify,
     worker,
 )
+from .state import is_done, valid_worker_state
 from .state import load as load_state
-from .state import valid_worker_state
 from .telegram.bot import Bot
 
 HOME = os.path.expanduser("~")
@@ -133,11 +133,7 @@ def collect_status():
     total_parts = len(manifest)
     total_bytes = sum(p.get("bytes", 0) for p in manifest)
     manifest_by_key = {f"{p['sid']}:{p['name']}": p for p in manifest}
-    done = [
-        p
-        for key, p in manifest_by_key.items()
-        if state.get(key, {}).get("status") == "done"
-    ]
+    done = [p for key, p in manifest_by_key.items() if is_done(state.get(key, {}), p)]
     done_parts = len(done)
     done_bytes = sum(p.get("bytes", 0) for p in done)
     failed = sum(
@@ -402,7 +398,7 @@ def cmd_bench(args):
     done_bytes = sum(
         part.get("bytes", 0)
         for part in manifest
-        if state.get(f"{part['sid']}:{part['name']}", {}).get("status") == "done"
+        if is_done(state.get(f"{part['sid']}:{part['name']}", {}), part)
     )
     remaining = max(total - done_bytes, 0)
 

@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import tempfile
+import time
 
 
 def _fsync_dir(directory):
@@ -26,7 +27,7 @@ def _target_mode(path, mode):
         return 0o600
 
 
-def atomic_write_bytes(path, data, mode=None):
+def prepare_temp(path, mode=None):
     parent = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(parent, exist_ok=True)
     target_mode = _target_mode(path, mode)
@@ -36,13 +37,48 @@ def atomic_write_bytes(path, data, mode=None):
         dir=parent,
     )
     try:
-        with os.fdopen(fd, "wb") as f:
-            os.fchmod(f.fileno(), target_mode)
+        os.fchmod(fd, target_mode)
+    finally:
+        os.close(fd)
+    return tmp
+
+
+def commit_temp(tmp, path, mode=None):
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    os.chmod(tmp, _target_mode(path, mode))
+    with open(tmp, "rb") as f:
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    _fsync_dir(parent)
+
+
+def cleanup_stale_temps(path, max_age=4 * 3600):
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    prefix = f".{os.path.basename(path)}."
+    try:
+        entries = list(os.scandir(parent))
+    except OSError:
+        return
+    cutoff = time.time() - max_age
+    for entry in entries:
+        if not (entry.name.startswith(prefix) and entry.name.endswith(".tmp")):
+            continue
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                os.remove(entry.path)
+        except OSError:
+            pass
+
+
+def atomic_write_bytes(path, data, mode=None):
+    target_mode = _target_mode(path, mode)
+    tmp = prepare_temp(path, target_mode)
+    try:
+        with open(tmp, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
-        _fsync_dir(parent)
+        commit_temp(tmp, path, target_mode)
     except BaseException:
         try:
             os.unlink(tmp)

@@ -10,6 +10,7 @@ from collections import deque
 
 from . import config, paths, service, sizes, tuning
 from .lock import WorkerLock
+from .state import is_done
 from .state import load as load_state
 from .state import save as save_state
 from .state import stamp as file_stamp
@@ -164,23 +165,6 @@ def load_manifest():
     return parts, topic_bytes, after
 
 
-def part_matches(rec, part):
-    """True quando o estado done ainda corresponde ao bloco do manifesto."""
-    if (
-        rec.get("count") is not None
-        and part.get("count") is not None
-        and rec["count"] != part["count"]
-    ):
-        return False
-    if rec.get("bytes") and part.get("bytes") and rec["bytes"] != part["bytes"]:
-        return False
-    rec_sha = rec.get("sha256")
-    part_sha = part.get("sha256")
-    if rec_sha and part_sha:
-        return rec_sha == part_sha
-    return True
-
-
 def missing_sids(parts, topics):
     return sorted(
         {p["sid"] for p in parts if not topics.get(str(p["sid"]), {}).get("thread_id")}
@@ -195,7 +179,7 @@ def build_queue(parts, topics, state, topic_bytes):
             continue
         key = f"{p['sid']}:{p['name']}"
         rec = state.get(key, {})
-        if rec.get("status") == "done" and part_matches(rec, p):
+        if is_done(rec, p):
             continue
         if rec.get("status") == "failed" and rec.get("attempts", 0) >= MAX_ATTEMPTS:
             continue

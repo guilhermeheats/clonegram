@@ -2,6 +2,7 @@
 full-raw.json
 chats.json
 chats.err
+*.tmp
 *.log
 
 # mapeamentos e estado do clone

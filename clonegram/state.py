@@ -49,5 +49,26 @@ def done_keys(state):
     return {k for k, v in state.items() if v.get("status") == "done"}
 
 
+def part_matches(rec, part):
+    """True quando o estado done ainda corresponde ao bloco do manifesto."""
+    if (
+        rec.get("count") is not None
+        and part.get("count") is not None
+        and rec["count"] != part["count"]
+    ):
+        return False
+    if rec.get("bytes") and part.get("bytes") and rec["bytes"] != part["bytes"]:
+        return False
+    rec_sha = rec.get("sha256")
+    part_sha = part.get("sha256")
+    if rec_sha and part_sha:
+        return rec_sha == part_sha
+    return True
+
+
+def is_done(rec, part):
+    return rec.get("status") == "done" and part_matches(rec, part)
+
+
 def failed(state):
     return [k for k, v in state.items() if v.get("status") == "failed"]

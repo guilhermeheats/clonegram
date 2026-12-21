@@ -5,7 +5,8 @@ import statistics
 import sys
 
 from . import config, partition, paths, signatures, sizes, topics
-from .atomic import atomic_write_json
+from .atomic import atomic_write_json, cleanup_stale_temps, commit_temp, prepare_temp
+from .state import is_done
 from .state import load as load_state
 from .state import save as save_state
 from .telegram import tdl
@@ -95,7 +96,7 @@ def _preserved_parts(old_manifest, old_state):
         sid = int(part["sid"])
         name = part["name"]
         record = old_state.get(f"{sid}:{name}")
-        if not record or record.get("status") != "done":
+        if not is_done(record or {}, part):
             continue
         ids = _part_ids(sid, name)
         if not ids:
@@ -176,6 +177,25 @@ def _content_state(old_state, preserved_keys):
     return {key: value for key, value in old_state.items() if key in preserved_keys}
 
 
+def _affected_done_keys(old_manifest, changed, state):
+    old_parts = {(int(part["sid"]), part["name"]): part for part in old_manifest}
+    affected = []
+    for key, value in state.items():
+        if value.get("status") != "done":
+            continue
+        sid_text, _, name = key.partition(":")
+        try:
+            sid = int(sid_text)
+        except ValueError:
+            continue
+        if sid not in changed:
+            continue
+        part = old_parts.get((sid, name))
+        if part is None or is_done(value, part):
+            affected.append(key)
+    return affected
+
+
 def _impact(plan):
     try:
         old_manifest = _load(paths.MANIFEST)
@@ -195,15 +215,11 @@ def _impact(plan):
         key[0] for key in old.keys() | new.keys() if old.get(key) != new.get(key)
     }
     state = load_state(paths.STATE)
-    done = [
-        (key, value)
-        for key, value in state.items()
-        if value.get("status") == "done" and int(key.split(":")[0]) in changed
-    ]
+    keys = _affected_done_keys(old_manifest, changed, state)
     return {
         "changed_sids": len(changed),
-        "done_affected": len(done),
-        "redo_bytes": sum(int(value.get("bytes") or 0) for _, value in done),
+        "done_affected": len(keys),
+        "redo_bytes": sum(int(state[key].get("bytes") or 0) for key in keys),
     }
 
 
@@ -378,6 +394,94 @@ def _write(path, data):
     atomic_write_json(path, data, ensure_ascii=False, indent=2)
 
 
+def _remove_quiet(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _preserved_parts(old_manifest, old_state):
+    preserved = {}
+    done_ids = {}
+    for part in old_manifest:
+        sid = int(part["sid"])
+        name = part["name"]
+        record = old_state.get(f"{sid}:{name}")
+        if not is_done(record or {}, part):
+            continue
+        ids = _part_ids(sid, name)
+        if not ids:
+            raise SystemExit(f"erro: bloco done sem mensagens: {sid}:{name}")
+        kept = dict(part)
+        kept["path"] = paths.part_path(sid, name)
+        preserved.setdefault(sid, []).append(kept)
+        done_ids.setdefault(sid, set()).update(ids)
+    return preserved, done_ids
+
+
+def _validated_raw(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            for _ in partition.iter_messages(f):
+                pass
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _export_raw(source):
+    cleanup_stale_temps(paths.RAW)
+    tmp = prepare_temp(paths.RAW)
+    try:
+        proc = tdl.export_chat(source, tmp)
+        if proc.returncode != 0:
+            print(f"erro: export falhou: {proc.stderr[-200:]}")
+            return False
+        if not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+            print("erro: export vazio")
+            return False
+        if not _validated_raw(tmp):
+            print("erro: export JSON inválido")
+            return False
+        commit_temp(tmp, paths.RAW)
+        return True
+    finally:
+        _remove_quiet(tmp)
+
+
+def _collect_source_topics(source):
+    cleanup_stale_temps(paths.CHATS)
+    tmp = prepare_temp(paths.CHATS)
+    try:
+        proc = tdl.chat_ls(tmp)
+        if proc.returncode != 0:
+            print("erro: tdl chat ls falhou")
+            return None
+        try:
+            data = _load(tmp)
+        except (OSError, SystemExit, ValueError) as exc:
+            print(f"erro: chats inválido: {exc}")
+            return None
+        if not isinstance(data, list) or not all(
+            isinstance(item, dict) for item in data
+        ):
+            print("erro: chats inválido: esperado lista de objetos")
+            return None
+        item = next((x for x in data if x.get("id") == source), None)
+        if item is None:
+            print(f"erro: origem {source} não encontrada")
+            return None
+        source_topics = item.get("topics") or []
+        if not source_topics:
+            print("erro: origem sem tópicos (fórum)")
+            return None
+        commit_temp(tmp, paths.CHATS)
+        return source_topics
+    finally:
+        _remove_quiet(tmp)
+
+
 def _changed_sids(old_manifest, new_manifest):
     old_map = {(p["sid"], p["name"]): p for p in old_manifest}
     new_map = {(p["sid"], p["name"]): p for p in new_manifest}
@@ -523,25 +627,13 @@ def run(
                 return 1
         else:
             print("export: tdl chat export (pode levar ~10 min)")
-            proc = tdl.export_chat(source, paths.RAW)
-            if proc.returncode != 0:
-                print(f"erro: export falhou: {proc.stderr[-200:]}")
+            if not _export_raw(source):
                 return 1
 
     if not os.path.exists(paths.SOURCE_TOPICS) or force:
         print("tópicos da origem: coletando")
-        proc = tdl.chat_ls(paths.CHATS)
-        if proc.returncode != 0:
-            print("erro: tdl chat ls falhou")
-            return 1
-        data = _load(paths.CHATS)
-        item = next((x for x in data if x.get("id") == source), None)
-        if item is None:
-            print(f"erro: origem {source} não encontrada")
-            return 1
-        source_topics = item.get("topics") or []
-        if not source_topics:
-            print("erro: origem sem tópicos (fórum)")
+        source_topics = _collect_source_topics(source)
+        if source_topics is None:
             return 1
         _write(paths.SOURCE_TOPICS, source_topics)
 
@@ -600,11 +692,7 @@ def run(
             )
             changed = _changed_sids(old_manifest, parts)
             state = load_state(paths.STATE)
-            affected = [
-                key
-                for key, value in state.items()
-                if value.get("status") == "done" and int(key.split(":")[0]) in changed
-            ]
+            affected = _affected_done_keys(old_manifest, changed, state)
             if affected and not yes:
                 print(
                     f"impacto: {len(affected)} bloco(s) done serão refeitos "

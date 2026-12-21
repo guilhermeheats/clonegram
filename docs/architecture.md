@@ -54,6 +54,11 @@ Resta apenas o template do unit em `scripts/clonegram.service`.
 7. `topics.create` → `dest-topics.json` (thread_id por tópico).
 8. `worker` inicia.
 
+Os exports gravam em arquivo temporário no mesmo diretório (modo preservado ou
+`0600` para novo) e só substituem `full-raw.json`/`chats.json` após
+sucesso/validação (`full-raw` é validado em streaming); falha mantém o arquivo
+anterior.
+
 Com `--split`, o manifesto é reconstruído a partir do `full-raw.json` existente
 e o estado `done` dos sids cujos blocos mudaram é invalidado. `--force` refaz
 também o export.
@@ -97,9 +102,13 @@ também o export.
   como `down`.
 - `sha256`: hash do arquivo do bloco; se o manifesto mudar, o estado `done` não
   é reutilizado.
+- Validade de `done`: `state.is_done(record, part)` exige `status=done` e
+  `count`/`bytes`/`sha256` compatíveis quando presentes (campos legados são
+  aceitos); usado pelo worker, `collect_status`/`bench`, `verify` e
+  `bootstrap`.
 - Gravação atômica: `clonegram/atomic.py` (tempfile no mesmo diretório,
-  `fsync` do arquivo e do diretório, `os.replace`); `env`, token e
-  `backup.json` usam modo `0600`.
+  `fsync` do arquivo e do diretório, `os.replace`); arquivos novos e `env`,
+  token e `backup.json` usam modo `0600`.
 
 `parts2-manifest.json` — array de blocos:
 

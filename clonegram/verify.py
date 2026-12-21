@@ -2,6 +2,7 @@ import json
 import os
 
 from . import config, pairing, paths, signatures
+from .state import is_done
 from .state import load as load_state
 from .telegram import tdl
 
@@ -37,14 +38,14 @@ def collect(sid):
         raise SystemExit(f"erro: sid {sid} sem thread no destino")
     thread = info["thread_id"]
 
-    done = {k for k, v in state.items() if v.get("status") == "done"}
     expected = []
     pending = 0
     unknown = 0
     for p in parts:
         if p["sid"] != sid:
             continue
-        if f"{sid}:{p['name']}" not in done:
+        key = f"{sid}:{p['name']}"
+        if not is_done(state.get(key, {}), p):
             pending += 1
             continue
         for m in _load(paths.part_path(p["sid"], p["name"]))["messages"]:

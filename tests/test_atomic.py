@@ -1,5 +1,7 @@
 import json
+import os
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -45,3 +47,23 @@ def test_atomic_write_failure_during_fsync_preserves_old_file(tmp_path, monkeypa
         atomic.atomic_write_json(path, {"a": 2})
     assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_prepare_commit_temp_and_cleanup_stale(tmp_path):
+    path = tmp_path / "full-raw.json"
+    path.write_text("old", encoding="utf-8")
+    path.chmod(0o600)
+    tmp = atomic.prepare_temp(path)
+    assert stat.S_IMODE(Path(tmp).stat().st_mode) == 0o600
+    Path(tmp).write_text("new", encoding="utf-8")
+    atomic.commit_temp(tmp, path)
+    assert path.read_text(encoding="utf-8") == "new"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    stale = tmp_path / ".full-raw.json.old.tmp"
+    stale.write_text("x", encoding="utf-8")
+    os.utime(stale, (0, 0))
+    recent = tmp_path / ".full-raw.json.recent.tmp"
+    recent.write_text("x", encoding="utf-8")
+    atomic.cleanup_stale_temps(path)
+    assert not stale.exists()
+    assert recent.exists()
