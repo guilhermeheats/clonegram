@@ -98,7 +98,8 @@ ficou em `Stopping` e confira se os processos `clonegram`/`tdl` responderam ao
   `CLONEGRAM_TMP_DISK` para outro disco (ex.:
   `/mnt/repositorio_secundario/clonegram-tmp`).
 - Em container, `/dev/shm` padrão é 64 MB; monte `--tmpfs /dev/shm:size=512m` e
-  ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho montado (ex.: `512MiB`).
+  ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho montado (ex.: `480MiB`, deixando a
+  margem de 32 MiB).
 
 ## Reset de um tópico
 

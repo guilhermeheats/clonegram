@@ -14,7 +14,7 @@ git/tag `v1.0.0`.
   getChat, getChatMember, tópicos, delete).
 - `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
   `--once` e `--dry-run`.
-- `clonegram/service.py`: running, pause/resume, start/stop (systemd), stop gracioso.
+- `clonegram/service.py`: running, pause/resume, start/stop (systemd), stop rápido.
 - `clonegram/verify.py`: export do destino, pairing, relatório e exit codes 0/2/3.
 - `clonegram/repair.py`: apaga duplicadas via bot e reenvia faltantes via tdl.
 - `clonegram/deep.py`: download origem+destino e SHA-256.

@@ -224,15 +224,16 @@ def test_stop_systemd_uses_bounded_timeout(monkeypatch):
 
 def test_stop_process_reports_alive_worker(monkeypatch):
     monkeypatch.setattr(service, "systemd_active", lambda: False)
-    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(service, "pid", lambda: 99999999)
     monkeypatch.setattr(service, "tmux_active", lambda: False)
     monkeypatch.setattr(service, "tdl_running", lambda: False)
     monkeypatch.setattr(service, "resume", lambda: None)
     monkeypatch.setattr(service.time, "sleep", lambda _: None)
+    monkeypatch.setattr(service.os, "kill", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         service.os.path,
         "exists",
-        lambda path: path == "/proc/123",
+        lambda path: path == "/proc/99999999",
     )
     assert service.stop() == 1
 

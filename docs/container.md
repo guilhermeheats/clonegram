@@ -46,8 +46,9 @@ O `--user` evita que os arquivos criados em `/data` virem root no host.
 `/dev/shm` de 512 MB mantém o híbrido RAM/disco funcional (o default do Docker é
 64 MB; sem ele o worker cai para disco). `--stop-timeout 120` dá ao worker tempo
 de cancelar o `tdl` ativo e sair; sem isso o Docker mata o worker em 10s.
-Ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho de `/dev/shm` (ex.: `512MiB` com
-`--tmpfs /dev/shm:size=512m`) para permitir arquivos maiores em RAM.
+Ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho de `/dev/shm` (ex.: `480MiB` com
+`--tmpfs /dev/shm:size=512m`, deixando a margem de 32 MiB) para permitir
+arquivos maiores em RAM.
 O healthcheck usa `status --json` (exit 1 quando parado).
 
 ## Compose
