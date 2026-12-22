@@ -114,6 +114,23 @@ def test_cmd_resume_and_with_pause(monkeypatch):
     assert calls == ["resume", "resume"]
 
 
+def test_cmd_login_and_parser(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli.auth,
+        "login",
+        lambda login_type=None, force=False: calls.append((login_type, force)) or 0,
+    )
+    assert cli.cmd_login(args(type="qr", force=True)) == 0
+    assert calls == [("qr", True)]
+    calls.clear()
+    monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
+    assert cli.main(["login", "--type", "code", "--force"]) == 0
+    assert calls == [("code", True)]
+    assert cli.main(["login"]) == 0
+    assert calls[-1] == (None, False)
+
+
 def test_with_pause_handles_timeout_and_keyboard_interrupt(
     tmp_path, monkeypatch, capsys
 ):

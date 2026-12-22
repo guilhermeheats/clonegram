@@ -153,6 +153,9 @@ def test_worker_auth_error_pauses_without_state(tmp_path):
     assert "auth perdida" in res.stdout
     assert "tdl login" in res.stdout
     assert (tmp_path / "pause").exists()
+    auth_marker = json.loads((tmp_path / "auth-paused").read_text(encoding="utf-8"))
+    assert auth_marker["pid"] > 0
+    assert isinstance(auth_marker["ts"], int)
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
     assert not (tmp_path / "worker-state.json").exists()
     assert len(marker.read_text().splitlines()) == 1

@@ -499,7 +499,7 @@ def run(argv=None):
                         "(rode: tdl login && clonegram resume)",
                         flush=True,
                     )
-                    service.request_pause()
+                    service.request_auth_pause()
                     auth_blocked = True
                     break
 

@@ -1,9 +1,21 @@
 import json
+import time
+
+import pytest
 
 from clonegram import alert, config, paths, state
+from clonegram.lock import FileLock
 from clonegram.telegram.bot import Bot
 
 NOW = 1_000_000
+
+
+@pytest.fixture(autouse=True)
+def _isolate_auth_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(paths, "AUTH_PAUSED", str(tmp_path / "auth-paused"))
+    monkeypatch.setattr(paths, "TDL_AUTH_LOCK", str(tmp_path / "tdl-auth.lock"))
 
 
 def snap(**overrides):
@@ -449,3 +461,178 @@ def test_check_lock_conflict(monkeypatch, tmp_path, capsys):
     assert alert.check() == 0
     assert FakeBot.sent
     assert state_path.exists()
+
+
+class ResumeBot:
+    updates = []
+    sent = []
+    offsets = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    @classmethod
+    def from_file(cls, path, chat_id=None):
+        return cls()
+
+    def get_updates(self, offset=None, limit=100, timeout=0):
+        type(self).offsets.append(offset)
+        return {"ok": True, "result": list(type(self).updates)}
+
+    def send_message(self, text, chat_id=None, thread_id=None):
+        type(self).sent.append((text, chat_id, thread_id))
+        return {"ok": True}
+
+
+def _resume_update(update_id=10, chat_id=42, date=1001, text="/resume"):
+    return {
+        "update_id": update_id,
+        "message": {
+            "date": date,
+            "chat": {"id": chat_id, "type": "private"},
+            "text": text,
+        },
+    }
+
+
+def _auth_env(monkeypatch, tmp_path, updates=None, snap_auth="not authorized"):
+    resumes = []
+    _fake_env(monkeypatch, chat=42, thread=0)
+    state_path = tmp_path / "alert.json"
+    monkeypatch.setattr(paths, "ALERT_STATE", str(state_path))
+    monkeypatch.setattr(alert, "Bot", ResumeBot)
+    ResumeBot.updates = list(updates or [])
+    ResumeBot.sent = []
+    ResumeBot.offsets = []
+    monkeypatch.setattr(
+        alert,
+        "snapshot",
+        lambda now=None: snap(auth=snap_auth, done_ts=int(time.time())),
+    )
+    monkeypatch.setattr(alert.service, "auth_paused", lambda: {"pid": 1, "ts": 1000})
+    monkeypatch.setattr(alert.service, "resume", lambda: resumes.append("resume"))
+    monkeypatch.setattr(alert.auth, "check_session", lambda: (True, ""))
+    return resumes
+
+
+def test_check_auth_resume_command(monkeypatch, tmp_path, capsys):
+    resumes = _auth_env(monkeypatch, tmp_path, updates=[_resume_update()])
+    state_path = tmp_path / "alert.json"
+    state_path.write_text(json.dumps({"auth_offset": 7}), encoding="utf-8")
+    assert alert.check() == 0
+    assert ResumeBot.offsets == [7]
+    assert resumes == ["resume"]
+    assert len(ResumeBot.sent) == 1
+    assert "worker retomado" in ResumeBot.sent[0][0]
+    assert ResumeBot.sent[0][1:] == (42, None)
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+    assert "alerta enviado" not in capsys.readouterr().out
+
+
+def test_check_auth_ignores_wrong_chat_old_or_other_text(monkeypatch, tmp_path):
+    updates = [
+        _resume_update(1, chat_id=99),
+        _resume_update(2, date=999),
+        _resume_update(3, text="/start"),
+    ]
+    resumes = _auth_env(monkeypatch, tmp_path, updates=updates, snap_auth="")
+    calls = []
+    monkeypatch.setattr(
+        alert.auth, "check_session", lambda: calls.append(1) or (True, "")
+    )
+    assert alert.check() == 0
+    assert resumes == []
+    assert calls == []
+    assert ResumeBot.sent == []
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 4
+
+
+def test_check_auth_resume_command_with_bot_suffix():
+    assert alert._resume_command("/resume@meu_bot") is True
+    assert alert._resume_command("/resume") is True
+    assert alert._resume_command("/start") is False
+    assert alert._resume_command("") is False
+
+
+def test_check_skips_auth_polling_without_pause(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    monkeypatch.setattr(alert.service, "auth_paused", lambda: {})
+    assert alert.check() == 0
+    assert ResumeBot.offsets == []
+    assert resumes == []
+
+
+def test_check_dry_run_skips_auth_polling(monkeypatch, tmp_path, capsys):
+    _auth_env(monkeypatch, tmp_path, updates=[_resume_update()])
+    monkeypatch.setattr(
+        alert.service,
+        "auth_paused",
+        lambda: (_ for _ in ()).throw(AssertionError("não deveria consultar auth")),
+    )
+    assert alert.check(dry_run=True) == 0
+    assert ResumeBot.offsets == []
+    assert "SEM AUTORIZAÇÃO" in capsys.readouterr().out
+
+
+def test_check_auth_validation_failure_replies_and_keeps_paused(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    monkeypatch.setattr(alert.auth, "check_session", lambda: (False, "401"))
+    assert alert.check() == 0
+    assert resumes == []
+    assert len(ResumeBot.sent) == 1
+    assert "ainda sem autorização" in ResumeBot.sent[0][0]
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+
+
+def test_check_auth_get_updates_failure_does_not_break(monkeypatch, tmp_path, capsys):
+    _auth_env(monkeypatch, tmp_path, updates=[], snap_auth="")
+    monkeypatch.setattr(
+        ResumeBot,
+        "get_updates",
+        lambda self, offset=None, limit=100, timeout=0: {
+            "ok": False,
+            "description": "boom",
+        },
+    )
+    state_path = tmp_path / "alert.json"
+    state_path.write_text(json.dumps({"auth_offset": 5}), encoding="utf-8")
+    assert alert.check() == 0
+    assert "getUpdates auth falhou" in capsys.readouterr().err
+    assert json.loads(state_path.read_text(encoding="utf-8"))["auth_offset"] == 5
+
+
+def test_check_auth_lock_busy_preserves_update(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    calls = []
+    monkeypatch.setattr(
+        alert.auth, "check_session", lambda: calls.append(1) or (True, "")
+    )
+    lock = FileLock(paths.TDL_AUTH_LOCK)
+    assert lock.acquire()
+    try:
+        assert alert.check() == 0
+    finally:
+        lock.release()
+    assert calls == []
+    assert resumes == []
+    assert ResumeBot.sent == []
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 10
