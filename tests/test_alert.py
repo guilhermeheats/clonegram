@@ -604,6 +604,8 @@ def test_check_auth_manual_pause_during_polling_is_preserved(monkeypatch, tmp_pa
         updates=[_resume_update()],
         snap_auth="",
     )
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    (tmp_path / "paused").write_text("1", encoding="utf-8")
     calls = {"n": 0}
 
     def auth_paused():
@@ -622,6 +624,64 @@ def test_check_auth_manual_pause_during_polling_is_preserved(monkeypatch, tmp_pa
     assert resumes == []
     assert len(ResumeBot.sent) == 1
     assert "pausa manual mantida" in ResumeBot.sent[0][0]
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+
+
+def test_check_auth_manual_pause_during_validation_is_preserved(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    calls = {"n": 0}
+
+    def auth_paused():
+        calls["n"] += 1
+        return {"pid": 1, "ts": 1000} if calls["n"] <= 2 else {}
+
+    monkeypatch.setattr(alert.service, "auth_paused", auth_paused)
+
+    def check_session():
+        (tmp_path / "pause").write_text("", encoding="utf-8")
+        (tmp_path / "paused").write_text("1", encoding="utf-8")
+        return True, ""
+
+    monkeypatch.setattr(alert.auth, "check_session", check_session)
+    assert alert.check() == 0
+    assert resumes == []
+    assert len(ResumeBot.sent) == 1
+    assert "pausa manual mantida" in ResumeBot.sent[0][0]
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+
+
+def test_check_auth_already_resumed_during_polling(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    calls = {"n": 0}
+
+    def auth_paused():
+        calls["n"] += 1
+        return {"pid": 1, "ts": 1000} if calls["n"] == 1 else {}
+
+    monkeypatch.setattr(alert.service, "auth_paused", auth_paused)
+    session_calls = []
+    monkeypatch.setattr(
+        alert.auth,
+        "check_session",
+        lambda: session_calls.append(1) or (True, ""),
+    )
+    assert alert.check() == 0
+    assert session_calls == []
+    assert resumes == []
+    assert len(ResumeBot.sent) == 1
+    assert "já foi retomado" in ResumeBot.sent[0][0]
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 

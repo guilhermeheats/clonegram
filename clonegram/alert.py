@@ -275,6 +275,32 @@ def _send_reply(bot, chat_id, thread_id, text):
     return True
 
 
+def _same_pause(current, paused_data):
+    return bool(
+        current
+        and current.get("pid") == paused_data.get("pid")
+        and current.get("ts") == paused_data.get("ts")
+    )
+
+
+def _reply_pause_changed(bot, chat_id, thread_id, update_id, keep_offset, current):
+    if (
+        not current
+        and not os.path.exists(paths.PAUSE)
+        and not os.path.exists(paths.PAUSED)
+    ):
+        reply = "✅ CloneGram: worker já foi retomado."
+    elif not current:
+        reply = "⏸ CloneGram: pausa manual mantida; worker não retomado."
+    else:
+        reply = "⏸ CloneGram: pausa alterada; worker não retomado."
+    delivered = _send_reply(bot, chat_id, thread_id, reply)
+    consumed = (
+        update_id + 1 if delivered and isinstance(update_id, int) else keep_offset
+    )
+    return delivered, False, consumed
+
+
 def _handle_auth_resume(bot, chat_id, thread_id, candidate, paused_data):
     update_id = candidate.get("update_id")
     keep_offset = update_id if isinstance(update_id, int) else None
@@ -283,20 +309,16 @@ def _handle_auth_resume(bot, chat_id, thread_id, candidate, paused_data):
         return False, False, keep_offset
     try:
         current = service.auth_paused()
-        if (
-            not current
-            or current.get("pid") != paused_data.get("pid")
-            or current.get("ts") != paused_data.get("ts")
-        ):
-            reply = "⏸ CloneGram: pausa manual mantida; worker não retomado."
-            delivered = _send_reply(bot, chat_id, thread_id, reply)
-            consumed = (
-                update_id + 1
-                if delivered and isinstance(update_id, int)
-                else keep_offset
+        if not _same_pause(current, paused_data):
+            return _reply_pause_changed(
+                bot, chat_id, thread_id, update_id, keep_offset, current
             )
-            return delivered, False, consumed
         ok, detail = auth.check_session()
+        current = service.auth_paused()
+        if not _same_pause(current, paused_data):
+            return _reply_pause_changed(
+                bot, chat_id, thread_id, update_id, keep_offset, current
+            )
         if ok:
             service.resume()
             reply = "✅ CloneGram: sessão tdl autenticada; worker retomado."
