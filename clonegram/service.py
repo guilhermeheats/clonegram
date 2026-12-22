@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import signal
@@ -6,6 +7,7 @@ import sys
 import time
 
 from . import config, paths
+from .atomic import atomic_write_json
 
 UNIT = os.environ.get("CLONEGRAM_UNIT", "clonegram.service")
 SESSION = os.environ.get("CLONEGRAM_SESSION", "clonegram")
@@ -114,8 +116,63 @@ def running():
     return bool(pid() or systemd_active() or tmux_active())
 
 
+def _remove_file(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def request_pause():
+    _remove_file(paths.AUTH_PAUSED)
     open(paths.PAUSE, "w", encoding="utf-8").close()
+
+
+def request_auth_pause():
+    try:
+        atomic_write_json(
+            paths.AUTH_PAUSED,
+            {"pid": os.getpid(), "ts": int(time.time())},
+            ensure_ascii=False,
+        )
+    except OSError:
+        pass
+    open(paths.PAUSE, "w", encoding="utf-8").close()
+    try:
+        with open(paths.PAUSED, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
+
+
+def auth_paused():
+    """Retorna {pid, ts} quando a pausa atual é por auth perdida."""
+    try:
+        with open(paths.AUTH_PAUSED, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    marker_pid = data.get("pid")
+    marker_ts = data.get("ts")
+    if not isinstance(marker_pid, int) or marker_pid <= 0:
+        return {}
+    if not isinstance(marker_ts, (int, float)):
+        return {}
+    if not os.path.exists(paths.PAUSE) or not os.path.exists(paths.PAUSED):
+        return {}
+    try:
+        with open(paths.PAUSED, encoding="utf-8") as f:
+            paused_pid = int(f.read().strip())
+    except (OSError, ValueError):
+        return {}
+    if paused_pid != marker_pid:
+        return {}
+    worker_pid = pid()
+    if worker_pid is not None and worker_pid != marker_pid:
+        return {}
+    return data
 
 
 def request_restart():
@@ -253,11 +310,8 @@ def linger_enabled_cached(ttl=10):
 
 
 def resume():
-    for path in (paths.PAUSE, paths.PAUSED):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    for path in (paths.PAUSE, paths.PAUSED, paths.AUTH_PAUSED):
+        _remove_file(path)
 
 
 def _paused_matches(worker_pid):
@@ -285,6 +339,7 @@ def pause_and_wait(timeout=None):
         and not tdl_running()
         and _paused_matches(worker_pid)
     ):
+        _remove_file(paths.AUTH_PAUSED)
         return True
     try:
         os.remove(paths.PAUSED)

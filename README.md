@@ -105,6 +105,7 @@ O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
 ./clonegram.sh pause            # pausa assíncrona ao fim do bloco
 ./clonegram.sh pause --wait     # espera o worker pausar (parada graciosa)
 ./clonegram.sh resume
+./clonegram.sh login            # login tdl (menu: QR padrão, código ou desktop)
 ./clonegram.sh logs 100         # últimas linhas de forward-run.log
 ./clonegram.sh logs -f          # acompanha
 ```
@@ -187,8 +188,13 @@ continuam alertando. Se o manifesto mudar depois (ex.: `bootstrap`), o estado
 antigo deixa de valer.
 
 Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
-falha de auth, não grava `failed` nem incrementa tentativas. Rode `tdl login` e
-depois `clonegram resume`.
+falha de auth, não grava `failed` nem incrementa tentativas e grava o marcador
+`auth-paused`. Rode `./clonegram.sh login` (pergunta o tipo: QR padrão, código
+ou desktop; `--type qr|code|desktop` pula o menu): o wrapper valida com
+`tdl chat ls` e retoma o worker automaticamente. Se preferir rodar
+`tdl login -T qr` direto, envie `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`; o
+timer de alertas valida e retoma (até ~5 min). Pausa manual não é retomada
+automaticamente.
 
 ### Backup
 

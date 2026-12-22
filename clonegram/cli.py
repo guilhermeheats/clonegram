@@ -11,6 +11,7 @@ from datetime import datetime
 
 from . import (
     alert,
+    auth,
     backup,
     bootstrap,
     config,
@@ -602,6 +603,13 @@ def cmd_resume(_args):
     return 0
 
 
+def cmd_login(args):
+    return auth.login(
+        getattr(args, "type", None),
+        force=getattr(args, "force", False),
+    )
+
+
 def _with_pause(fn):
     paused = False
     was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
@@ -1099,6 +1107,11 @@ def main(argv=None):
 
     p = sub.add_parser("resume")
     p.set_defaults(func=cmd_resume)
+
+    p = sub.add_parser("login")
+    p.add_argument("--type", choices=auth.LOGIN_TYPES, default=None)
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_login)
 
     p = sub.add_parser("start")
     p.add_argument("--dry-run", action="store_true")

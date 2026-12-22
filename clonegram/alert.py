@@ -7,7 +7,7 @@ import sys
 import time
 from collections import deque
 
-from . import config, paths, service, systemd_units
+from . import auth, config, paths, service, systemd_units
 from .atomic import atomic_write_json
 from .lock import FileLock
 from .state import load as load_state
@@ -156,7 +156,7 @@ def format_message(snap, rules):
         elif rule == "auth":
             lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
             lines.append(f"Log: {snap['auth'][:200]}")
-            lines.append("Rode: tdl login")
+            lines.append("Rode: ./clonegram.sh login (ou envie /resume no bot)")
         elif rule == "failures":
             lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
         elif rule == "stalled":
@@ -211,6 +211,138 @@ def _systemctl(*args):
     return ok, output
 
 
+def _resume_command(text):
+    parts = (text or "").strip().split()
+    if not parts:
+        return False
+    command = parts[0].lower().split("@", 1)[0]
+    return command == "/resume"
+
+
+def _poll_auth_updates(bot, chat_id, paused_data, prev):
+    offset = prev.get("auth_offset")
+    if not isinstance(offset, int):
+        offset = None
+    try:
+        result = bot.get_updates(offset=offset, limit=100, timeout=0)
+    except Exception as exc:
+        print(f"aviso: getUpdates auth falhou: {exc}", file=sys.stderr)
+        return None, offset
+    if not isinstance(result, dict) or not result.get("ok"):
+        detail = result.get("description") if isinstance(result, dict) else result
+        print(f"aviso: getUpdates auth falhou: {detail}", file=sys.stderr)
+        return None, offset
+    updates = result.get("result") or []
+    next_offset = offset
+    candidate = None
+    pause_ts = paused_data.get("ts") or 0
+    for update in updates:
+        if not isinstance(update, dict):
+            continue
+        update_id = update.get("update_id")
+        if not isinstance(update_id, int):
+            continue
+        message = update.get("message")
+        if isinstance(message, dict):
+            chat = message.get("chat") or {}
+            date = message.get("date") or 0
+            if (
+                chat.get("id") == chat_id
+                and date >= pause_ts
+                and _resume_command(message.get("text"))
+            ):
+                candidate = update
+                next_offset = update_id
+                break
+        next_offset = update_id + 1
+    return candidate, next_offset
+
+
+def _send_reply(bot, chat_id, thread_id, text):
+    try:
+        result = bot.send_message(
+            text,
+            chat_id=chat_id,
+            thread_id=thread_id or None,
+        )
+    except Exception as exc:
+        print(f"aviso: resposta auth falhou: {exc}", file=sys.stderr)
+        return False
+    if not isinstance(result, dict) or not result.get("ok"):
+        desc = result.get("description") if isinstance(result, dict) else result
+        print(f"aviso: resposta auth falhou: {desc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _same_pause(current, paused_data):
+    return bool(
+        current
+        and current.get("pid") == paused_data.get("pid")
+        and current.get("ts") == paused_data.get("ts")
+    )
+
+
+def _reply_pause_changed(bot, chat_id, thread_id, update_id, keep_offset, current):
+    if (
+        not current
+        and not os.path.exists(paths.PAUSE)
+        and not os.path.exists(paths.PAUSED)
+    ):
+        reply = "✅ CloneGram: worker já foi retomado."
+    elif not current:
+        reply = "⏸ CloneGram: pausa manual mantida; worker não retomado."
+    else:
+        reply = "⏸ CloneGram: pausa alterada; worker não retomado."
+    delivered = _send_reply(bot, chat_id, thread_id, reply)
+    consumed = (
+        update_id + 1 if delivered and isinstance(update_id, int) else keep_offset
+    )
+    return delivered, False, consumed
+
+
+def _handle_auth_resume(bot, chat_id, thread_id, candidate, paused_data):
+    update_id = candidate.get("update_id")
+    keep_offset = update_id if isinstance(update_id, int) else None
+    lock = FileLock(paths.TDL_AUTH_LOCK)
+    if not lock.acquire():
+        return False, False, keep_offset
+    try:
+        current = service.auth_paused()
+        if not _same_pause(current, paused_data):
+            return _reply_pause_changed(
+                bot, chat_id, thread_id, update_id, keep_offset, current
+            )
+        ok, detail = auth.check_session()
+        current = service.auth_paused()
+        if not _same_pause(current, paused_data):
+            return _reply_pause_changed(
+                bot, chat_id, thread_id, update_id, keep_offset, current
+            )
+        if ok:
+            service.resume()
+            reply = "✅ CloneGram: sessão tdl autenticada; worker retomado."
+            resumed = True
+        else:
+            reply = (
+                "❌ CloneGram: tdl ainda sem autorização "
+                f"({detail}); rode clonegram login."
+            )
+            resumed = False
+        delivered = _send_reply(bot, chat_id, thread_id, reply)
+        if resumed:
+            consumed = update_id + 1 if isinstance(update_id, int) else keep_offset
+        else:
+            consumed = (
+                update_id + 1
+                if delivered and isinstance(update_id, int)
+                else keep_offset
+            )
+        return delivered or resumed, resumed, consumed
+    finally:
+        lock.release()
+
+
 def check(dry_run=False):
     config.load_env_file()
     lock = FileLock(paths.ALERT_STATE + ".lock")
@@ -222,9 +354,41 @@ def check(dry_run=False):
         return 1
     try:
         now = int(time.time())
-        snap = snapshot(now)
         prev = load_state_file()
+        auth_handled = False
+        auth_resumed = False
+        auth_offset = prev.get("auth_offset")
+        if not dry_run:
+            paused_data = service.auth_paused()
+            chat = config.alert_chat_id()
+            if paused_data and chat:
+                try:
+                    bot = Bot.from_file(paths.BOT_TOKEN, chat)
+                    candidate, next_offset = _poll_auth_updates(
+                        bot, chat, paused_data, prev
+                    )
+                    if next_offset is not None:
+                        auth_offset = next_offset
+                    if candidate is not None:
+                        handled, resumed, consumed_offset = _handle_auth_resume(
+                            bot,
+                            chat,
+                            config.alert_thread_id(),
+                            candidate,
+                            paused_data,
+                        )
+                        if consumed_offset is not None:
+                            auth_offset = consumed_offset
+                        auth_handled = auth_handled or handled
+                        auth_resumed = auth_resumed or resumed
+                except Exception as exc:
+                    print(f"aviso: auth resume: {exc}", file=sys.stderr)
+        snap = snapshot(now)
+        if auth_resumed:
+            snap["auth"] = ""
         rules = evaluate(snap, prev, now)
+        if auth_handled:
+            rules = [rule for rule in rules if rule not in ("auth", "recovered:auth")]
         text = format_message(snap, rules) if rules else "sem alertas"
         if dry_run:
             print(text)
@@ -239,6 +403,8 @@ def check(dry_run=False):
             "sent": dict(prev.get("sent", {})),
             "active": conditions(snap, now),
         }
+        if isinstance(auth_offset, int):
+            new_state["auth_offset"] = auth_offset
         if rules:
             chat = config.alert_chat_id()
             thread = config.alert_thread_id()

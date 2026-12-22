@@ -7,6 +7,8 @@ chats.err
 *.log.*
 alert-state.json.lock
 forward-logs.lock
+auth-paused
+tdl-auth.lock
 
 # mapeamentos e estado do clone
 source-topics.json

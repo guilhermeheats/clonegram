@@ -147,7 +147,10 @@ tamanho conhecido é usado no packing do bloco.
 - **Lock**: `worker.lock` com `flock` não bloqueante; segundo worker sai 75.
 - **Pausa**: arquivo `pause`; o worker termina o bloco e grava o PID em
   `paused`. `pause --wait` espera; o default é assíncrono. `pause_and_wait`
-  aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min de margem.
+  aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min de margem. Pausa
+  por perda de auth também grava `auth-paused` (`{"pid", "ts"}`); `resume()`
+  remove `pause`, `paused` e `auth-paused`. Pausa manual nunca cria o marcador
+  e nunca é retomada automaticamente.
 - **PID**: o worker só é considerado ativo se o PID em `worker.pid` tiver
   `clonegram`/`worker` no `cmdline` (aceita `python -m clonegram worker`,
   console script ou `__main__.py`). `tdl_running` consulta filhos do worker
@@ -212,6 +215,11 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 - `alert check` e `prune-logs` (quando não `--dry-run`) usam `flock` não
   bloqueante (`alert-state.json.lock` e `forward-logs.lock`) para evitar
   execuções concorrentes; o segundo processo retorna erro amigável.
+- `alert check` durante `auth-paused` consulta `getUpdates` e aceita `/resume`
+  no `CLONEGRAM_ALERT_CHAT_ID` (mensagem posterior à pausa), valida com
+  `tdl chat ls` e retoma o worker; o offset fica em `alert-state.json`
+  (`auth_offset`). `clonegram login` faz o mesmo caminho imediatamente após o
+  login, serializado por `tdl-auth.lock`.
 - Erros do `Bot` redigem o token (`***`/`bot***`) antes de expor descrições.
 
 ## Backup

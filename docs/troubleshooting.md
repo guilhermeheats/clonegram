@@ -35,11 +35,21 @@ tdl chat ls
 ## tdl não autenticado
 
 ```bash
-tdl login -T qr
+./clonegram.sh login          # escolhe QR (padrão), código ou desktop; valida e retoma
+# ou:
+tdl login -T qr               # login direto
 ```
 
 Se a sessão corrompeu após queda de energia, refaça o login (`tdl login -T qr`).
-Se o worker pausou por perda de auth, rode `clonegram resume`; o
+Se o worker pausou por perda de auth, o marcador `auth-paused` é gravado e o
+worker pode ser retomado de três formas:
+
+- `./clonegram.sh login` (recomendado; retoma na hora após validar `tdl chat ls`);
+- `tdl login -T qr` seguido de `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`
+  (o `alert check` valida com `tdl chat ls` e retoma em até ~5 min);
+- `./clonegram.sh resume` manualmente.
+
+Pausa manual (sem `auth-paused`) não é retomada automaticamente. O
 `Restart=on-failure` cobre falhas com exit ≠ 0 (exceto 75), não a pausa
 intencional por auth.
 
