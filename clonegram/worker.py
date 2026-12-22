@@ -496,7 +496,7 @@ def run(argv=None):
                 if auth_line:
                     print(
                         f"auth perdida: {auth_line[:200]}; pausando worker "
-                        "(rode: tdl login && clonegram resume)",
+                        "(rode: clonegram login ou envie /resume no bot)",
                         flush=True,
                     )
                     service.request_auth_pause()

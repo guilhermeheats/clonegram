@@ -151,11 +151,12 @@ def test_worker_auth_error_pauses_without_state(tmp_path):
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
     assert "auth perdida" in res.stdout
-    assert "tdl login" in res.stdout
+    assert "clonegram login" in res.stdout
     assert (tmp_path / "pause").exists()
     auth_marker = json.loads((tmp_path / "auth-paused").read_text(encoding="utf-8"))
     assert auth_marker["pid"] > 0
     assert isinstance(auth_marker["ts"], int)
+    assert (tmp_path / "paused").read_text(encoding="utf-8") == str(auth_marker["pid"])
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
     assert not (tmp_path / "worker-state.json").exists()
     assert len(marker.read_text().splitlines()) == 1

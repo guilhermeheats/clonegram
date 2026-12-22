@@ -113,7 +113,7 @@ def test_format_message():
         ["auth", "recovered:down"],
     )
     assert "SEM AUTORIZAÇÃO" in text
-    assert "tdl login" in text
+    assert "./clonegram.sh login" in text
     assert "recuperado (down)" in text
     assert "Progresso: 10 partes, 5 falhas" in text
 
@@ -586,13 +586,91 @@ def test_check_auth_validation_failure_replies_and_keeps_paused(monkeypatch, tmp
         monkeypatch,
         tmp_path,
         updates=[_resume_update()],
-        snap_auth="",
+        snap_auth="not authorized",
     )
     monkeypatch.setattr(alert.auth, "check_session", lambda: (False, "401"))
     assert alert.check() == 0
     assert resumes == []
     assert len(ResumeBot.sent) == 1
     assert "ainda sem autorização" in ResumeBot.sent[0][0]
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+
+
+def test_check_auth_manual_pause_during_polling_is_preserved(monkeypatch, tmp_path):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    calls = {"n": 0}
+
+    def auth_paused():
+        calls["n"] += 1
+        return {"pid": 1, "ts": 1000} if calls["n"] == 1 else {}
+
+    monkeypatch.setattr(alert.service, "auth_paused", auth_paused)
+    session_calls = []
+    monkeypatch.setattr(
+        alert.auth,
+        "check_session",
+        lambda: session_calls.append(1) or (True, ""),
+    )
+    assert alert.check() == 0
+    assert session_calls == []
+    assert resumes == []
+    assert len(ResumeBot.sent) == 1
+    assert "pausa manual mantida" in ResumeBot.sent[0][0]
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 11
+
+
+def test_check_auth_reply_failure_preserves_failed_update(
+    monkeypatch, tmp_path, capsys
+):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    monkeypatch.setattr(alert.auth, "check_session", lambda: (False, "401"))
+    monkeypatch.setattr(
+        ResumeBot,
+        "send_message",
+        lambda self, text, chat_id=None, thread_id=None: {
+            "ok": False,
+            "description": "boom",
+        },
+    )
+    assert alert.check() == 0
+    assert resumes == []
+    assert "resposta auth falhou" in capsys.readouterr().err
+    saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
+    assert saved["auth_offset"] == 10
+
+
+def test_check_auth_resumed_consumes_update_even_if_reply_fails(
+    monkeypatch, tmp_path, capsys
+):
+    resumes = _auth_env(
+        monkeypatch,
+        tmp_path,
+        updates=[_resume_update()],
+        snap_auth="",
+    )
+    monkeypatch.setattr(
+        ResumeBot,
+        "send_message",
+        lambda self, text, chat_id=None, thread_id=None: {
+            "ok": False,
+            "description": "boom",
+        },
+    )
+    assert alert.check() == 0
+    assert resumes == ["resume"]
+    assert "resposta auth falhou" in capsys.readouterr().err
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 

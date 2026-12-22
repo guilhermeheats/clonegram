@@ -28,8 +28,7 @@ def test_auth_pause_marker_lifecycle(tmp_path, monkeypatch):
     service.request_auth_pause()
     assert (tmp_path / "pause").exists()
     assert (tmp_path / "auth-paused").exists()
-    assert service.auth_paused() == {}
-    (tmp_path / "paused").write_text(str(marker_pid), encoding="utf-8")
+    assert (tmp_path / "paused").read_text(encoding="utf-8") == str(marker_pid)
     data = service.auth_paused()
     assert data["pid"] == marker_pid
     assert isinstance(data["ts"], int)
@@ -43,6 +42,23 @@ def test_auth_pause_marker_lifecycle(tmp_path, monkeypatch):
     service.resume()
     for name in ("pause", "paused", "auth-paused"):
         assert not (tmp_path / name).exists()
+
+
+def test_pause_and_wait_already_auth_paused_converts_to_manual(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(paths, "AUTH_PAUSED", str(tmp_path / "auth-paused"))
+    (tmp_path / "pause").write_text("", encoding="utf-8")
+    (tmp_path / "paused").write_text("123", encoding="utf-8")
+    (tmp_path / "auth-paused").write_text('{"pid": 123, "ts": 10}', encoding="utf-8")
+    monkeypatch.setattr(service, "running", lambda: True)
+    monkeypatch.setattr(service, "pid", lambda: 123)
+    monkeypatch.setattr(service, "tdl_running", lambda: False)
+    assert service.pause_and_wait(timeout=1) is True
+    assert (tmp_path / "pause").exists()
+    assert (tmp_path / "paused").exists()
+    assert not (tmp_path / "auth-paused").exists()
+    assert service.auth_paused() == {}
 
 
 def test_manual_pause_removes_auth_marker(tmp_path, monkeypatch):

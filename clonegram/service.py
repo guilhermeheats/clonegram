@@ -138,6 +138,11 @@ def request_auth_pause():
     except OSError:
         pass
     open(paths.PAUSE, "w", encoding="utf-8").close()
+    try:
+        with open(paths.PAUSED, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
 
 
 def auth_paused():
@@ -334,6 +339,7 @@ def pause_and_wait(timeout=None):
         and not tdl_running()
         and _paused_matches(worker_pid)
     ):
+        _remove_file(paths.AUTH_PAUSED)
         return True
     try:
         os.remove(paths.PAUSED)
