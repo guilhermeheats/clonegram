@@ -124,15 +124,20 @@ def test_main_command_help_has_options_and_examples(monkeypatch, capsys):
     assert "number of lines" in logs
 
 
-def _invoke(monkeypatch, capsys, *argv):
+def _run_cli(monkeypatch, capsys, *argv):
     monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
     try:
         code = cli.main(list(argv))
     except SystemExit as exc:
         code = exc.code
-        assert code == 0
     captured = capsys.readouterr()
     return code, captured.out, captured.err
+
+
+def _invoke(monkeypatch, capsys, *argv):
+    code, out, err = _run_cli(monkeypatch, capsys, *argv)
+    assert code == 0
+    return code, out, err
 
 
 def test_help_command_matches_dash_h_and_double_dash_help(monkeypatch, capsys):
@@ -181,21 +186,116 @@ def test_help_command_help_and_invalid_targets(monkeypatch, capsys):
     assert err == ""
     assert out == _help(monkeypatch, capsys, "help", "--help")
 
-    for target in (
-        ["nope"],
-        ["backup", "nope"],
-        ["status", "nope"],
-        ["backup", "setup", "nope"],
-        ["help", "backup"],
-    ):
-        monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
-        with pytest.raises(SystemExit) as exc:
-            cli.main(["help", *target])
-        assert exc.value.code == 2
-        captured = capsys.readouterr()
-        assert captured.out == ""
-        assert "usage: clonegram" in captured.err
-        assert "error:" in captured.err
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "nope")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: 'nope' is not a clonegram command. See 'clonegram --help'.\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "backup", "nope")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram backup: 'nope' is not a clonegram backup command. "
+        "See 'clonegram backup --help'.\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "help", "backup")
+    assert code == 2
+    assert out == ""
+    assert "usage: clonegram help" in err
+    assert "unrecognized arguments: backup" in err
+
+
+def test_invalid_command_uses_stderr_without_usage(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "sd")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: 'sd' is not a clonegram command. See 'clonegram --help'.\n"
+    )
+
+
+def test_invalid_command_suggests_similar_command(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "backp")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: 'backp' is not a clonegram command. "
+        "See 'clonegram --help'.\n"
+        "\n"
+        "The most similar command is\n"
+        "\tbackup\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "statu")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: 'statu' is not a clonegram command. "
+        "See 'clonegram --help'.\n"
+        "\n"
+        "The most similar commands are\n"
+        "\tstatus\n"
+        "\tstart\n"
+        "\trestart\n"
+    )
+
+
+def test_invalid_nested_command_uses_scoped_message(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "backup", "stat")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram backup: 'stat' is not a clonegram backup command. "
+        "See 'clonegram backup --help'.\n"
+        "\n"
+        "The most similar command is\n"
+        "\tstatus\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "alert", "sd")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram alert: 'sd' is not a clonegram alert command. "
+        "See 'clonegram alert --help'.\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "backup", "stat")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram backup: 'stat' is not a clonegram backup command. "
+        "See 'clonegram backup --help'.\n"
+        "\n"
+        "The most similar command is\n"
+        "\tstatus\n"
+    )
+
+
+def test_help_extra_tokens_keep_argparse_error(monkeypatch, capsys):
+    for target in (["status", "nope"], ["backup", "setup", "nope"]):
+        code, out, err = _run_cli(monkeypatch, capsys, "help", *target)
+        assert code == 2
+        assert out == ""
+        assert "usage: clonegram" in err
+        assert "error:" in err
+
+
+def test_non_command_errors_keep_argparse_format(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "service", "foo")
+    assert code == 2
+    assert out == ""
+    assert "usage: clonegram service" in err
+    assert "argument action: invalid choice" in err
+
+    code, out, err = _run_cli(monkeypatch, capsys, "login", "--type", "invalid")
+    assert code == 2
+    assert out == ""
+    assert "usage: clonegram login" in err
+    assert "argument --type: invalid choice" in err
 
 
 def test_nested_command_help_is_english(monkeypatch, capsys):
