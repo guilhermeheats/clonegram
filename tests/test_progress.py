@@ -193,6 +193,34 @@ def test_read_block_progress_chunk_boundary(tmp_path, monkeypatch):
     assert parsed["items_done"] == 1
 
 
+def test_read_block_progress_counts_colored_cr_and_unterminated_done_lines(
+    tmp_path,
+):
+    progress.clear_cache()
+    colored_done = (
+        "\x1b[34m💻 𝗗𝗘𝗩(1):2 -> [c~ ...\x1b[0m done! "
+        "\x1b[90m[\x1b[36m635.08 MB\x1b[0m\x1b[90m in \x1b[32m32m15.7s\x1b[0m"
+        "\x1b[90m; \x1b[35m335.94 KB/s\x1b[0m\x1b[90m]\x1b[0m"
+    )
+    path = tmp_path / "11697-21.log"
+    path.write_text(_line(10.0) + colored_done + "\r", encoding="utf-8")
+    parsed = progress.read_block_progress(str(path), total_items=4)
+    assert parsed["items_done"] == 1
+
+    done = _done_line().strip()
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(done + "\r" + done + "\r\n" + _line(20.0))
+    parsed = progress.read_block_progress(str(path), total_items=4)
+    assert parsed["items_done"] == 3
+
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(done)
+    parsed = progress.read_block_progress(str(path), total_items=4)
+    assert parsed["items_done"] == 4
+    parsed = progress.read_block_progress(str(path), total_items=4)
+    assert parsed["items_done"] == 4
+
+
 def test_read_block_progress_without_total_items(tmp_path):
     progress.clear_cache()
     path = tmp_path / "11697-21.log"

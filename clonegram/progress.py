@@ -3,6 +3,8 @@ import re
 import threading
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+ANSI_BYTES_RE = re.compile(rb"\x1b\[[0-9;?]*[ -/]*[@-~]")
+LINE_SPLIT_RE = re.compile(rb"[\r\n]")
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
 ETA_RE = re.compile(r"~ETA:\s*([0-9dhms.]+)")
 SPEED_RE = re.compile(r"([0-9.]+\s*(?:[KMGTP]?B)?/s)")
@@ -49,7 +51,8 @@ def parse_tdl_progress(text):
 
 
 def _done_line(line):
-    return b"done!" in line and b" in " in line and b"/s]" in line
+    clean = ANSI_BYTES_RE.sub(b"", line)
+    return b"done!" in clean and b" in " in clean and b"/s]" in clean
 
 
 def _scan_state(path):
@@ -89,6 +92,7 @@ def _scan_state(path):
                     "dev": stat.st_dev,
                     "offset": 0,
                     "carry": b"",
+                    "carry_counted": False,
                     "tail": b"",
                     "items_done": 0,
                 }
@@ -103,11 +107,20 @@ def _scan_state(path):
                         state["offset"] += len(chunk)
                         state["tail"] = (state["tail"] + chunk)[-TAIL_FINGERPRINT:]
                         buffer = state["carry"] + chunk
-                        parts = buffer.split(b"\n")
-                        state["carry"] = parts[-1][-8192:]
-                        for line in parts[:-1]:
-                            if _done_line(line):
+                        parts = LINE_SPLIT_RE.split(buffer)
+                        for segment in parts[:-1]:
+                            if state["carry_counted"]:
+                                state["carry_counted"] = False
+                            elif _done_line(segment):
                                 state["items_done"] += 1
+                        last = parts[-1]
+                        if _done_line(last):
+                            if not state["carry_counted"]:
+                                state["items_done"] += 1
+                                state["carry_counted"] = True
+                        elif len(last) > 8192:
+                            state["carry_counted"] = False
+                        state["carry"] = last[-8192:]
                 except OSError:
                     _STATE.pop(absolute, None)
                     return None
