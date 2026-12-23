@@ -179,6 +179,14 @@ def _invoke(monkeypatch, capsys, *argv):
     return code, out, err
 
 
+def test_all_subparsers_have_expected_prog(monkeypatch, capsys):
+    parser = cli.build_parser()
+    for path, sub in _walk_parsers(parser):
+        assert sub.prog == "clonegram " + " ".join(path)
+        out = _help(monkeypatch, capsys, *path, "--help")
+        assert out.startswith(f"usage: {sub.prog}")
+
+
 def test_help_command_matches_dash_h_and_double_dash_help(monkeypatch, capsys):
     code, out, err = _invoke(monkeypatch, capsys, "help")
     assert code == 0
