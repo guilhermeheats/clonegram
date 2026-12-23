@@ -1,5 +1,6 @@
 import getpass
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,38 @@ def _write_token(path, token):
     atomic_write_text(path, token, mode=0o600)
 
 
+def _local_bin_dir():
+    return Path(HOME) / ".local" / "bin"
+
+
+def _wrapper_path():
+    return _local_bin_dir() / "clonegram"
+
+
+def _wrapper_text():
+    script = shlex.quote(os.path.join(REPO, "clonegram.sh"))
+    return f'#!/bin/sh\nset -eu\nexec {script} "$@"\n'
+
+
+def _local_bin_in_path():
+    target = os.path.normpath(str(_local_bin_dir()))
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    return any(
+        entry and os.path.normpath(os.path.expanduser(entry)) == target
+        for entry in entries
+    )
+
+
+def _install_wrapper(dry_run=False):
+    dest = _wrapper_path()
+    if dry_run:
+        print("[dry] criaria ~/.local/bin/clonegram")
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(str(dest), _wrapper_text(), mode=0o755)
+    return dest
+
+
 def _unit_text(unit_name, tmp_mode):
     text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
     text = text.replace(
@@ -143,6 +176,13 @@ def run(
     if dry_run:
         print(f"[dry] validaria bot e escreveria ~/.config/systemd/user/{unit_name}")
         print("[dry] daemon-reload, enable e linger")
+        _install_wrapper(dry_run=True)
+        if not _local_bin_in_path():
+            print(
+                "aviso: ~/.local/bin não está no PATH; "
+                "adicione-o para usar 'clonegram'",
+                file=sys.stderr,
+            )
         if alerts:
             print(
                 "[dry] alertas: timer 5 min; aviso para enviar /start ao bot "
@@ -185,6 +225,13 @@ def run(
     _set_unit(unit_name)
     print(f"unit instalada: {unit_path}")
     print(f"bot: @{me['result'].get('username')}")
+    wrapper = _install_wrapper()
+    print(f"wrapper instalado: {wrapper}")
+    if not _local_bin_in_path():
+        print(
+            "aviso: ~/.local/bin não está no PATH; adicione-o para usar 'clonegram'",
+            file=sys.stderr,
+        )
 
     if alerts:
         username = (me.get("result") or {}).get("username", "seu_bot")
