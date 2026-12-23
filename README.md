@@ -353,7 +353,10 @@ python3 -m venv .venv
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
 shellcheck, ruff, pytest com coverage mínimo de 70% e build da imagem Docker
 (imagem base `python:3.13-slim`).
-Release em tag `v*` publica a imagem no GHCR e cria a release.
+Release em tag `v*` publica a imagem no GHCR e cria a release. Versionamento,
+bump por release/tag e o checklist obrigatório (**a cada release/bump, atualizar
+a release**) estão em [docs/release.md](docs/release.md); o histórico fica em
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Documentação
 
@@ -361,6 +364,8 @@ Release em tag `v*` publica a imagem no GHCR e cria a release.
 - [Troubleshooting](docs/troubleshooting.md)
 - [Container (Docker/Podman/LXC)](docs/container.md)
 - [Checklist de merge](docs/merge-checklist.md)
+- [Release e versionamento](docs/release.md)
+- [Changelog](CHANGELOG.md)
 - [Manual (man page em inglês)](docs/clonegram.1)
 
 ## Limitações

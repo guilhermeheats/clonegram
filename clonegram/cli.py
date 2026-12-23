@@ -12,6 +12,7 @@ from datetime import datetime
 from difflib import get_close_matches
 
 from . import (
+    __version__,
     alert,
     auth,
     backup,
@@ -322,6 +323,7 @@ def collect_status():
     tune_block = f"sid={latest.get('sid')} part={latest.get('part')}" if latest else ""
 
     result = {
+        "version": __version__,
         "running": running,
         "paused": paused,
         "manager": manager,
@@ -1225,6 +1227,12 @@ def build_parser():
             "for command details."
         ),
         formatter_class=_CloneGramHelpFormatter,
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+        help="show program's version number and exit",
     )
     sub = parser.add_subparsers(
         dest="cmd", required=True, title="commands", prog=parser.prog
