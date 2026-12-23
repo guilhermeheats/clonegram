@@ -35,12 +35,14 @@ transferência e um worker retomável, com verificação e reparo de integridade
 ## Instalação
 
 ```bash
-./clonegram.sh install     # tdl/python, env/token 600, unit systemd, enable, linger
+./clonegram.sh install     # tdl/python, env/token 600, wrapper local, unit systemd, enable, linger
 ./clonegram.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
 ./clonegram.sh start
 ./clonegram.sh doctor      # pré-flight
 ```
 
+`install` também cria/atualiza o wrapper `~/.local/bin/clonegram` (mantendo
+`./clonegram.sh`); se `~/.local/bin` não estiver no `PATH`, adicione-o ao shell.
 `install --start` já inicia. `install --force` recria env/token.
 `bootstrap --force` refaz o export e todos os artefatos.
 

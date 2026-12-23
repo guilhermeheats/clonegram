@@ -1575,7 +1575,7 @@ def build_parser():
     p = _add_command(
         sub,
         "install",
-        "Install env, token, systemd unit and linger",
+        "Install env, token, local wrapper, systemd unit and linger",
         examples=["clonegram install --start", "clonegram install --dry-run"],
     )
     p.add_argument(

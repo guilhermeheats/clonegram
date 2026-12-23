@@ -53,7 +53,7 @@ SUMMARIES = {
     "prune-logs": "Prune old block logs",
     "alert": "Telegram alert notifications",
     "backup": "Backup configuration, archives and verification",
-    "install": "Install env, token, systemd unit and linger",
+    "install": "Install env, token, local wrapper, systemd unit and linger",
     "bootstrap": "Export source, build signatures/blocks",
     "deploy": "Deploy or configure a runtime",
     "tune": "Show or change tdl upload tuning",

@@ -1,6 +1,8 @@
 import stat
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -90,3 +92,102 @@ def test_write_token_is_private(tmp_path):
     install._write_token(str(path), "secret")
     assert path.read_text(encoding="utf-8") == "secret"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_install_wrapper_creates_executable_and_updates_idempotently(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(install, "HOME", str(tmp_path))
+    monkeypatch.setattr(install, "REPO", "/opt/clone gram/repo")
+    wrapper = install._install_wrapper()
+    assert wrapper == tmp_path / ".local" / "bin" / "clonegram"
+    assert stat.S_IMODE(wrapper.stat().st_mode) == 0o755
+    expected = "#!/bin/sh\nset -eu\nexec '/opt/clone gram/repo/clonegram.sh' \"$@\"\n"
+    assert wrapper.read_text(encoding="utf-8") == expected
+
+    wrapper.write_text("old", encoding="utf-8")
+    wrapper.chmod(0o644)
+    assert install._install_wrapper() == wrapper
+    assert wrapper.read_text(encoding="utf-8") == expected
+    assert stat.S_IMODE(wrapper.stat().st_mode) == 0o755
+
+
+def test_install_wrapper_executes_repo_script_outside_repo(tmp_path, monkeypatch):
+    repo = tmp_path / "repo with space"
+    repo.mkdir()
+    script = repo / "clonegram.sh"
+    script.write_text('#!/bin/sh\necho "wrapper-ok:$*"\n', encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setattr(install, "HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(install, "REPO", str(repo))
+    wrapper = install._install_wrapper()
+
+    result = subprocess.run(
+        [str(wrapper), "help", "backup"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == "wrapper-ok:help backup"
+
+
+def test_local_bin_in_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert not install._local_bin_in_path()
+    monkeypatch.setenv("PATH", f"/usr/bin:{tmp_path}/.local/bin")
+    assert install._local_bin_in_path()
+
+
+def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(install, "HOME", str(tmp_path))
+    monkeypatch.setattr(install.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(install, "_deps", lambda: None)
+    monkeypatch.setattr(install.config, "env_file_path", lambda: tmp_path / "env")
+    monkeypatch.setattr(install.paths, "BOT_TOKEN", str(tmp_path / "bot.token"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+    assert install.run(dry_run=True) == 0
+    captured = capsys.readouterr()
+    assert "[dry] criaria ~/.local/bin/clonegram" in captured.out
+    assert "~/.local/bin não está no PATH" in captured.err
+    assert not (tmp_path / ".local").exists()
+
+
+def test_install_run_creates_wrapper(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    env_path = tmp_path / "env"
+    env_path.write_text("CLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
+    token_path = tmp_path / "bot.token"
+    token_path.write_text("token", encoding="utf-8")
+    monkeypatch.setattr(install, "HOME", str(home))
+    monkeypatch.setattr(install, "REPO", str(tmp_path / "repo"))
+    monkeypatch.setattr(install.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(install, "_deps", lambda: None)
+    monkeypatch.setattr(install.config, "env_file_path", lambda: env_path)
+    monkeypatch.setattr(install.paths, "BOT_TOKEN", str(token_path))
+    monkeypatch.setattr(install.config, "chat_id", lambda: "-1003")
+    monkeypatch.setattr(
+        install,
+        "_validate_bot",
+        lambda chat: {"result": {"username": "bot"}},
+    )
+    monkeypatch.setattr(
+        install,
+        "_systemctl",
+        lambda *args: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    monkeypatch.setattr(install, "_unit_text", lambda *args: "unit")
+    monkeypatch.setattr(install.alert, "install", lambda: 0)
+    monkeypatch.setattr(service, "UNIT", service.UNIT)
+    monkeypatch.setattr(cli, "UNIT", cli.UNIT)
+    monkeypatch.delenv("USER", raising=False)
+    monkeypatch.setenv("PATH", f"/usr/bin:{home}/.local/bin")
+
+    assert install.run(alerts=False) == 0
+    wrapper = home / ".local" / "bin" / "clonegram"
+    assert wrapper.exists()
+    assert stat.S_IMODE(wrapper.stat().st_mode) == 0o755
+    assert str(wrapper) in capsys.readouterr().out

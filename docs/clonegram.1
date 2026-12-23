@@ -156,7 +156,8 @@ Alias for backup enable.
 .B backup uninstall
 Alias for backup disable.
 .SS install
-Install environment and token files, systemd unit and linger.
+Install environment and token files, local wrapper in ~/.local/bin,
+systemd unit and linger.
 .TP
 .B \-\-start
 Start the worker after installation.
@@ -336,6 +337,11 @@ Telegram bot token (mode 0600).
 .TP
 .I ~/.config/clonegram/tui.json
 TUI theme and density preferences.
+.TP
+.I ~/.local/bin/clonegram
+Local wrapper installed by
+.BR "clonegram install" ,
+pointing to the repository clonegram.sh.
 .TP
 .I ~/.config/systemd/user/clonegram.service
 Systemd user worker unit installed by
