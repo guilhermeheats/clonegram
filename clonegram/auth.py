@@ -130,7 +130,10 @@ def login(login_type=None, force=False, input_fn=None, tty=None):
                 file=sys.stderr,
             )
             return result.returncode if result.returncode > 0 else 1
-        print("validando sessão tdl (pode levar até ~1 min)...", flush=True)
+        print(
+            "validando sessão tdl (normalmente ~1 min; timeout 2 min)...",
+            flush=True,
+        )
         ok, detail = check_session()
         if not ok:
             print(f"erro: tdl chat ls falhou: {detail}", file=sys.stderr)
