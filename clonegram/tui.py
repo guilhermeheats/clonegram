@@ -136,6 +136,10 @@ def _error_status(error):
         "part": "",
         "tmp": "",
         "block_percent": None,
+        "block_overall_percent": None,
+        "block_items_done": None,
+        "block_items_total": None,
+        "block_current_item": None,
         "block_eta": "",
         "block_speed": "",
         "block_bytes": "",
@@ -169,6 +173,10 @@ def get_status():
         "part": part,
         "tmp": {"ram": "RAM", "disk": "disco"}.get(st["tmp"], st["tmp"]),
         "block_percent": st.get("block_percent"),
+        "block_overall_percent": st.get("block_overall_percent"),
+        "block_items_done": st.get("block_items_done"),
+        "block_items_total": st.get("block_items_total"),
+        "block_current_item": st.get("block_current_item"),
         "block_eta": st.get("block_eta", ""),
         "block_speed": st.get("block_speed", ""),
         "block_bytes": st.get("block_bytes", ""),
@@ -410,7 +418,11 @@ def draw_dashboard(win, st, density, y, h, w):
     min_height = 4 if density != "full" else 5 + (1 if w < 60 else 0)
     if block_pct is not None and h >= min_height:
         bar_width = max(8, min(20, w - 34))
-        line = f"Bloco   {progress.bar(block_pct, bar_width)} {block_pct:5.1f}%"
+        overall = st.get("block_overall_percent")
+        shown_pct = overall if overall is not None else block_pct
+        line = f"Bloco   {progress.bar(shown_pct, bar_width)} {shown_pct:5.1f}%"
+        if st.get("block_current_item") and st.get("block_items_total"):
+            line += f" · item {st['block_current_item']}/{st['block_items_total']}"
         if st.get("block_eta"):
             line += f" · ~{st['block_eta']}"
         if st.get("block_speed"):

@@ -2,7 +2,7 @@ import json
 import os
 from types import SimpleNamespace
 
-from clonegram import cli, state
+from clonegram import cli, progress, state
 
 
 def args(**kwargs):
@@ -92,6 +92,9 @@ def test_cmd_status_shows_block_progress(monkeypatch, capsys):
             sid=11697,
             part=21,
             block_percent=80.0,
+            block_overall_percent=21.4,
+            block_current_item=2,
+            block_items_total=7,
             block_eta="3m48s",
             block_speed="572.90 KB/s",
         ),
@@ -99,13 +102,29 @@ def test_cmd_status_shows_block_progress(monkeypatch, capsys):
     assert cli.cmd_status(args(json=False)) == 0
     out = capsys.readouterr().out
     assert "bloco:" in out
-    assert "80.0%" in out
+    assert "21.4%" in out
+    assert "item 2/7" in out
     assert "~3m48s" in out
     assert "572.90 KB/s" in out
+
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(
+            sid=11697,
+            part=21,
+            block_percent=80.0,
+            block_eta="3m48s",
+            block_speed="572.90 KB/s",
+        ),
+    )
+    assert cli.cmd_status(args(json=False)) == 0
+    assert "80.0%" in capsys.readouterr().out
 
 
 def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    progress.clear_cache()
     log_dir = tmp_path / "forward-logs"
     log_dir.mkdir()
     (log_dir / "11697-21.log").write_text(
@@ -113,7 +132,10 @@ def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     manifest_path = tmp_path / "manifest.json"
-    manifest_path.write_text("[]", encoding="utf-8")
+    manifest_path.write_text(
+        json.dumps([{"sid": 11697, "part": 21, "name": "021.json", "count": 7}]),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(cli.paths, "LOG_DIR", str(log_dir))
     monkeypatch.setattr(cli.paths, "STATE", str(tmp_path / "state.json"))
     monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest_path))
@@ -130,6 +152,10 @@ def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
     data = cli.collect_status()
     assert data["block_percent"] == 80.0
+    assert data["block_overall_percent"] == 11.4
+    assert data["block_items_done"] == 0
+    assert data["block_items_total"] == 7
+    assert data["block_current_item"] == 1
     assert data["block_eta"] == "3m48s"
     assert data["block_speed"] == "572.90 KB/s"
     assert data["block_bytes"] == "480.16 MB"
@@ -138,7 +164,17 @@ def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
     data = cli.collect_status()
     assert data["block_percent"] is None
+    assert data["block_overall_percent"] is None
     assert data["block_eta"] == ""
+
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (11697, 21, "ram"))
+    manifest_path.write_text(
+        json.dumps([{"sid": 11697, "part": 21, "name": "other.json", "count": 7}]),
+        encoding="utf-8",
+    )
+    data = cli.collect_status()
+    assert data["block_items_total"] == 7
+    assert data["block_overall_percent"] == 11.4
 
 
 def test_cmd_pause_wait(monkeypatch, capsys):

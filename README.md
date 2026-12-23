@@ -134,11 +134,15 @@ respostas antigas são descartadas; cancelar uma ação que pausa o worker remov
 pausa pendente criada por ela, preservando uma pausa manual pré-existente.
 
 Enquanto um bloco está sendo processado, o Dashboard e `clonegram status`
-mostram uma barra com o progresso do item atual do `tdl` (percentual, ETA e
-velocidade), lido do final de `forward-logs/<sid>-<part>.log`; `status --json`
-expõe `block_percent`, `block_eta`, `block_speed`, `block_bytes` e
-`block_elapsed`. O `tdl` reinicia o percentual a cada mensagem/arquivo dentro do
-bloco, então essa barra representa o item atual, não o bloco inteiro.
+mostram uma barra com o progresso do **bloco** (estimado por contagem de itens:
+`(itens concluídos + % do item atual/100) / total de itens`), com `item x/y`,
+ETA e velocidade do item atual, lidos do final de
+`forward-logs/<sid>-<part>.log`. `status --json` expõe `block_percent` (item
+atual), `block_overall_percent` (bloco), `block_items_done`,
+`block_items_total`, `block_current_item`, `block_eta`, `block_speed`,
+`block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
+percentual do item atual como fallback. O `tdl` reinicia o percentual a cada
+mensagem/arquivo, então o percentual bruto é sempre do item em andamento.
 
 ### Performance do upload
 
@@ -308,8 +312,8 @@ não rodar em duplicidade.
   retry, `worker-state.json` (concluído/bloqueado), `--once` e `--dry-run`.
 - `clonegram/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
   blocos e `max_bytes`.
-- `clonegram/progress.py`: parser do progresso do item atual do `tdl` nos logs
-  de bloco (`block_percent`/ETA/velocidade).
+- `clonegram/progress.py`: parser do progresso do bloco/item atual do `tdl`
+  nos logs de bloco (`block_overall_percent`, `block_percent`, ETA/velocidade).
 - `clonegram/topics.py`: normaliza títulos e cria tópicos com retry 429.
 - `clonegram/verify.py` / `pairing.py`: comparação por assinatura.
 - `clonegram/repair.py`: reenvia faltantes e, com flag, apaga extras.
