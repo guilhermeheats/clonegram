@@ -1114,6 +1114,633 @@ def cmd_doctor(_args):
     return 0
 
 
+def _add_command(sub, name, summary, description=None, examples=None):
+    epilog = None
+    if examples:
+        epilog = "Examples:\n" + "\n".join(f"  {example}" for example in examples)
+    return sub.add_parser(
+        name,
+        help=summary,
+        description=description or summary,
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="clonegram",
+        description=(
+            "CloneGram: resumable Telegram channel/group clone tool powered by tdl."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  clonegram status\n"
+            "  clonegram bootstrap --dry-run --size 2GiB\n"
+            "  clonegram login\n"
+            "  clonegram tui\n\n"
+            "Run 'clonegram <command> --help' for command details."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True, title="commands")
+
+    p = _add_command(
+        sub,
+        "status",
+        "Show worker status and progress",
+        examples=["clonegram status", "clonegram status --json"],
+    )
+    p.add_argument("--json", action="store_true", help="print status as JSON")
+    p.set_defaults(func=cmd_status)
+
+    p = _add_command(
+        sub,
+        "doctor",
+        "Check dependencies, bot, disk, systemd and locks",
+    )
+    p.set_defaults(func=cmd_doctor)
+
+    p = _add_command(
+        sub,
+        "worker",
+        "Run the clone worker (normally started by systemd)",
+    )
+    p.add_argument(
+        "--once",
+        action="store_true",
+        help="process one pass and exit",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="simulate one block without writing state",
+    )
+    p.set_defaults(func=cmd_worker)
+
+    p = _add_command(
+        sub,
+        "pause",
+        "Request worker pause after the current block",
+    )
+    p.add_argument(
+        "--wait",
+        action="store_true",
+        help="wait until the worker pauses (up to the configured timeout)",
+    )
+    p.set_defaults(func=cmd_pause)
+
+    p = _add_command(sub, "resume", "Resume a paused worker")
+    p.set_defaults(func=cmd_resume)
+
+    p = _add_command(
+        sub,
+        "login",
+        "Log in to tdl, validate the session and resume an auth pause",
+        description=(
+            "Interactive tdl login wrapper. Choose QR Code (default), phone "
+            "code or desktop, validate the session with 'tdl chat ls' and "
+            "resume the worker when paused by an auth loss."
+        ),
+        examples=["clonegram login", "clonegram login --type code"],
+    )
+    p.add_argument(
+        "--type",
+        choices=auth.LOGIN_TYPES,
+        default=None,
+        help="login method (default: interactive menu, QR Code)",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="allow login while the worker is running",
+    )
+    p.set_defaults(func=cmd_login)
+
+    p = _add_command(sub, "start", "Start the systemd worker unit")
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="run a worker dry-run instead of starting the service",
+    )
+    p.set_defaults(func=cmd_start)
+
+    p = _add_command(
+        sub,
+        "service",
+        "Show or change systemd boot state",
+        examples=[
+            "clonegram service status",
+            "clonegram service on --now",
+            "clonegram service off --now",
+        ],
+    )
+    p.add_argument(
+        "action",
+        nargs="?",
+        choices=["status", "on", "off"],
+        default="status",
+        help="service action (status, on or off)",
+    )
+    p.add_argument(
+        "--now",
+        action="store_true",
+        help="apply immediately (start or stop the service)",
+    )
+    p.set_defaults(func=cmd_service)
+
+    p = _add_command(
+        sub,
+        "stop",
+        "Stop the worker quickly (current block is retried later)",
+    )
+    p.set_defaults(func=cmd_stop)
+
+    p = _add_command(sub, "restart", "Stop and start the worker")
+    p.set_defaults(func=cmd_restart)
+
+    p = _add_command(
+        sub,
+        "logs",
+        "Show lines from forward-run.log",
+        examples=["clonegram logs 100", "clonegram logs -f"],
+    )
+    p.add_argument("n", nargs="?", type=int, default=20, help="number of lines")
+    p.add_argument(
+        "-f",
+        "--follow",
+        action="store_true",
+        help="follow new log lines",
+    )
+    p.set_defaults(func=cmd_logs)
+
+    p = _add_command(
+        sub,
+        "prune-logs",
+        "Prune old block logs",
+        examples=[
+            "clonegram prune-logs --dry-run",
+            "clonegram prune-logs --days 3 -y",
+            "clonegram prune-logs --install --days 3",
+        ],
+    )
+    p.add_argument(
+        "--days",
+        type=int,
+        default=logs.DEFAULT_DAYS,
+        help="delete logs older than this many days (default: 3)",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list what would be removed",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm without prompting",
+    )
+    p.add_argument(
+        "--install",
+        action="store_true",
+        help="install and enable the daily prune timer",
+    )
+    p.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="remove the prune timer",
+    )
+    p.set_defaults(func=cmd_prune_logs)
+
+    p = _add_command(
+        sub,
+        "alert",
+        "Telegram alert notifications",
+        description="Evaluate alert rules and manage the alert timer.",
+        examples=["clonegram alert check --dry-run", "clonegram alert setup"],
+    )
+    ap = p.add_subparsers(dest="alert_action", required=True, title="actions")
+
+    sp = _add_command(ap, "check", "Evaluate alert rules and send notifications")
+    sp.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the alert message without sending",
+    )
+    sp.set_defaults(func=cmd_alert_check)
+
+    sp = _add_command(ap, "test", "Send a test alert")
+    sp.set_defaults(func=cmd_alert_test)
+
+    sp = _add_command(ap, "status", "Show alert state and timer status")
+    sp.set_defaults(func=cmd_alert_status)
+
+    sp = _add_command(ap, "setup", "Configure the alert chat (DM or forum topic)")
+    sp.add_argument(
+        "--forum",
+        action="store_true",
+        help="create a forum topic in the destination group",
+    )
+    sp.set_defaults(func=cmd_alert_setup)
+
+    sp = _add_command(ap, "install", "Install and enable the alert timer")
+    sp.set_defaults(func=cmd_alert_install)
+
+    sp = _add_command(ap, "uninstall", "Remove the alert timer")
+    sp.set_defaults(func=cmd_alert_uninstall)
+
+    p = _add_command(
+        sub,
+        "backup",
+        "Backup configuration, archives and verification",
+        description="Configure, create and verify CloneGram data backups.",
+        examples=[
+            "clonegram backup setup",
+            "clonegram backup run --dry-run",
+            "clonegram backup verify",
+        ],
+    )
+    bp = p.add_subparsers(dest="backup_action", required=True, title="actions")
+
+    sp = _add_command(
+        bp,
+        "setup",
+        "Configure backup destination and retention, and apply the timer",
+    )
+    sp.add_argument("--dir", help="backup destination directory")
+    sp.add_argument(
+        "--enable",
+        action="store_true",
+        help="enable automatic backups",
+    )
+    sp.add_argument(
+        "--disable",
+        action="store_true",
+        help="disable automatic backups",
+    )
+    sp.add_argument("--keep", type=int, help="number of backups to keep")
+    sp.add_argument(
+        "--include-raw",
+        action="store_true",
+        help="include full-raw.json in archives",
+    )
+    sp.add_argument(
+        "--no-include-raw",
+        action="store_true",
+        help="exclude full-raw.json from archives",
+    )
+    sp.set_defaults(func=cmd_backup_setup)
+
+    sp = _add_command(bp, "run", "Create a backup archive")
+    sp.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show files that would be archived",
+    )
+    sp.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="run only if automatic backup is enabled",
+    )
+    sp.set_defaults(func=cmd_backup_run)
+
+    sp = _add_command(bp, "status", "Show backup settings and last backup")
+    sp.set_defaults(func=cmd_backup_status)
+
+    sp = _add_command(bp, "list", "List available backups")
+    sp.set_defaults(func=cmd_backup_list)
+
+    sp = _add_command(
+        bp,
+        "verify",
+        "Verify archive checksums and consistency",
+    )
+    sp.add_argument(
+        "name",
+        nargs="?",
+        help="specific archive name (default: all backups)",
+    )
+    sp.set_defaults(func=cmd_backup_verify)
+
+    sp = _add_command(bp, "enable", "Enable automatic backups and timer")
+    sp.set_defaults(func=cmd_backup_enable)
+
+    sp = _add_command(bp, "disable", "Disable automatic backups and timer")
+    sp.set_defaults(func=cmd_backup_disable)
+
+    sp = _add_command(
+        bp,
+        "install",
+        "Install and enable the backup timer (alias of enable)",
+    )
+    sp.set_defaults(func=cmd_backup_install)
+
+    sp = _add_command(
+        bp,
+        "uninstall",
+        "Remove the backup timer (alias of disable)",
+    )
+    sp.set_defaults(func=cmd_backup_uninstall)
+
+    p = _add_command(
+        sub,
+        "install",
+        "Install env, token, systemd unit and linger",
+        examples=["clonegram install --start", "clonegram install --dry-run"],
+    )
+    p.add_argument(
+        "--start",
+        action="store_true",
+        help="start the worker after installation",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="recreate env and token files",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what would be done without changing files",
+    )
+    p.add_argument(
+        "--unit-name",
+        default="clonegram.service",
+        help="systemd unit name (default: clonegram.service)",
+    )
+    p.add_argument(
+        "--tmp-mode",
+        choices=["auto", "tmpfs", "disk"],
+        default="auto",
+        help="temporary storage mode for tdl downloads",
+    )
+    p.add_argument(
+        "--no-alerts",
+        action="store_true",
+        help="skip alert timer installation",
+    )
+    p.set_defaults(func=cmd_install)
+
+    p = _add_command(
+        sub,
+        "bootstrap",
+        "Export source, build signatures/blocks and create destination topics",
+        examples=[
+            "clonegram bootstrap --dry-run --size 2GiB",
+            "clonegram bootstrap --split --size 2GiB --content-aware",
+            "clonegram bootstrap --no-split",
+        ],
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="re-export and rebuild all artifacts",
+    )
+    p.add_argument(
+        "--skip-export",
+        action="store_true",
+        help="reuse existing full-raw.json",
+    )
+    p.add_argument(
+        "--split",
+        dest="split",
+        action="store_true",
+        help="split topics into size-limited blocks",
+    )
+    p.add_argument(
+        "--no-split",
+        dest="split",
+        action="store_false",
+        help="keep one block per topic",
+    )
+    p.set_defaults(split=None)
+    p.add_argument(
+        "--size",
+        help="target block size (for example 2GiB or 512MiB)",
+    )
+    p.add_argument("--block-gb", type=int, help="legacy block size in GB")
+    p.add_argument("--block-mb", type=int, help="legacy block size in MB")
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview block plan without changing files",
+    )
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="print dry-run preview as JSON",
+    )
+    p.add_argument(
+        "--content-aware",
+        action="store_true",
+        help="preserve completed blocks and repack only pending content",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm potentially destructive changes",
+    )
+    p.set_defaults(func=cmd_bootstrap)
+
+    p = _add_command(
+        sub,
+        "deploy",
+        "Deploy or configure a runtime (systemd, Docker, Podman or LXC)",
+        examples=[
+            "clonegram deploy --runtime systemd --tmp-mode auto -y",
+            "clonegram deploy --runtime docker --dry-run",
+        ],
+    )
+    p.add_argument(
+        "--runtime",
+        choices=[key for key, _ in deploy.RUNTIMES],
+        help="runtime to deploy",
+    )
+    p.add_argument(
+        "--tmp-mode",
+        choices=[key for key, _ in deploy.MODES],
+        help="temporary storage mode",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm deployment",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what would be done without changing files",
+    )
+    p.set_defaults(func=cmd_deploy)
+
+    p = _add_command(
+        sub,
+        "tune",
+        "Show or change tdl upload tuning",
+        examples=[
+            "clonegram tune",
+            "clonegram tune --threads 8 --pool 16 --limit 2 --restart",
+            "clonegram tune --reset",
+        ],
+    )
+    p.add_argument("--threads", type=int, help="tdl threads (1-16)")
+    p.add_argument("--pool", type=int, help="tdl connection pool (1-64)")
+    p.add_argument(
+        "--delay",
+        help="delay between tasks (for example 200ms, 1s or 0)",
+    )
+    p.add_argument("--limit", type=int, help="concurrent forward limit (1-8)")
+    p.add_argument(
+        "--reset",
+        action="store_true",
+        help="remove tuning overrides",
+    )
+    p.add_argument(
+        "--restart",
+        action="store_true",
+        help="restart the worker to apply changes",
+    )
+    p.add_argument("--json", action="store_true", help="print values as JSON")
+    p.set_defaults(func=cmd_tune)
+
+    p = _add_command(
+        sub,
+        "bench",
+        "Show throughput statistics from completed blocks",
+        examples=["clonegram bench", "clonegram bench --json"],
+    )
+    p.add_argument(
+        "--last",
+        type=int,
+        default=0,
+        help="analyze only the N most recent blocks (0: all)",
+    )
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="print statistics as JSON",
+    )
+    p.set_defaults(func=cmd_bench)
+
+    p = _add_command(sub, "tui", "Open the interactive TUI")
+    p.set_defaults(func=cmd_tui)
+
+    p = _add_command(
+        sub,
+        "verify-topic",
+        "Verify a destination topic against the source signatures",
+    )
+    p.add_argument("sid", type=int, help="source topic id")
+    p.set_defaults(func=cmd_verify)
+
+    p = _add_command(
+        sub,
+        "repair-topic",
+        "Resend missing messages in a topic",
+    )
+    p.add_argument("sid", type=int, help="source topic id")
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm without prompting",
+    )
+    p.add_argument(
+        "--force-extras",
+        action="store_true",
+        help="delete extra destination messages (dangerous)",
+    )
+    p.set_defaults(func=cmd_repair)
+
+    p = _add_command(
+        sub,
+        "deep-verify",
+        "Compare source and destination files by SHA-256",
+    )
+    p.add_argument("sid", type=int, help="source topic id")
+    p.add_argument(
+        "--max-mb",
+        type=int,
+        default=200,
+        help="maximum file size to download in MiB",
+    )
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=5,
+        help="number of files to verify",
+    )
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="verify all files (ignores --limit)",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm downloads",
+    )
+    p.set_defaults(func=cmd_deep)
+
+    p = _add_command(
+        sub,
+        "reset-topic",
+        "Delete and recreate a destination topic, clearing its state",
+    )
+    p.add_argument("sid", type=int, help="source topic id")
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm without prompting",
+    )
+    p.add_argument(
+        "--no-restart",
+        action="store_true",
+        help="do not resume the worker automatically",
+    )
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="continue even if topic deletion fails",
+    )
+    p.set_defaults(func=cmd_reset)
+
+    p = _add_command(
+        sub,
+        "retry",
+        "Retry auth-failed blocks by resetting attempts",
+        examples=[
+            "clonegram retry --auth --dry-run",
+            "clonegram retry --auth -y",
+        ],
+    )
+    p.add_argument(
+        "--auth",
+        action="store_true",
+        required=True,
+        help="reset auth failures (required)",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list failures without changing state",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm without prompting",
+    )
+    p.set_defaults(func=cmd_retry)
+
+    return parser
+
+
 def main(argv=None):
     config.load_env_file()
     if argv is None:
@@ -1126,195 +1753,6 @@ def main(argv=None):
             )
             return 2
         return deploy.run()
-    parser = argparse.ArgumentParser(prog="clonegram")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-
-    p = sub.add_parser("status")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(func=cmd_status)
-
-    p = sub.add_parser("doctor")
-    p.set_defaults(func=cmd_doctor)
-
-    p = sub.add_parser("worker")
-    p.add_argument("--once", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(func=cmd_worker)
-
-    p = sub.add_parser("pause")
-    p.add_argument("--wait", action="store_true")
-    p.set_defaults(func=cmd_pause)
-
-    p = sub.add_parser("resume")
-    p.set_defaults(func=cmd_resume)
-
-    p = sub.add_parser("login")
-    p.add_argument("--type", choices=auth.LOGIN_TYPES, default=None)
-    p.add_argument("--force", action="store_true")
-    p.set_defaults(func=cmd_login)
-
-    p = sub.add_parser("start")
-    p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(func=cmd_start)
-
-    p = sub.add_parser("service")
-    p.add_argument(
-        "action", nargs="?", choices=["status", "on", "off"], default="status"
-    )
-    p.add_argument("--now", action="store_true")
-    p.set_defaults(func=cmd_service)
-
-    p = sub.add_parser("stop")
-    p.set_defaults(func=cmd_stop)
-
-    p = sub.add_parser("restart")
-    p.set_defaults(func=cmd_restart)
-
-    p = sub.add_parser("logs")
-    p.add_argument("n", nargs="?", type=int, default=20)
-    p.add_argument("-f", "--follow", action="store_true")
-    p.set_defaults(func=cmd_logs)
-
-    p = sub.add_parser("prune-logs")
-    p.add_argument("--days", type=int, default=logs.DEFAULT_DAYS)
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("-y", "--yes", action="store_true")
-    p.add_argument("--install", action="store_true")
-    p.add_argument("--uninstall", action="store_true")
-    p.set_defaults(func=cmd_prune_logs)
-
-    p = sub.add_parser("alert")
-    ap = p.add_subparsers(dest="alert_action", required=True)
-    sp = ap.add_parser("check")
-    sp.add_argument("--dry-run", action="store_true")
-    sp.set_defaults(func=cmd_alert_check)
-    sp = ap.add_parser("test")
-    sp.set_defaults(func=cmd_alert_test)
-    sp = ap.add_parser("status")
-    sp.set_defaults(func=cmd_alert_status)
-    sp = ap.add_parser("setup")
-    sp.add_argument("--forum", action="store_true")
-    sp.set_defaults(func=cmd_alert_setup)
-    sp = ap.add_parser("install")
-    sp.set_defaults(func=cmd_alert_install)
-    sp = ap.add_parser("uninstall")
-    sp.set_defaults(func=cmd_alert_uninstall)
-
-    p = sub.add_parser("backup")
-    bp = p.add_subparsers(dest="backup_action", required=True)
-    sp = bp.add_parser("setup")
-    sp.add_argument("--dir")
-    sp.add_argument("--enable", action="store_true")
-    sp.add_argument("--disable", action="store_true")
-    sp.add_argument("--keep", type=int)
-    sp.add_argument("--include-raw", action="store_true")
-    sp.add_argument("--no-include-raw", action="store_true")
-    sp.set_defaults(func=cmd_backup_setup)
-    sp = bp.add_parser("run")
-    sp.add_argument("--dry-run", action="store_true")
-    sp.add_argument("--scheduled", action="store_true")
-    sp.set_defaults(func=cmd_backup_run)
-    sp = bp.add_parser("status")
-    sp.set_defaults(func=cmd_backup_status)
-    sp = bp.add_parser("list")
-    sp.set_defaults(func=cmd_backup_list)
-    sp = bp.add_parser("verify")
-    sp.add_argument("name", nargs="?")
-    sp.set_defaults(func=cmd_backup_verify)
-    sp = bp.add_parser("enable")
-    sp.set_defaults(func=cmd_backup_enable)
-    sp = bp.add_parser("disable")
-    sp.set_defaults(func=cmd_backup_disable)
-    sp = bp.add_parser("install")
-    sp.set_defaults(func=cmd_backup_install)
-    sp = bp.add_parser("uninstall")
-    sp.set_defaults(func=cmd_backup_uninstall)
-
-    p = sub.add_parser("install")
-    p.add_argument("--start", action="store_true")
-    p.add_argument("--force", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--unit-name", default="clonegram.service")
-    p.add_argument("--tmp-mode", choices=["auto", "tmpfs", "disk"], default="auto")
-    p.add_argument("--no-alerts", action="store_true")
-    p.set_defaults(func=cmd_install)
-
-    p = sub.add_parser("bootstrap")
-    p.add_argument("--force", action="store_true")
-    p.add_argument("--skip-export", action="store_true")
-    p.add_argument("--split", dest="split", action="store_true")
-    p.add_argument("--no-split", dest="split", action="store_false")
-    p.set_defaults(split=None)
-    p.add_argument("--size")
-    p.add_argument("--block-gb", type=int)
-    p.add_argument("--block-mb", type=int)
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--json", action="store_true")
-    p.add_argument("--content-aware", action="store_true")
-    p.add_argument("-y", "--yes", action="store_true")
-    p.set_defaults(func=cmd_bootstrap)
-
-    p = sub.add_parser("deploy")
-    p.add_argument(
-        "--runtime",
-        choices=[key for key, _ in deploy.RUNTIMES],
-    )
-    p.add_argument(
-        "--tmp-mode",
-        choices=[key for key, _ in deploy.MODES],
-    )
-    p.add_argument("-y", "--yes", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(func=cmd_deploy)
-
-    p = sub.add_parser("tune")
-    p.add_argument("--threads", type=int)
-    p.add_argument("--pool", type=int)
-    p.add_argument("--delay")
-    p.add_argument("--limit", type=int)
-    p.add_argument("--reset", action="store_true")
-    p.add_argument("--restart", action="store_true")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(func=cmd_tune)
-
-    p = sub.add_parser("bench")
-    p.add_argument("--last", type=int, default=0)
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(func=cmd_bench)
-
-    p = sub.add_parser("tui")
-    p.set_defaults(func=cmd_tui)
-
-    p = sub.add_parser("verify-topic")
-    p.add_argument("sid", type=int)
-    p.set_defaults(func=cmd_verify)
-
-    p = sub.add_parser("repair-topic")
-    p.add_argument("sid", type=int)
-    p.add_argument("-y", "--yes", action="store_true")
-    p.add_argument("--force-extras", action="store_true")
-    p.set_defaults(func=cmd_repair)
-
-    p = sub.add_parser("deep-verify")
-    p.add_argument("sid", type=int)
-    p.add_argument("--max-mb", type=int, default=200)
-    p.add_argument("--limit", type=int, default=5)
-    p.add_argument("--all", action="store_true")
-    p.add_argument("-y", "--yes", action="store_true")
-    p.set_defaults(func=cmd_deep)
-
-    p = sub.add_parser("reset-topic")
-    p.add_argument("sid", type=int)
-    p.add_argument("-y", "--yes", action="store_true")
-    p.add_argument("--no-restart", action="store_true")
-    p.add_argument("--force", action="store_true")
-    p.set_defaults(func=cmd_reset)
-
-    p = sub.add_parser("retry")
-    p.add_argument("--auth", action="store_true", required=True)
-    p.add_argument("--dry-run", action="store_true")
-    p.add_argument("-y", "--yes", action="store_true")
-    p.set_defaults(func=cmd_retry)
-
+    parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)
