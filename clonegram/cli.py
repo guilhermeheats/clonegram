@@ -1,4 +1,5 @@
 import argparse
+import ast
 import fcntl
 import json
 import os
@@ -8,6 +9,7 @@ import statistics
 import subprocess
 import sys
 from datetime import datetime
+from difflib import get_close_matches
 
 from . import (
     alert,
@@ -662,7 +664,11 @@ def cmd_help(args):
         if sub_action is None:
             current.error(f"unrecognized arguments: {' '.join(target[index:])}")
         if token not in sub_action.choices:
-            parser.parse_args(target[: index + 1])
+            choices = ", ".join(repr(choice) for choice in sub_action.choices)
+            current.error(
+                f"argument {sub_action.dest}: invalid choice: {token!r} "
+                f"(choose from {choices})"
+            )
         current = sub_action.choices[token]
     current.print_help()
     return 0
@@ -1139,6 +1145,43 @@ def cmd_doctor(_args):
     return 0
 
 
+class _CloneGramArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        sub_action = next(
+            (
+                action
+                for action in self._actions
+                if isinstance(action, argparse._SubParsersAction)
+            ),
+            None,
+        )
+        if sub_action is not None:
+            prefix = f"argument {sub_action.dest}: invalid choice: "
+            if message.startswith(prefix):
+                raw = message[len(prefix) :].rsplit(" (choose from ", 1)[0]
+                try:
+                    token = ast.literal_eval(raw)
+                except (SyntaxError, ValueError):
+                    token = None
+                if isinstance(token, str):
+                    self._exit_invalid_command(token, list(sub_action.choices))
+        super().error(message)
+
+    def _exit_invalid_command(self, token, choices):
+        similar = get_close_matches(token, choices, n=3, cutoff=0.6)
+        message = (
+            f"{self.prog}: {token!r} is not a {self.prog} command. "
+            f"See '{self.prog} --help'."
+        )
+        if len(similar) == 1:
+            message += f"\n\nThe most similar command is\n\t{similar[0]}"
+        elif similar:
+            message += "\n\nThe most similar commands are\n" + "\n".join(
+                f"\t{name}" for name in similar
+            )
+        self.exit(1, message + "\n")
+
+
 def _add_command(sub, name, summary, description=None, examples=None):
     epilog = None
     if examples:
@@ -1153,7 +1196,7 @@ def _add_command(sub, name, summary, description=None, examples=None):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(
+    parser = _CloneGramArgumentParser(
         prog="clonegram",
         description=(
             "CloneGram: resumable Telegram channel/group clone tool powered by tdl."
