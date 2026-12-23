@@ -20,6 +20,7 @@ from . import (
     install,
     logs,
     paths,
+    progress,
     repair,
     reset,
     retry,
@@ -264,6 +265,11 @@ def collect_status():
     running = manager != "none"
 
     sid, part, tmp = _tdl_info()
+    block = None
+    if sid is not None and part is not None:
+        block = progress.read_block_progress(
+            os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+        )
     uptime = ""
     if pid:
         r = _run(["ps", "-o", "etimes=", "-p", str(pid)])
@@ -308,6 +314,11 @@ def collect_status():
         "sid": sid,
         "part": part,
         "tmp": tmp or "",
+        "block_percent": block["percent"] if block else None,
+        "block_eta": block["eta"] if block else "",
+        "block_speed": block["speed"] if block else "",
+        "block_bytes": block["bytes"] if block else "",
+        "block_elapsed": block["elapsed"] if block else "",
         "done_parts": done_parts,
         "total_parts": total_parts,
         "done_bytes": done_bytes,
@@ -350,6 +361,16 @@ def cmd_status(args):
         if st["sid"] is not None:
             tmp = f" (temp: {st['tmp']})" if st["tmp"] else ""
             print(f"parte:    sid {st['sid']} parte {st['part']}{tmp}")
+        if st.get("block_percent") is not None:
+            line = (
+                f"bloco:    {progress.bar(st['block_percent'])} "
+                f"{st['block_percent']:5.1f}%"
+            )
+            if st.get("block_eta"):
+                line += f" · ~{st['block_eta']}"
+            if st.get("block_speed"):
+                line += f" · {st['block_speed']}"
+            print(line)
         print(
             f"progresso: {st['done_parts']}/{st['total_parts']} partes "
             f"({st['percent']:.2f}%) | "

@@ -133,6 +133,13 @@ aparece como erro no Dashboard sem derrubar a TUI. Na prévia de bootstrap,
 respostas antigas são descartadas; cancelar uma ação que pausa o worker remove a
 pausa pendente criada por ela, preservando uma pausa manual pré-existente.
 
+Enquanto um bloco está sendo processado, o Dashboard e `clonegram status`
+mostram uma barra com o progresso do item atual do `tdl` (percentual, ETA e
+velocidade), lido do final de `forward-logs/<sid>-<part>.log`; `status --json`
+expõe `block_percent`, `block_eta`, `block_speed`, `block_bytes` e
+`block_elapsed`. O `tdl` reinicia o percentual a cada mensagem/arquivo dentro do
+bloco, então essa barra representa o item atual, não o bloco inteiro.
+
 ### Performance do upload
 
 ```bash

@@ -200,9 +200,11 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 ## Observabilidade
 
 - `status --json` inclui `running`, `paused`, `manager`, `sid/part`, progresso,
-  `failed_parts`, `worker_state` e `last`. Estado/manifesto com JSON ou formato
-  inválido retorna erro amigável (exit 1) e a TUI mostra o erro no Dashboard em
-  vez de encerrar.
+  `failed_parts`, `worker_state`, `last` e, durante um bloco ativo,
+  `block_percent`/`block_eta`/`block_speed`/`block_bytes`/`block_elapsed`
+  (progresso do item atual do `tdl`, lido do tail do log do bloco). Estado/
+  manifesto com JSON ou formato inválido retorna erro amigável (exit 1) e a TUI
+  mostra o erro no Dashboard em vez de encerrar.
 - `collect_status` cacheia `forward-state.json`, `parts2-manifest.json` e
   `worker-state.json` por `mtime_ns`/tamanho/inode; a TUI evita reler o
   manifesto (~2 MB) a cada iteração enquanto os arquivos não mudam.

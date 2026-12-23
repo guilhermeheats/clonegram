@@ -12,7 +12,7 @@ import time
 from collections import deque
 
 from . import __version__ as VERSION
-from . import backup, deploy, paths, service, sizes, tui_config, tuning
+from . import backup, deploy, paths, progress, service, sizes, tui_config, tuning
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -135,6 +135,11 @@ def _error_status(error):
         "uptime": "",
         "part": "",
         "tmp": "",
+        "block_percent": None,
+        "block_eta": "",
+        "block_speed": "",
+        "block_bytes": "",
+        "block_elapsed": "",
         "done": 0,
         "done_bytes": 0,
         "failed": 0,
@@ -163,6 +168,11 @@ def get_status():
         "uptime": st["uptime"],
         "part": part,
         "tmp": {"ram": "RAM", "disk": "disco"}.get(st["tmp"], st["tmp"]),
+        "block_percent": st.get("block_percent"),
+        "block_eta": st.get("block_eta", ""),
+        "block_speed": st.get("block_speed", ""),
+        "block_bytes": st.get("block_bytes", ""),
+        "block_elapsed": st.get("block_elapsed", ""),
         "done": st["done_parts"],
         "done_bytes": st["done_bytes"],
         "failed": st["failed_parts"],
@@ -395,14 +405,25 @@ def draw_dashboard(win, st, density, y, h, w):
     tmp = f" · {st['tmp']}" if st["tmp"] else ""
     safe_addstr(win, y + 1, 2, f"Parte   {part}{tmp}")
 
+    row = y + 2
+    block_pct = st.get("block_percent")
+    if block_pct is not None:
+        line = f"Bloco   {progress.bar(block_pct)} {block_pct:5.1f}%"
+        if st.get("block_eta"):
+            line += f" · ~{st['block_eta']}"
+        if st.get("block_speed"):
+            line += f" · {st['block_speed']}"
+        safe_addstr(win, row, 2, line, cp(4))
+        row += 1
+
     if density == "full":
-        safe_addstr(win, y + 2, 2, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
+        safe_addstr(win, row, 2, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
         eta = f"ETA     {format_eta(st['eta'])}"
         offset = 0
         if w >= 60:
-            safe_addstr(win, y + 2, max(2, w - len(eta) - 3), eta)
+            safe_addstr(win, row, max(2, w - len(eta) - 3), eta)
         else:
-            safe_addstr(win, y + 3, 2, eta)
+            safe_addstr(win, row + 1, 2, eta)
             offset = 1
         boot = service.boot_label(st.get("boot", "unknown"))
         linger = (
@@ -412,13 +433,13 @@ def draw_dashboard(win, st, density, y, h, w):
             f"Falhas  {st['failed']} · Upload {st['tune'] or '-'} · "
             f"Boot {boot} · Linger {linger}"
         )
-        safe_addstr(win, y + 3 + offset, 2, line, cp(2) if st["failed"] else 0)
-        tail_y = y + 5 + offset
+        safe_addstr(win, row + 1 + offset, 2, line, cp(2) if st["failed"] else 0)
+        tail_y = row + 3 + offset
     else:
         safe_addstr(
-            win, y + 2, 2, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0
+            win, row, 2, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0
         )
-        tail_y = y + 4
+        tail_y = row + 2
 
     error = st.get("error", "")
     if h > tail_y - y + 1:
