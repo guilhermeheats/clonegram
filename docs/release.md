@@ -23,10 +23,11 @@ por release/tag, não a cada PR.
 5. Criar o commit `chore(release): vX.Y.Z` e a tag `vX.Y.Z`; enviar ambos.
 6. Acompanhar `.github/workflows/release.yml`: testes, publicação da imagem
    GHCR (`vX.Y.Z` e `latest`) e criação da GitHub Release.
-7. **A cada release/bump, atualizar a release:** sincronizar as notas da GitHub
-   Release `vX.Y.Z` com a seção `[X.Y.Z]` do `CHANGELOG.md` (via
-   `gh release edit vX.Y.Z --notes-file ...` ou ajuste no workflow) e conferir
-   que a tag, as notas e a imagem GHCR correspondem à versão publicada.
+7. **A cada release/bump, atualizar a release:** o workflow extrai
+   automaticamente a seção `[X.Y.Z]` do `CHANGELOG.md` e a envia como corpo da
+   GitHub Release `vX.Y.Z`. Conferir que a tag, as notas e a imagem GHCR
+   correspondem à versão publicada; se o workflow for reexecutado/manual, usar
+   `gh release edit vX.Y.Z --notes-file <arquivo>` para sincronizar as notas.
 8. Validar `clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
    no TUI e `"version": "X.Y.Z"` no backup.
 

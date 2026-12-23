@@ -121,6 +121,7 @@ Ajuda do CLI (em inglês):
 
 ```bash
 ./clonegram.sh --help
+./clonegram.sh --version
 ./clonegram.sh help
 ./clonegram.sh help bootstrap
 ./clonegram.sh bootstrap --help
@@ -149,10 +150,10 @@ Enquanto um bloco está sendo processado, o Dashboard e `clonegram status`
 mostram uma barra com o progresso do **bloco** (estimado por contagem de itens:
 `(itens concluídos + % do item atual/100) / total de itens`), com `item x/y`,
 ETA e velocidade do item atual, lidos do final de
-`forward-logs/<sid>-<part>.log`. `status --json` expõe `block_percent` (item
-atual), `block_overall_percent` (bloco), `block_items_done`,
-`block_items_total`, `block_current_item`, `block_eta`, `block_speed`,
-`block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
+`forward-logs/<sid>-<part>.log`. `status --json` expõe `version`,
+`block_percent` (item atual), `block_overall_percent` (bloco),
+`block_items_done`, `block_items_total`, `block_current_item`, `block_eta`,
+`block_speed`, `block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
 percentual do item atual como fallback. O `tdl` reinicia o percentual a cada
 mensagem/arquivo, então o percentual bruto é sempre do item em andamento.
 

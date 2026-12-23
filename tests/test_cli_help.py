@@ -106,7 +106,7 @@ def test_every_command_help_is_english(monkeypatch, capsys, command):
 def test_root_help_uses_git_style_usage_without_choice_lists(monkeypatch, capsys):
     out = _help(monkeypatch, capsys, "-h")
     lines = out.splitlines()
-    assert lines[0] == "usage: clonegram [-h | --help] <command> [<args>]"
+    assert lines[0] == ("usage: clonegram [-h | --help] [--version] <command> [<args>]")
     assert "{help," not in out
     assert all(not line.strip().startswith("{") for line in lines)
     assert any(

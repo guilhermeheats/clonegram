@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from clonegram import backup
+from clonegram import __version__, backup
 
 
 def _source(tmp_path):
@@ -104,6 +104,7 @@ def test_run_creates_archive_and_excludes_secrets(tmp_path, capsys):
     assert not any(n.startswith("forward-logs") for n in names)
     assert not any(n.startswith("tmp/") for n in names)
     assert meta["excluded"]
+    assert meta["version"] == __version__
     assert "backup:" in capsys.readouterr().out
 
 

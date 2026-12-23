@@ -16,7 +16,7 @@ Versioning.
 - English CLI help/man page coverage and examples (including man page
   `docs/clonegram.1`).
 - Live block progress in status/TUI: current item, overall block percent,
-  items, ETA, speed and bytes.
+  items, ETA and speed (plus bytes/elapsed in status JSON).
 - Automatic worker resume after tdl reauthentication.
 - Worker completion state and graceful shutdown/timeout handling.
 - `clonegram --version` and `version` in `status --json`.
@@ -39,7 +39,7 @@ Versioning.
 - Worker manifest reload after pause/pass changes and PID/timeout validation.
 - Worker completion state prevents restart loops on empty/finished queues.
 - Log rotation only after worker lock, preserving backups on failure.
-- Closed colored/carriage-return `done!` marker detection and small-screen TUI
+- Colored and carriage-return `done!` marker detection and small-screen TUI
   layout issues.
 - State/manifest validation hardened for malformed JSON and invalid field
   types.

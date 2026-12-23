@@ -70,8 +70,30 @@ jobs:
       - name: tag
         id: tag
         run: echo "value=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+      - name: extract changelog
+        env:
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          version = os.environ["TAG"].removeprefix("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(
+              rf"^## \[{re.escape(version)}\].*?(?=^## \[|\Z)",
+              text,
+              re.MULTILINE | re.DOTALL,
+          )
+          if not match:
+              raise SystemExit(f"CHANGELOG section for {version} not found")
+          pathlib.Path("release-notes.md").write_text(
+              match.group(0).strip() + "\n", encoding="utf-8"
+          )
+          PY
       - name: create release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.value }}
-          generate_release_notes: true
+          body_path: release-notes.md

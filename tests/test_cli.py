@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from clonegram import __version__
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -52,6 +54,7 @@ def test_status_json(tmp_path):
     res = run_cli(tmp_path, "status", "--json")
     assert res.returncode in (0, 1)
     data = json.loads(res.stdout)
+    assert data["version"] == __version__
     assert data["total_parts"] == 1
     assert data["done_parts"] == 1
     assert data["percent"] == 100.0
