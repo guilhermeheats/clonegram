@@ -183,7 +183,8 @@ def _init_main(monkeypatch, **kwargs):
 
 
 def test_version():
-    assert __version__ == "2.4.0"
+    assert __version__ == tui.VERSION
+    assert __version__.count(".") == 2
 
 
 def test_get_status_handles_collect_errors(monkeypatch):
@@ -447,7 +448,7 @@ def test_draw_ui_dashboard_full(monkeypatch):
     win = StrictWin(size=(30, 100))
     tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [])
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "CloneGram v2.4.0" in text
+    assert f"CloneGram v{__version__}" in text
     assert "Taxa" in text
     assert "ETA" in text
     assert "Boot" in text

@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to CloneGram are documented in this file.
+
+The format is based on Keep a Changelog and this project follows Semantic
+Versioning.
+
+## [Unreleased]
+
+## [2.5.0] - 2026-12-23
+
+### Added
+
+- `clonegram help [COMMAND...]` subcommand with nested command resolution.
+- Local `~/.local/bin/clonegram` wrapper created/updated by `clonegram install`.
+- English CLI help/man page coverage and examples (including man page
+  `docs/clonegram.1`).
+- Live block progress in status/TUI: current item, overall block percent,
+  items, ETA and speed (plus bytes/elapsed in status JSON).
+- Automatic worker resume after tdl reauthentication.
+- Worker completion state and graceful shutdown/timeout handling.
+- `clonegram --version` and `version` in `status --json`.
+
+### Changed
+
+- Git-style usage/help layout (`<command> [<args>]`) without generated
+  `{choice,list}` placeholders in root/alert/backup help.
+- Centralized atomic writes, shared systemd timer helpers, streamed signature
+  scanning and cached status/TUI reads.
+- Hardened TUI error/resize handling and backup verification consistency.
+- Release/versioning workflow documented in `docs/release.md`.
+
+### Fixed
+
+- Unknown commands now print concise git/docker-style errors on stderr with
+  exit 1 and up to three suggestions; other argparse errors keep usage/exit 2.
+- `clonegram help` rejects extra tokens and option-like invalid targets.
+- Auth pause/resume handling and tdl validation timeout increased to 120s.
+- Worker manifest reload after pause/pass changes and PID/timeout validation.
+- Worker completion state prevents restart loops on empty/finished queues.
+- Log rotation only after worker lock, preserving backups on failure.
+- Colored and carriage-return `done!` marker detection and small-screen TUI
+  layout issues.
+- State/manifest validation hardened for malformed JSON and invalid field
+  types.
+
+### Security
+
+- `.gitignore` now ignores `.env`, `.env.*`, `env`, `bot.token`, `*.pem` and
+  `*.key`.
+- Hardened bot error handling and maintenance locks.

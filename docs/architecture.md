@@ -200,8 +200,8 @@ pelos timers) usam o repositório como `WorkingDirectory` e
 
 ## Observabilidade
 
-- `status --json` inclui `running`, `paused`, `manager`, `sid/part`, progresso,
-  `failed_parts`, `worker_state`, `last` e, durante um bloco ativo,
+- `status --json` inclui `version`, `running`, `paused`, `manager`, `sid/part`,
+  progresso, `failed_parts`, `worker_state`, `last` e, durante um bloco ativo,
   `block_percent`/`block_overall_percent`/`block_items_done`/
   `block_items_total`/`block_current_item`/`block_eta`/`block_speed`/
   `block_bytes`/`block_elapsed`. O percentual do bloco é estimado por contagem

@@ -2,7 +2,7 @@ import json
 import os
 from types import SimpleNamespace
 
-from clonegram import cli, progress, state
+from clonegram import __version__, cli, progress, state
 
 
 def args(**kwargs):
@@ -467,7 +467,9 @@ def test_collect_status_caches_state_and_manifest_by_stamp(tmp_path, monkeypatch
         ),
         encoding="utf-8",
     )
-    assert cli.collect_status()["done_parts"] == 1
+    status_data = cli.collect_status()
+    assert status_data["done_parts"] == 1
+    assert status_data["version"] == __version__
     assert reads == {"state": 2, "manifest": 2}
 
 

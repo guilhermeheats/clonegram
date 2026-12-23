@@ -5,6 +5,8 @@ clonegram \- resumable Telegram channel and group clone tool
 .B clonegram
 [\fICOMMAND\fR] [\fIOPTIONS\fR]
 .br
+.B clonegram \-\-version
+.br
 .B clonegram help
 [\fICOMMAND\fR ...]
 .SH DESCRIPTION
@@ -16,6 +18,9 @@ as the transfer engine. It exports the source, builds signatures and
 size-limited blocks, creates destination topics through the Bot API, runs a
 resumable worker with pause/stop/timeout handling, verifies integrity and
 supports backups and alerts.
+.PP
+.B clonegram \-\-version
+prints the program version.
 .PP
 Configuration lives outside the repository in
 .IR ~/.config/clonegram

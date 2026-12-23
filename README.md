@@ -121,6 +121,7 @@ Ajuda do CLI (em inglês):
 
 ```bash
 ./clonegram.sh --help
+./clonegram.sh --version
 ./clonegram.sh help
 ./clonegram.sh help bootstrap
 ./clonegram.sh bootstrap --help
@@ -149,10 +150,10 @@ Enquanto um bloco está sendo processado, o Dashboard e `clonegram status`
 mostram uma barra com o progresso do **bloco** (estimado por contagem de itens:
 `(itens concluídos + % do item atual/100) / total de itens`), com `item x/y`,
 ETA e velocidade do item atual, lidos do final de
-`forward-logs/<sid>-<part>.log`. `status --json` expõe `block_percent` (item
-atual), `block_overall_percent` (bloco), `block_items_done`,
-`block_items_total`, `block_current_item`, `block_eta`, `block_speed`,
-`block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
+`forward-logs/<sid>-<part>.log`. `status --json` expõe `version`,
+`block_percent` (item atual), `block_overall_percent` (bloco),
+`block_items_done`, `block_items_total`, `block_current_item`, `block_eta`,
+`block_speed`, `block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
 percentual do item atual como fallback. O `tdl` reinicia o percentual a cada
 mensagem/arquivo, então o percentual bruto é sempre do item em andamento.
 
@@ -353,7 +354,10 @@ python3 -m venv .venv
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
 shellcheck, ruff, pytest com coverage mínimo de 70% e build da imagem Docker
 (imagem base `python:3.13-slim`).
-Release em tag `v*` publica a imagem no GHCR e cria a release.
+Release em tag `v*` publica a imagem no GHCR e cria a release. Versionamento,
+bump por release/tag e o checklist obrigatório (**a cada release/bump, atualizar
+a release**) estão em [docs/release.md](docs/release.md); o histórico fica em
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Documentação
 
@@ -361,6 +365,8 @@ Release em tag `v*` publica a imagem no GHCR e cria a release.
 - [Troubleshooting](docs/troubleshooting.md)
 - [Container (Docker/Podman/LXC)](docs/container.md)
 - [Checklist de merge](docs/merge-checklist.md)
+- [Release e versionamento](docs/release.md)
+- [Changelog](CHANGELOG.md)
 - [Manual (man page em inglês)](docs/clonegram.1)
 
 ## Limitações

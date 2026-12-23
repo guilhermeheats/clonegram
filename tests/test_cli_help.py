@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from clonegram import cli
+from clonegram import __version__, cli
 
 ROOT = Path(__file__).resolve().parents[1]
 MAN_PAGE = ROOT / "docs" / "clonegram.1"
@@ -106,7 +106,7 @@ def test_every_command_help_is_english(monkeypatch, capsys, command):
 def test_root_help_uses_git_style_usage_without_choice_lists(monkeypatch, capsys):
     out = _help(monkeypatch, capsys, "-h")
     lines = out.splitlines()
-    assert lines[0] == "usage: clonegram [-h | --help] <command> [<args>]"
+    assert lines[0] == ("usage: clonegram [-h | --help] [--version] <command> [<args>]")
     assert "{help," not in out
     assert all(not line.strip().startswith("{") for line in lines)
     assert any(
@@ -140,6 +140,13 @@ def test_nested_help_uses_git_style_usage_without_choice_lists(
     assert f"{{{action}," not in out
     assert all(not line.strip().startswith("{") for line in lines)
     assert any(line.startswith(f"  {action} ") for line in lines)
+
+
+def test_cli_version_flag(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "--version")
+    assert code == 0
+    assert err == ""
+    assert out == f"clonegram {__version__}\n"
 
 
 def test_main_command_help_has_options_and_examples(monkeypatch, capsys):
