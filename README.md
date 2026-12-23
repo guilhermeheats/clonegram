@@ -119,6 +119,8 @@ Ajuda do CLI (em inglês):
 
 ```bash
 ./clonegram.sh --help
+./clonegram.sh help
+./clonegram.sh help bootstrap
 ./clonegram.sh bootstrap --help
 man ./docs/clonegram.1
 ```

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAN_PAGE = ROOT / "docs" / "clonegram.1"
 
 COMMANDS = [
+    "help",
     "status",
     "doctor",
     "worker",
@@ -37,6 +38,7 @@ COMMANDS = [
 ]
 
 SUMMARIES = {
+    "help": "Show help for a command",
     "status": "Show worker status and progress",
     "doctor": "Check dependencies, bot, disk, systemd and locks",
     "worker": "Run the clone worker",
@@ -66,6 +68,7 @@ SUMMARIES = {
 
 DESCRIPTIONS = {
     **SUMMARIES,
+    "help": "Show root help or the help of a command",
     "login": "Interactive tdl login wrapper",
     "alert": "Evaluate alert rules and manage the alert timer",
     "backup": "Configure, create and verify CloneGram data backups",
@@ -121,6 +124,73 @@ def test_main_command_help_has_options_and_examples(monkeypatch, capsys):
     assert "number of lines" in logs
 
 
+def _invoke(monkeypatch, capsys, *argv):
+    monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
+    try:
+        code = cli.main(list(argv))
+    except SystemExit as exc:
+        code = exc.code
+        assert code == 0
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_help_command_matches_dash_h_and_double_dash_help(monkeypatch, capsys):
+    code, out, err = _invoke(monkeypatch, capsys, "help")
+    assert code == 0
+    assert err == ""
+    assert out == _help(monkeypatch, capsys, "-h")
+    assert out == _help(monkeypatch, capsys, "--help")
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        ["status"],
+        ["bootstrap"],
+        ["logs"],
+        ["alert", "check"],
+        ["backup", "setup"],
+        ["backup", "verify"],
+    ],
+)
+def test_help_command_matches_target_help(monkeypatch, capsys, target):
+    code, out, err = _invoke(monkeypatch, capsys, "help", *target)
+    assert code == 0
+    assert err == ""
+    assert out == _help(monkeypatch, capsys, *target, "--help")
+
+
+def test_help_command_covers_all_parsers(monkeypatch, capsys):
+    parser = cli.build_parser()
+    for path, _sub in _walk_parsers(parser):
+        code, out, err = _invoke(monkeypatch, capsys, "help", *path)
+        assert code == 0
+        assert err == ""
+        assert out == _help(monkeypatch, capsys, *path, "--help")
+
+
+def test_help_command_help_and_invalid_targets(monkeypatch, capsys):
+    code, out, err = _invoke(monkeypatch, capsys, "help", "--help")
+    assert code == 0
+    assert err == ""
+    assert out == _help(monkeypatch, capsys, "help", "--help")
+
+    code, out, err = _invoke(monkeypatch, capsys, "help", "help")
+    assert code == 0
+    assert err == ""
+    assert out == _help(monkeypatch, capsys, "help", "--help")
+
+    for target in (["nope"], ["backup", "nope"]):
+        monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["help", *target])
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert "usage: clonegram" in captured.err
+        assert "invalid choice" in captured.err
+
+
 def test_nested_command_help_is_english(monkeypatch, capsys):
     backup = _help(monkeypatch, capsys, "backup", "--help")
     assert "Configure, create and verify CloneGram data backups." in backup
@@ -158,6 +228,8 @@ def test_man_page_is_english_and_covers_commands():
         "backup verify",
     ):
         assert nested in text
+    assert ".SS help [COMMAND...]" in text
+    assert "clonegram help bootstrap" in text
     assert "resumable Telegram channel and group clone tool" in text
     assert "prints an English description; some commands include examples" in text
     assert "prints English descriptions and examples" not in text
