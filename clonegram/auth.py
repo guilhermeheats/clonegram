@@ -18,7 +18,7 @@ LOGIN_CHOICES = {
 LOGIN_PROMPT = (
     "Tipo de login:\n  1) QR Code (padrão)\n  2) Código\n  3) Desktop\nEscolha [1/qr]: "
 )
-VALIDATE_TIMEOUT = 30
+VALIDATE_TIMEOUT = 120
 VALIDATE_CMD = [
     "tdl",
     "--reconnect-timeout",
@@ -130,6 +130,7 @@ def login(login_type=None, force=False, input_fn=None, tty=None):
                 file=sys.stderr,
             )
             return result.returncode if result.returncode > 0 else 1
+        print("validando sessão tdl (pode levar até ~1 min)...", flush=True)
         ok, detail = check_session()
         if not ok:
             print(f"erro: tdl chat ls falhou: {detail}", file=sys.stderr)

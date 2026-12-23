@@ -107,7 +107,9 @@ def test_login_default_qr_resumes_auth_pause(tmp_path, monkeypatch, capsys):
     assert calls[0] == ["tdl", "login", "-T", "qr"]
     assert calls[1] == auth.VALIDATE_CMD
     assert resumes == ["resume"]
-    assert "worker retomado" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "validando sessão tdl" in out
+    assert "worker retomado" in out
 
 
 def test_login_explicit_types(tmp_path, monkeypatch):

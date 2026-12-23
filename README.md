@@ -191,7 +191,7 @@ Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeir
 falha de auth, não grava `failed` nem incrementa tentativas e grava o marcador
 `auth-paused`. Rode `./clonegram.sh login` (pergunta o tipo: QR padrão, código
 ou desktop; `--type qr|code|desktop` pula o menu): o wrapper valida com
-`tdl chat ls` e retoma o worker automaticamente. Se preferir rodar
+`tdl chat ls` e retoma o worker automaticamente (a validação pode levar até ~1 min). Se preferir rodar
 `tdl login -T qr` direto, envie `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`; o
 timer de alertas valida e retoma (até ~5 min). Pausa manual não é retomada
 automaticamente.
