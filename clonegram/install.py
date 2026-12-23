@@ -195,6 +195,13 @@ def run(
         return 0
 
     me = _validate_bot(config.chat_id())
+    wrapper = _install_wrapper()
+    print(f"wrapper instalado: {wrapper}")
+    if not _local_bin_in_path():
+        print(
+            "aviso: ~/.local/bin não está no PATH; adicione-o para usar 'clonegram'",
+            file=sys.stderr,
+        )
     unit_dir = Path(HOME) / ".config/systemd/user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / unit_name
@@ -225,13 +232,6 @@ def run(
     _set_unit(unit_name)
     print(f"unit instalada: {unit_path}")
     print(f"bot: @{me['result'].get('username')}")
-    wrapper = _install_wrapper()
-    print(f"wrapper instalado: {wrapper}")
-    if not _local_bin_in_path():
-        print(
-            "aviso: ~/.local/bin não está no PATH; adicione-o para usar 'clonegram'",
-            file=sys.stderr,
-        )
 
     if alerts:
         username = (me.get("result") or {}).get("username", "seu_bot")

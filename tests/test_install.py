@@ -106,6 +106,7 @@ def test_install_wrapper_creates_executable_and_updates_idempotently(
     assert wrapper.read_text(encoding="utf-8") == expected
 
     wrapper.write_text("old", encoding="utf-8")
+    wrapper.chmod(0o644)
     assert install._install_wrapper() == wrapper
     assert wrapper.read_text(encoding="utf-8") == expected
     assert stat.S_IMODE(wrapper.stat().st_mode) == 0o755
@@ -152,7 +153,7 @@ def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, 
     captured = capsys.readouterr()
     assert "[dry] criaria ~/.local/bin/clonegram" in captured.out
     assert "~/.local/bin não está no PATH" in captured.err
-    assert not (tmp_path / ".local" / "bin" / "clonegram").exists()
+    assert not (tmp_path / ".local").exists()
 
 
 def test_install_run_creates_wrapper(tmp_path, monkeypatch, capsys):
