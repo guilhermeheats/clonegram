@@ -214,6 +214,10 @@ def test_get_status_exposes_block_progress(monkeypatch):
         "collect_status",
         lambda: _status(
             block_percent=80.0,
+            block_overall_percent=21.4,
+            block_items_done=1,
+            block_items_total=7,
+            block_current_item=2,
             block_eta="3m48s",
             block_speed="572.90 KB/s",
             block_bytes="480.16 MB",
@@ -224,6 +228,10 @@ def test_get_status_exposes_block_progress(monkeypatch):
     monkeypatch.setattr(tui, "tail_lines", lambda n=3: [])
     status = tui.get_status()
     assert status["block_percent"] == 80.0
+    assert status["block_overall_percent"] == 21.4
+    assert status["block_items_done"] == 1
+    assert status["block_items_total"] == 7
+    assert status["block_current_item"] == 2
     assert status["block_eta"] == "3m48s"
     assert status["block_speed"] == "572.90 KB/s"
     assert status["block_bytes"] == "480.16 MB"
@@ -238,6 +246,9 @@ def test_draw_dashboard_shows_block_progress(monkeypatch):
         win,
         _main_status(
             block_percent=80.0,
+            block_overall_percent=21.4,
+            block_current_item=2,
+            block_items_total=7,
             block_eta="3m48s",
             block_speed="572.90 KB/s",
         ),
@@ -248,7 +259,8 @@ def test_draw_dashboard_shows_block_progress(monkeypatch):
     )
     text = " ".join(str(item) for args in win.texts for item in args)
     assert "Bloco" in text
-    assert "80.0%" in text
+    assert "21.4%" in text
+    assert "item 2/7" in text
     assert "~3m48s" in text
     assert "572.90 KB/s" in text
 

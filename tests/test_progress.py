@@ -79,6 +79,51 @@ def test_parse_tdl_progress_ignores_filename_fields():
     assert parsed["eta"] == "3m48s"
 
 
+def _line(percent):
+    return (
+        f"{percent:.1f}% [######..] [480.16 MB in 14m18s; ~ETA: 3m48s; 572.90 KB/s]\n"
+    )
+
+
+def test_read_block_progress_aggregates_items_and_resets(tmp_path):
+    progress.clear_cache()
+    path = tmp_path / "11697-21.log"
+    path.write_text(
+        _line(0.0) + _line(99.8) + _line(0.0) + _line(50.0),
+        encoding="utf-8",
+    )
+    parsed = progress.read_block_progress(str(path), total_items=3)
+    assert parsed["items_done"] == 1
+    assert parsed["items_total"] == 3
+    assert parsed["current_item"] == 2
+    assert parsed["percent"] == 50.0
+    assert parsed["overall_percent"] == 50.0
+
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(_line(99.9) + _line(0.0) + _line(25.0))
+    parsed = progress.read_block_progress(str(path), total_items=3)
+    assert parsed["items_done"] == 2
+    assert parsed["current_item"] == 3
+    assert parsed["overall_percent"] == 75.0
+
+    path.write_text(_line(10.0), encoding="utf-8")
+    parsed = progress.read_block_progress(str(path), total_items=3)
+    assert parsed["items_done"] == 0
+    assert parsed["percent"] == 10.0
+    assert parsed["current_item"] == 1
+    assert parsed["overall_percent"] == 3.3
+
+
+def test_read_block_progress_without_total_items(tmp_path):
+    progress.clear_cache()
+    path = tmp_path / "11697-21.log"
+    path.write_text(_line(80.0), encoding="utf-8")
+    parsed = progress.read_block_progress(str(path))
+    assert parsed["overall_percent"] is None
+    assert parsed["items_total"] is None
+    assert parsed["current_item"] is None
+
+
 def test_progress_bar():
     assert progress.bar(0, 10) == "[----------]"
     assert progress.bar(50, 10) == "[#####-----]"

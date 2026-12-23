@@ -267,8 +267,22 @@ def collect_status():
     sid, part, tmp = _tdl_info()
     block = None
     if sid is not None and part is not None:
+        current_part = manifest_by_key.get(f"{sid}:{part:03d}.json")
+        if current_part is None:
+            current_part = next(
+                (
+                    candidate
+                    for candidate in manifest
+                    if candidate.get("sid") == sid and candidate.get("part") == part
+                ),
+                None,
+            )
+        total_items = (
+            current_part.get("count") if isinstance(current_part, dict) else None
+        )
         block = progress.read_block_progress(
-            os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+            os.path.join(paths.LOG_DIR, f"{sid}-{part}.log"),
+            total_items=total_items,
         )
     uptime = ""
     if pid:
@@ -315,6 +329,10 @@ def collect_status():
         "part": part,
         "tmp": tmp or "",
         "block_percent": block["percent"] if block else None,
+        "block_overall_percent": block["overall_percent"] if block else None,
+        "block_items_done": block["items_done"] if block else None,
+        "block_items_total": block["items_total"] if block else None,
+        "block_current_item": block["current_item"] if block else None,
         "block_eta": block["eta"] if block else "",
         "block_speed": block["speed"] if block else "",
         "block_bytes": block["bytes"] if block else "",
@@ -362,10 +380,11 @@ def cmd_status(args):
             tmp = f" (temp: {st['tmp']})" if st["tmp"] else ""
             print(f"parte:    sid {st['sid']} parte {st['part']}{tmp}")
         if st.get("block_percent") is not None:
-            line = (
-                f"bloco:    {progress.bar(st['block_percent'])} "
-                f"{st['block_percent']:5.1f}%"
-            )
+            overall = st.get("block_overall_percent")
+            bar_pct = overall if overall is not None else st["block_percent"]
+            line = f"bloco:    {progress.bar(bar_pct)} {bar_pct:5.1f}%"
+            if st.get("block_current_item") and st.get("block_items_total"):
+                line += f" · item {st['block_current_item']}/{st['block_items_total']}"
             if st.get("block_eta"):
                 line += f" · ~{st['block_eta']}"
             if st.get("block_speed"):
