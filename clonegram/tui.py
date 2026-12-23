@@ -407,8 +407,10 @@ def draw_dashboard(win, st, density, y, h, w):
 
     row = y + 2
     block_pct = st.get("block_percent")
-    if block_pct is not None:
-        line = f"Bloco   {progress.bar(block_pct)} {block_pct:5.1f}%"
+    min_height = 4 if density != "full" else 5 + (1 if w < 60 else 0)
+    if block_pct is not None and h >= min_height:
+        bar_width = max(8, min(20, w - 34))
+        line = f"Bloco   {progress.bar(block_pct, bar_width)} {block_pct:5.1f}%"
         if st.get("block_eta"):
             line += f" · ~{st['block_eta']}"
         if st.get("block_speed"):

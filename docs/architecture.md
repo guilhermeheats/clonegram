@@ -37,6 +37,7 @@
 | `clonegram/deploy.py` | systemd/Docker/Podman/LXC |
 | `clonegram/install.py` | env/token 600, unit, enable, linger |
 | `clonegram/service.py` | systemd, pause/stop/start |
+| `clonegram/progress.py` | parser do progresso do item atual do `tdl` (logs de bloco) |
 | `clonegram/systemd_units.py` | render/write/enable/remove de units de timer (alert/backup/prune) |
 | `clonegram/tui.py` | interface curses |
 | `scripts/clonegram.service` | template do unit systemd |

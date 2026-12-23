@@ -4,8 +4,8 @@ import re
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
 ETA_RE = re.compile(r"~ETA:\s*([0-9dhms.]+)")
-SPEED_RE = re.compile(r"([0-9.]+\s*[KMGTP]?B/s)")
-SIZE_RE = re.compile(r"\[\s*([0-9.]+\s*[KMGTP]?B)\s+in\s+([0-9dhms.]+)")
+SPEED_RE = re.compile(r"([0-9.]+\s*(?:[KMGTP]?B)?/s)")
+SIZE_RE = re.compile(r"\[\s*([0-9.]+\s*(?:[KMGTP]?B)?)\s+in\s+([0-9dhms.]+)")
 
 
 def parse_tdl_progress(text):
@@ -14,17 +14,19 @@ def parse_tdl_progress(text):
     clean = ANSI_RE.sub("", text).replace("\r", "\n")
     lines = [line.strip() for line in clean.splitlines() if "%" in line]
     for line in reversed(lines):
-        matches = PERCENT_RE.findall(line)
+        matches = list(PERCENT_RE.finditer(line))
         if not matches:
             continue
+        match = matches[-1]
         try:
-            percent = float(matches[-1])
+            percent = float(match.group(1))
         except ValueError:
             continue
         percent = max(0.0, min(100.0, percent))
-        eta = ETA_RE.search(line)
-        speed = SPEED_RE.search(line)
-        size = SIZE_RE.search(line)
+        tail = line[match.end() :]
+        eta = ETA_RE.search(tail)
+        speed = SPEED_RE.search(tail)
+        size = SIZE_RE.search(tail)
         return {
             "percent": round(percent, 1),
             "eta": eta.group(1) if eta else "",

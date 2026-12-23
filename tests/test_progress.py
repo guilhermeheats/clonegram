@@ -41,10 +41,42 @@ def test_parse_tdl_progress_invalid_or_empty():
 
 def test_read_block_progress_reads_tail(tmp_path):
     path = tmp_path / "11697-21.log"
-    path.write_text("antigo 10.0% [..]\n" + ANSI_LINE + "\n", encoding="utf-8")
+    prefix = "antigo 10.0% [..]\n" * 200
+    path.write_text(prefix + ANSI_LINE + "\n", encoding="utf-8")
+    assert len(prefix) > 512
     parsed = progress.read_block_progress(str(path), tail_bytes=512)
     assert parsed["percent"] == 80.0
     assert progress.read_block_progress(str(tmp_path / "missing")) is None
+
+
+def test_parse_tdl_progress_zero_item_and_carriage_returns():
+    zero = "\x1b[91m 0.0%\x1b[0m [........] [0 in 36ms; 0/s]"
+    parsed = progress.parse_tdl_progress(zero)
+    assert parsed["percent"] == 0.0
+    assert parsed["bytes"] == "0"
+    assert parsed["elapsed"] == "36ms"
+    assert parsed["speed"] == "0/s"
+    assert parsed["eta"] == ""
+
+    text = "10.0% [..] [10 MB in 1s; ~ETA: 9s; 10 KB/s]\r" + zero
+    parsed = progress.parse_tdl_progress(text)
+    assert parsed["percent"] == 0.0
+    assert parsed["speed"] == "0/s"
+
+    text = zero + "\r\n" + ANSI_LINE
+    assert progress.parse_tdl_progress(text)["percent"] == 80.0
+
+
+def test_parse_tdl_progress_ignores_filename_fields():
+    line = (
+        "file 100 MB/s [50 MB in 1m] 80.0% [######..] "
+        "[480.16 MB in 14m18s; ~ETA: 3m48s; 572.90 KB/s]"
+    )
+    parsed = progress.parse_tdl_progress(line)
+    assert parsed["speed"] == "572.90 KB/s"
+    assert parsed["bytes"] == "480.16 MB"
+    assert parsed["elapsed"] == "14m18s"
+    assert parsed["eta"] == "3m48s"
 
 
 def test_progress_bar():

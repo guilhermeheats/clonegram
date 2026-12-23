@@ -267,6 +267,36 @@ def test_draw_dashboard_block_progress_small_screen():
     assert "Bloco" in text
     assert "80.0%" in text
 
+    short = StrictWin(size=(9, 40))
+    tui.draw_dashboard(
+        short,
+        _main_status(block_percent=80.0, block_eta="3m48s"),
+        "full",
+        3,
+        5,
+        40,
+    )
+    text = " ".join(str(item) for args in short.texts for item in args)
+    assert "Bloco" not in text
+
+
+def test_draw_ui_small_with_block_progress():
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+        monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+        st = _main_status(
+            block_percent=80.0,
+            block_eta="3m48s",
+            block_speed="572.90 KB/s",
+        )
+        for size in ((8, 30), (9, 40), (10, 40), (12, 80), (20, 120)):
+            for density in ("full", "essential"):
+                win = StrictWin(size=size)
+                tui.draw_ui(win, st, 0, {}, density, 0, [], "")
+    finally:
+        monkeypatch.undo()
+
 
 def test_draw_dashboard_shows_error(monkeypatch):
     monkeypatch.setattr(tui, "TOTAL_PARTS", 1)
