@@ -44,9 +44,10 @@ Se a sessão corrompeu após queda de energia, refaça o login (`tdl login -T qr
 Se o worker pausou por perda de auth, o marcador `auth-paused` é gravado e o
 worker pode ser retomado de três formas:
 
-- `./clonegram.sh login` (recomendado; retoma na hora após validar `tdl chat ls`);
+- `./clonegram.sh login` (recomendado; retoma na hora após validar `tdl chat ls`, normalmente ~1 min, timeout 2 min);
 - `tdl login -T qr` seguido de `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`
-  (o `alert check` valida com `tdl chat ls` e retoma em até ~5 min);
+  (o `alert check` valida com `tdl chat ls` e retoma em até ~7 min: 5 min do
+  timer + até 2 min de validação);
 - `./clonegram.sh resume` manualmente.
 
 Pausa manual (sem `auth-paused`) não é retomada automaticamente. O

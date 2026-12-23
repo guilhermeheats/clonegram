@@ -68,6 +68,20 @@ def test_check_session_success_and_failure(monkeypatch):
     assert "timeout" in detail
 
 
+def test_check_session_default_timeout(monkeypatch):
+    monkeypatch.setattr(auth.shutil, "which", lambda name: "/bin/tdl")
+    seen = {}
+
+    def ok(cmd, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(auth.subprocess, "run", ok)
+    assert auth.check_session() == (True, "")
+    assert auth.VALIDATE_TIMEOUT == 120
+    assert seen["timeout"] == 120
+
+
 def test_check_session_missing_tdl(monkeypatch):
     monkeypatch.setattr(auth.shutil, "which", lambda name: None)
     ok_result, detail = auth.check_session()
@@ -107,7 +121,9 @@ def test_login_default_qr_resumes_auth_pause(tmp_path, monkeypatch, capsys):
     assert calls[0] == ["tdl", "login", "-T", "qr"]
     assert calls[1] == auth.VALIDATE_CMD
     assert resumes == ["resume"]
-    assert "worker retomado" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "validando sessão tdl" in out
+    assert "worker retomado" in out
 
 
 def test_login_explicit_types(tmp_path, monkeypatch):
