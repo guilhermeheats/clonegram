@@ -1145,6 +1145,18 @@ def cmd_doctor(_args):
     return 0
 
 
+class _CloneGramHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    def _format_action(self, action):
+        if isinstance(action, argparse._SubParsersAction):
+            return self._join_parts(
+                [
+                    self._format_action(subaction)
+                    for subaction in action._get_subactions()
+                ]
+            )
+        return super()._format_action(action)
+
+
 class _CloneGramArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         sub_action = next(
@@ -1182,7 +1194,7 @@ class _CloneGramArgumentParser(argparse.ArgumentParser):
         self.exit(1, message + "\n")
 
 
-def _add_command(sub, name, summary, description=None, examples=None):
+def _add_command(sub, name, summary, description=None, examples=None, usage=None):
     epilog = None
     if examples:
         epilog = "Examples:\n" + "\n".join(f"  {example}" for example in examples)
@@ -1191,13 +1203,15 @@ def _add_command(sub, name, summary, description=None, examples=None):
         help=summary,
         description=description or summary,
         epilog=epilog,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        usage=usage,
+        formatter_class=_CloneGramHelpFormatter,
     )
 
 
 def build_parser():
     parser = _CloneGramArgumentParser(
         prog="clonegram",
+        usage="%(prog)s [-h | --help] <command> [<args>]",
         description=(
             "CloneGram: resumable Telegram channel/group clone tool powered by tdl."
         ),
@@ -1210,9 +1224,11 @@ def build_parser():
             "Run 'clonegram help <command>' or 'clonegram <command> --help' "
             "for command details."
         ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=_CloneGramHelpFormatter,
     )
-    sub = parser.add_subparsers(dest="cmd", required=True, title="commands")
+    sub = parser.add_subparsers(
+        dest="cmd", required=True, title="commands", prog=parser.prog
+    )
 
     p = _add_command(
         sub,
@@ -1416,8 +1432,11 @@ def build_parser():
         "Telegram alert notifications",
         description="Evaluate alert rules and manage the alert timer.",
         examples=["clonegram alert check --dry-run", "clonegram alert setup"],
+        usage="%(prog)s [-h | --help] <action> [<args>]",
     )
-    ap = p.add_subparsers(dest="alert_action", required=True, title="actions")
+    ap = p.add_subparsers(
+        dest="alert_action", required=True, title="actions", prog=p.prog
+    )
 
     sp = _add_command(ap, "check", "Evaluate alert rules and send notifications")
     sp.add_argument(
@@ -1457,8 +1476,11 @@ def build_parser():
             "clonegram backup run --dry-run",
             "clonegram backup verify",
         ],
+        usage="%(prog)s [-h | --help] <action> [<args>]",
     )
-    bp = p.add_subparsers(dest="backup_action", required=True, title="actions")
+    bp = p.add_subparsers(
+        dest="backup_action", required=True, title="actions", prog=p.prog
+    )
 
     sp = _add_command(
         bp,

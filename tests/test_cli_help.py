@@ -103,6 +103,45 @@ def test_every_command_help_is_english(monkeypatch, capsys, command):
     assert "Exemplos" not in out
 
 
+def test_root_help_uses_git_style_usage_without_choice_lists(monkeypatch, capsys):
+    out = _help(monkeypatch, capsys, "-h")
+    lines = out.splitlines()
+    assert lines[0] == "usage: clonegram [-h | --help] <command> [<args>]"
+    assert "{help," not in out
+    assert all(not line.strip().startswith("{") for line in lines)
+    assert any(
+        line.startswith("  help ") and "Show help for a command" in line
+        for line in lines
+    )
+    assert "commands:" in lines
+
+
+@pytest.mark.parametrize(
+    ("path", "usage_line", "action"),
+    [
+        (
+            ("backup",),
+            "usage: clonegram backup [-h | --help] <action> [<args>]",
+            "setup",
+        ),
+        (
+            ("alert",),
+            "usage: clonegram alert [-h | --help] <action> [<args>]",
+            "check",
+        ),
+    ],
+)
+def test_nested_help_uses_git_style_usage_without_choice_lists(
+    monkeypatch, capsys, path, usage_line, action
+):
+    out = _help(monkeypatch, capsys, *path, "-h")
+    lines = out.splitlines()
+    assert lines[0] == usage_line
+    assert f"{{{action}," not in out
+    assert all(not line.strip().startswith("{") for line in lines)
+    assert any(line.startswith(f"  {action} ") for line in lines)
+
+
 def test_main_command_help_has_options_and_examples(monkeypatch, capsys):
     bootstrap = _help(monkeypatch, capsys, "bootstrap", "--help")
     assert "target block size" in bootstrap
