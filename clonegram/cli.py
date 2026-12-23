@@ -664,7 +664,11 @@ def cmd_help(args):
         if sub_action is None:
             current.error(f"unrecognized arguments: {' '.join(target[index:])}")
         if token not in sub_action.choices:
-            parser.parse_args(target[: index + 1])
+            choices = ", ".join(repr(choice) for choice in sub_action.choices)
+            current.error(
+                f"argument {sub_action.dest}: invalid choice: {token!r} "
+                f"(choose from {choices})"
+            )
         current = sub_action.choices[token]
     current.print_help()
     return 0
@@ -1154,7 +1158,7 @@ class _CloneGramArgumentParser(argparse.ArgumentParser):
         if sub_action is not None:
             prefix = f"argument {sub_action.dest}: invalid choice: "
             if message.startswith(prefix):
-                raw = message[len(prefix) :].split(" (choose from ", 1)[0]
+                raw = message[len(prefix) :].rsplit(" (choose from ", 1)[0]
                 try:
                     token = ast.literal_eval(raw)
                 except (SyntaxError, ValueError):

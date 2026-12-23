@@ -275,6 +275,37 @@ def test_invalid_nested_command_uses_scoped_message(monkeypatch, capsys):
     )
 
 
+def test_invalid_command_with_argparse_like_text(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "foo (choose from bar")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: 'foo (choose from bar' is not a clonegram command. "
+        "See 'clonegram --help'.\n"
+    )
+
+
+def test_help_invalid_option_like_target(monkeypatch, capsys):
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "--", "--help")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram: '--help' is not a clonegram command. "
+        "See 'clonegram --help'.\n"
+        "\n"
+        "The most similar command is\n"
+        "\thelp\n"
+    )
+
+    code, out, err = _run_cli(monkeypatch, capsys, "help", "backup", "--", "-h")
+    assert code == 1
+    assert out == ""
+    assert err == (
+        "clonegram backup: '-h' is not a clonegram backup command. "
+        "See 'clonegram backup --help'.\n"
+    )
+
+
 def test_help_extra_tokens_keep_argparse_error(monkeypatch, capsys):
     for target in (["status", "nope"], ["backup", "setup", "nope"]):
         code, out, err = _run_cli(monkeypatch, capsys, "help", *target)
