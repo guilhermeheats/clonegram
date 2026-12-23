@@ -24,7 +24,7 @@ set by
 .SH COMMANDS
 Every command accepts
 .B \-\-help
-and prints English descriptions and examples.
+and prints an English description; some commands include examples.
 .SS status
 Show worker status and progress.
 .TP
@@ -65,7 +65,7 @@ Start the systemd worker unit.
 .B \-\-dry-run
 Run a worker dry-run instead of starting the service.
 .SS service [status|on|off]
-Show or change the systemd boot state.
+Show or change the systemd boot state (default action: status).
 .TP
 .B \-\-now
 Apply immediately (start or stop the service).
@@ -74,8 +74,9 @@ Stop the worker quickly; the interrupted block is retried later.
 .SS restart
 Stop and start the worker.
 .SS logs [N]
-Show lines from
-.IR forward\-run.log .
+Show N lines from
+.IR forward\-run.log
+(default: 20).
 .TP
 .B \-f, \-\-follow
 Follow new log lines.
@@ -119,9 +120,9 @@ Remove the alert timer.
 .SS backup
 Backup configuration, archives and verification.
 .TP
-.B backup setup [\-\-dir DIR] [\-\-enable|\-\-disable] [\-\-keep N]
-[\-\-include-raw|\-\-no-include-raw]
+.B backup setup [\-\-dir DIR] [\-\-enable|\-\-disable] [\-\-keep N] [\-\-include-raw|\-\-no-include-raw]
 Configure the backup destination and retention, and apply the timer.
+--dir defaults to ~/Projects/Backups/clonegram-backup and --keep defaults to 14.
 .TP
 .B backup run [\-\-dry-run] [\-\-scheduled]
 Create a backup archive (or list files with dry-run).
@@ -156,7 +157,7 @@ Show what would be done without changing files.
 Systemd unit name (default: clonegram.service).
 .TP
 .B \-\-tmp-mode {auto,tmpfs,disk}
-Temporary storage mode for tdl downloads.
+Temporary storage mode for tdl downloads (default: auto).
 .TP
 .B \-\-no-alerts
 Skip alert timer installation.
@@ -174,7 +175,7 @@ Reuse the existing full-raw.json.
 Split topics into size-limited blocks or keep one block per topic.
 .TP
 .B \-\-size SIZE
-Target block size, for example 2GiB or 512MiB.
+Target block size, for example 2GiB or 512MiB (default: 2GiB).
 .TP
 .B \-\-block-gb N, \-\-block-mb N
 Legacy block size options.
@@ -260,7 +261,7 @@ Number of files to verify (default: 5).
 Verify all files (ignores \-\-limit).
 .TP
 .B \-y, \-\-yes
-Confirm downloads.
+Kept for compatibility; deep-verify does not prompt.
 .SS reset-topic SID
 Delete and recreate a destination topic, clearing its state.
 .TP

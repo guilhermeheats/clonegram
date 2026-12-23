@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import pytest
@@ -158,3 +159,103 @@ def test_man_page_is_english_and_covers_commands():
     ):
         assert nested in text
     assert "resumable Telegram channel and group clone tool" in text
+    assert "prints an English description; some commands include examples" in text
+    assert "prints English descriptions and examples" not in text
+
+
+def _walk_parsers(parser, prefix=()):
+    for action in parser._actions:
+        if not isinstance(action, argparse._SubParsersAction):
+            continue
+        for name, sub in action.choices.items():
+            path = prefix + (name,)
+            yield path, sub
+            yield from _walk_parsers(sub, path)
+
+
+def test_all_commands_and_options_appear_in_help_and_man(monkeypatch, capsys):
+    parser = cli.build_parser()
+    man = MAN_PAGE.read_text(encoding="utf-8").replace("\\-", "-")
+    for path, sub in _walk_parsers(parser):
+        out = _help(monkeypatch, capsys, *path, "--help")
+        for action in sub._actions:
+            for option in action.option_strings:
+                if option.startswith("--"):
+                    assert option in out, (path, option)
+                    assert option in man, (path, option)
+        if len(path) == 1:
+            assert path[0] in man
+
+
+def test_parser_preserves_compatibility_invariants():
+    parser = cli.build_parser()
+    args = parser.parse_args(["service"])
+    assert args.action == "status"
+    assert args.now is False
+    assert args.func is cli.cmd_service
+
+    args = parser.parse_args(["bootstrap"])
+    assert args.split is None
+    assert args.size is None
+    assert args.func is cli.cmd_bootstrap
+
+    args = parser.parse_args(["login", "--type", "code"])
+    assert args.type == "code"
+    assert args.force is False
+    assert args.func is cli.cmd_login
+
+    args = parser.parse_args(["logs"])
+    assert args.n == 20
+    assert args.follow is False
+
+    args = parser.parse_args(["deep-verify", "7"])
+    assert (args.sid, args.max_mb, args.limit) == (7, 200, 5)
+    assert args.all is False
+    assert args.yes is False
+
+    args = parser.parse_args(["install"])
+    assert args.tmp_mode == "auto"
+    assert args.unit_name == "clonegram.service"
+
+    args = parser.parse_args(["backup", "setup"])
+    assert args.dir is None
+    assert args.keep is None
+    assert args.enable is False
+    assert args.func is cli.cmd_backup_setup
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["retry"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["login", "--type", "invalid"])
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def test_man_page_roff_structure_and_defaults(monkeypatch, capsys):
+    lines = MAN_PAGE.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if line == ".TP":
+            assert index + 1 < len(lines)
+            assert lines[index + 1].startswith(".")
+
+    bootstrap = _flat(_help(monkeypatch, capsys, "bootstrap", "--help"))
+    assert "default: 2GiB" in bootstrap
+    logs = _flat(_help(monkeypatch, capsys, "logs", "--help"))
+    assert "default: 20" in logs
+    backup_setup = _flat(_help(monkeypatch, capsys, "backup", "setup", "--help"))
+    assert "default: 14" in backup_setup
+    assert "~/Projects/Backups/clonegram-backup" in backup_setup
+    install = _flat(_help(monkeypatch, capsys, "install", "--help"))
+    assert "default: auto" in install
+    deep = _flat(_help(monkeypatch, capsys, "deep-verify", "--help"))
+    assert "does not prompt" in deep
+    assert "default: 200" in deep
+    assert "default: 5" in deep
+
+    man = MAN_PAGE.read_text(encoding="utf-8")
+    assert "does not prompt" in man
+    assert "default: 2GiB" in man
+    assert "default: auto" in man
+    assert "~/Projects/Backups/clonegram-backup" in man

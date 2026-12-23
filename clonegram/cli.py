@@ -1240,7 +1240,7 @@ def build_parser():
         nargs="?",
         choices=["status", "on", "off"],
         default="status",
-        help="service action (status, on or off)",
+        help="service action (status, on or off; default: status)",
     )
     p.add_argument(
         "--now",
@@ -1265,7 +1265,13 @@ def build_parser():
         "Show lines from forward-run.log",
         examples=["clonegram logs 100", "clonegram logs -f"],
     )
-    p.add_argument("n", nargs="?", type=int, default=20, help="number of lines")
+    p.add_argument(
+        "n",
+        nargs="?",
+        type=int,
+        default=20,
+        help="number of lines (default: 20)",
+    )
     p.add_argument(
         "-f",
         "--follow",
@@ -1368,7 +1374,13 @@ def build_parser():
         "setup",
         "Configure backup destination and retention, and apply the timer",
     )
-    sp.add_argument("--dir", help="backup destination directory")
+    sp.add_argument(
+        "--dir",
+        help=(
+            "backup destination directory "
+            "(default: ~/Projects/Backups/clonegram-backup)"
+        ),
+    )
     sp.add_argument(
         "--enable",
         action="store_true",
@@ -1379,7 +1391,11 @@ def build_parser():
         action="store_true",
         help="disable automatic backups",
     )
-    sp.add_argument("--keep", type=int, help="number of backups to keep")
+    sp.add_argument(
+        "--keep",
+        type=int,
+        help="number of backups to keep (default: 14)",
+    )
     sp.add_argument(
         "--include-raw",
         action="store_true",
@@ -1473,7 +1489,7 @@ def build_parser():
         "--tmp-mode",
         choices=["auto", "tmpfs", "disk"],
         default="auto",
-        help="temporary storage mode for tdl downloads",
+        help="temporary storage mode for tdl downloads (default: auto)",
     )
     p.add_argument(
         "--no-alerts",
@@ -1517,7 +1533,7 @@ def build_parser():
     p.set_defaults(split=None)
     p.add_argument(
         "--size",
-        help="target block size (for example 2GiB or 512MiB)",
+        help="target block size (default: 2GiB; for example 2GiB or 512MiB)",
     )
     p.add_argument("--block-gb", type=int, help="legacy block size in GB")
     p.add_argument("--block-mb", type=int, help="legacy block size in MB")
@@ -1665,13 +1681,13 @@ def build_parser():
         "--max-mb",
         type=int,
         default=200,
-        help="maximum file size to download in MiB",
+        help="maximum file size to download in MiB (default: 200)",
     )
     p.add_argument(
         "--limit",
         type=int,
         default=5,
-        help="number of files to verify",
+        help="number of files to verify (default: 5)",
     )
     p.add_argument(
         "--all",
@@ -1682,7 +1698,7 @@ def build_parser():
         "-y",
         "--yes",
         action="store_true",
-        help="confirm downloads",
+        help="kept for compatibility; deep-verify does not prompt",
     )
     p.set_defaults(func=cmd_deep)
 
