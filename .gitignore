@@ -46,3 +46,11 @@ __pycache__/
 .coverage
 coverage.xml
 htmlcov/
+
+# segredos e credenciais locais
+.env
+.env.*
+env
+bot.token
+*.pem
+*.key
