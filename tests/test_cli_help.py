@@ -181,14 +181,21 @@ def test_help_command_help_and_invalid_targets(monkeypatch, capsys):
     assert err == ""
     assert out == _help(monkeypatch, capsys, "help", "--help")
 
-    for target in (["nope"], ["backup", "nope"]):
+    for target in (
+        ["nope"],
+        ["backup", "nope"],
+        ["status", "nope"],
+        ["backup", "setup", "nope"],
+        ["help", "backup"],
+    ):
         monkeypatch.setattr(cli.config, "load_env_file", lambda: None)
         with pytest.raises(SystemExit) as exc:
             cli.main(["help", *target])
         assert exc.value.code == 2
         captured = capsys.readouterr()
+        assert captured.out == ""
         assert "usage: clonegram" in captured.err
-        assert "invalid choice" in captured.err
+        assert "error:" in captured.err
 
 
 def test_nested_command_help_is_english(monkeypatch, capsys):

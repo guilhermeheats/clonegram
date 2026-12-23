@@ -650,7 +650,7 @@ def cmd_help(args):
         parser.print_help()
         return 0
     current = parser
-    for token in target:
+    for index, token in enumerate(target):
         sub_action = next(
             (
                 action
@@ -659,8 +659,10 @@ def cmd_help(args):
             ),
             None,
         )
-        if sub_action is None or token not in sub_action.choices:
-            return parser.parse_args([*target, "--help"])
+        if sub_action is None:
+            current.error(f"unrecognized arguments: {' '.join(target[index:])}")
+        if token not in sub_action.choices:
+            parser.parse_args(target[: index + 1])
         current = sub_action.choices[token]
     current.print_help()
     return 0
