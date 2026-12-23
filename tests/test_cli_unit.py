@@ -84,6 +84,63 @@ def test_cmd_status_prints_worker_state(monkeypatch, capsys):
     assert "tentativas esgotadas" in out
 
 
+def test_cmd_status_shows_block_progress(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli,
+        "collect_status",
+        lambda: status(
+            sid=11697,
+            part=21,
+            block_percent=80.0,
+            block_eta="3m48s",
+            block_speed="572.90 KB/s",
+        ),
+    )
+    assert cli.cmd_status(args(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "bloco:" in out
+    assert "80.0%" in out
+    assert "~3m48s" in out
+    assert "572.90 KB/s" in out
+
+
+def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "_STATUS_CACHE", {})
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    (log_dir / "11697-21.log").write_text(
+        "80.0% [######..] [480.16 MB in 14m18s; ~ETA: 3m48s; 572.90 KB/s]\n",
+        encoding="utf-8",
+    )
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(log_dir))
+    monkeypatch.setattr(cli.paths, "STATE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(cli.paths, "MANIFEST", str(manifest_path))
+    monkeypatch.setattr(cli.paths, "WORKER_STATE", str(tmp_path / "worker.json"))
+    monkeypatch.setattr(cli.paths, "PAUSE", str(tmp_path / "pause"))
+    monkeypatch.setattr(cli.paths, "PAUSED", str(tmp_path / "paused"))
+    monkeypatch.setattr(cli, "load_state", lambda _path: {})
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (11697, 21, "ram"))
+    monkeypatch.setattr(cli, "_systemd_active", lambda: True)
+    monkeypatch.setattr(cli, "_tmux_active", lambda: False)
+    monkeypatch.setattr(cli, "_pid", lambda: None)
+    monkeypatch.setattr(cli, "_latest_log", lambda: None)
+    monkeypatch.setattr(cli.service, "is_enabled_cached", lambda: "enabled")
+    monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
+    data = cli.collect_status()
+    assert data["block_percent"] == 80.0
+    assert data["block_eta"] == "3m48s"
+    assert data["block_speed"] == "572.90 KB/s"
+    assert data["block_bytes"] == "480.16 MB"
+    assert data["block_elapsed"] == "14m18s"
+
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (None, None, None))
+    data = cli.collect_status()
+    assert data["block_percent"] is None
+    assert data["block_eta"] == ""
+
+
 def test_cmd_pause_wait(monkeypatch, capsys):
     called = []
     monkeypatch.setattr(cli.service, "request_pause", lambda: called.append(1))
