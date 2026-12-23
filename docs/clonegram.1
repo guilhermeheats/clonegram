@@ -4,6 +4,9 @@ clonegram \- resumable Telegram channel and group clone tool
 .SH SYNOPSIS
 .B clonegram
 [\fICOMMAND\fR] [\fIOPTIONS\fR]
+.br
+.B clonegram help
+[\fICOMMAND\fR ...]
 .SH DESCRIPTION
 .B CloneGram
 clones a Telegram channel or group (including forum topics) into another
@@ -25,6 +28,11 @@ set by
 Every command accepts
 .B \-\-help
 and prints an English description; some commands include examples.
+.SS help [COMMAND...]
+Show root help or the help of COMMAND. Equivalent to running
+.B clonegram \-\-help
+or
+.BR "clonegram COMMAND \-\-help" .
 .SS status
 Show worker status and progress.
 .TP
@@ -297,6 +305,7 @@ CloneGram status and basic operation:
 .nf
 clonegram status
 clonegram status \-\-json
+clonegram help bootstrap
 clonegram bootstrap \-\-dry-run \-\-size 2GiB
 clonegram bootstrap \-\-split \-\-size 2GiB \-\-content\-aware
 clonegram login

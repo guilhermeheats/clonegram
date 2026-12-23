@@ -643,6 +643,31 @@ def cmd_resume(_args):
     return 0
 
 
+def cmd_help(args):
+    target = list(getattr(args, "command", []) or [])
+    parser = build_parser()
+    if not target:
+        parser.print_help()
+        return 0
+    current = parser
+    for index, token in enumerate(target):
+        sub_action = next(
+            (
+                action
+                for action in current._actions
+                if isinstance(action, argparse._SubParsersAction)
+            ),
+            None,
+        )
+        if sub_action is None:
+            current.error(f"unrecognized arguments: {' '.join(target[index:])}")
+        if token not in sub_action.choices:
+            parser.parse_args(target[: index + 1])
+        current = sub_action.choices[token]
+    current.print_help()
+    return 0
+
+
 def cmd_login(args):
     return auth.login(
         getattr(args, "type", None),
@@ -1139,11 +1164,34 @@ def build_parser():
             "  clonegram bootstrap --dry-run --size 2GiB\n"
             "  clonegram login\n"
             "  clonegram tui\n\n"
-            "Run 'clonegram <command> --help' for command details."
+            "Run 'clonegram help <command>' or 'clonegram <command> --help' "
+            "for command details."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="cmd", required=True, title="commands")
+
+    p = _add_command(
+        sub,
+        "help",
+        "Show help for a command",
+        description=(
+            "Show root help or the help of a command. Equivalent to running "
+            "'clonegram <command> --help'."
+        ),
+        examples=[
+            "clonegram help",
+            "clonegram help bootstrap",
+            "clonegram help backup setup",
+        ],
+    )
+    p.add_argument(
+        "command",
+        nargs="*",
+        metavar="COMMAND",
+        help="command path to show help for (default: root help)",
+    )
+    p.set_defaults(func=cmd_help)
 
     p = _add_command(
         sub,
