@@ -167,6 +167,15 @@ def test_collect_status_reads_block_progress(tmp_path, monkeypatch):
     assert data["block_overall_percent"] is None
     assert data["block_eta"] == ""
 
+    monkeypatch.setattr(cli, "_tdl_info", lambda: (11697, 21, "ram"))
+    manifest_path.write_text(
+        json.dumps([{"sid": 11697, "part": 21, "name": "other.json", "count": 7}]),
+        encoding="utf-8",
+    )
+    data = cli.collect_status()
+    assert data["block_items_total"] == 7
+    assert data["block_overall_percent"] == 11.4
+
 
 def test_cmd_pause_wait(monkeypatch, capsys):
     called = []

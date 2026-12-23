@@ -37,7 +37,7 @@
 | `clonegram/deploy.py` | systemd/Docker/Podman/LXC |
 | `clonegram/install.py` | env/token 600, unit, enable, linger |
 | `clonegram/service.py` | systemd, pause/stop/start |
-| `clonegram/progress.py` | parser do progresso do item atual do `tdl` (logs de bloco) |
+| `clonegram/progress.py` | parser do progresso do bloco/item atual do `tdl` (logs de bloco) |
 | `clonegram/systemd_units.py` | render/write/enable/remove de units de timer (alert/backup/prune) |
 | `clonegram/tui.py` | interface curses |
 | `scripts/clonegram.service` | template do unit systemd |
@@ -205,8 +205,9 @@ pelos timers) usam o repositório como `WorkingDirectory` e
   `block_percent`/`block_overall_percent`/`block_items_done`/
   `block_items_total`/`block_current_item`/`block_eta`/`block_speed`/
   `block_bytes`/`block_elapsed`. O percentual do bloco é estimado por contagem
-  de itens (resets `~90%+ → ≤5%` no log) ponderado pelo `count` do manifesto;
-  sem `count`, usa o item atual. Estado/manifesto com JSON ou formato inválido
+  de itens concluídos (`done!` no log) ponderado pelo `count` do manifesto, com
+  `items_done` limitado a `items_total`; sem `count`, usa o item atual.
+  Estado/manifesto com JSON ou formato inválido
   retorna erro amigável (exit 1) e a TUI mostra o erro no Dashboard em vez de
   encerrar.
 - `collect_status` cacheia `forward-state.json`, `parts2-manifest.json` e

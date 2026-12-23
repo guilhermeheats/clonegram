@@ -312,8 +312,8 @@ não rodar em duplicidade.
   retry, `worker-state.json` (concluído/bloqueado), `--once` e `--dry-run`.
 - `clonegram/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
   blocos e `max_bytes`.
-- `clonegram/progress.py`: parser do progresso do item atual do `tdl` nos logs
-  de bloco (`block_percent`/ETA/velocidade).
+- `clonegram/progress.py`: parser do progresso do bloco/item atual do `tdl`
+  nos logs de bloco (`block_overall_percent`, `block_percent`, ETA/velocidade).
 - `clonegram/topics.py`: normaliza títulos e cria tópicos com retry 429.
 - `clonegram/verify.py` / `pairing.py`: comparação por assinatura.
 - `clonegram/repair.py`: reenvia faltantes e, com flag, apaga extras.

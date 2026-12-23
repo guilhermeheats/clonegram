@@ -1,5 +1,6 @@
 import os
 import re
+import threading
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
@@ -7,12 +8,15 @@ ETA_RE = re.compile(r"~ETA:\s*([0-9dhms.]+)")
 SPEED_RE = re.compile(r"([0-9.]+\s*(?:[KMGTP]?B)?/s)")
 SIZE_RE = re.compile(r"\[\s*([0-9.]+\s*(?:[KMGTP]?B)?)\s+in\s+([0-9dhms.]+)")
 SCAN_CHUNK = 1 << 20
+TAIL_FINGERPRINT = 64
 
 _STATE = {}
+_LOCK = threading.Lock()
 
 
 def clear_cache():
-    _STATE.clear()
+    with _LOCK:
+        _STATE.clear()
 
 
 def parse_tdl_progress(text):
@@ -44,62 +48,70 @@ def parse_tdl_progress(text):
     return None
 
 
-def _trailing_percent(segment):
-    index = len(segment)
-    while index > 0 and (48 <= segment[index - 1] <= 57 or segment[index - 1] == 46):
-        index -= 1
-    if index == len(segment):
-        return None
-    try:
-        value = float(segment[index:])
-    except ValueError:
-        return None
-    if value < 0 or value > 100:
-        return None
-    return value
+def _done_line(line):
+    return b"done!" in line and b" in " in line and b"/s]" in line
 
 
 def _scan_state(path):
     absolute = os.path.abspath(path)
-    try:
-        stat = os.stat(absolute)
-    except OSError:
-        _STATE.pop(absolute, None)
-        return None
-    state = _STATE.get(absolute)
-    if state is None or state["inode"] != stat.st_ino or stat.st_size < state["offset"]:
-        state = {
-            "inode": stat.st_ino,
-            "offset": 0,
-            "carry": b"",
-            "percent": None,
-            "items_done": 0,
-        }
-        _STATE[absolute] = state
-    if stat.st_size > state["offset"]:
+    with _LOCK:
         try:
-            with open(absolute, "rb") as f:
-                f.seek(state["offset"])
-                while True:
-                    chunk = f.read(SCAN_CHUNK)
-                    if not chunk:
-                        break
-                    state["offset"] += len(chunk)
-                    buffer = state["carry"] + chunk
-                    parts = buffer.split(b"%")
-                    state["carry"] = parts[-1][-4096:]
-                    for segment in parts[:-1]:
-                        value = _trailing_percent(segment)
-                        if value is None:
-                            continue
-                        previous = state["percent"]
-                        if previous is not None and previous >= 90 and value <= 5:
-                            state["items_done"] += 1
-                        state["percent"] = value
+            handle = open(absolute, "rb")
         except OSError:
             _STATE.pop(absolute, None)
             return None
-    return state
+        with handle:
+            try:
+                stat = os.fstat(handle.fileno())
+            except OSError:
+                _STATE.pop(absolute, None)
+                return None
+            state = _STATE.get(absolute)
+            reset = (
+                state is None
+                or state["inode"] != stat.st_ino
+                or state["dev"] != stat.st_dev
+                or stat.st_size < state["offset"]
+            )
+            if not reset and state["offset"] > 0:
+                window = len(state["tail"])
+                try:
+                    handle.seek(state["offset"] - window)
+                    fingerprint = handle.read(window)
+                except OSError:
+                    _STATE.pop(absolute, None)
+                    return None
+                if fingerprint != state["tail"]:
+                    reset = True
+            if reset:
+                state = {
+                    "inode": stat.st_ino,
+                    "dev": stat.st_dev,
+                    "offset": 0,
+                    "carry": b"",
+                    "tail": b"",
+                    "items_done": 0,
+                }
+                _STATE[absolute] = state
+            if stat.st_size > state["offset"]:
+                try:
+                    handle.seek(state["offset"])
+                    while True:
+                        chunk = handle.read(SCAN_CHUNK)
+                        if not chunk:
+                            break
+                        state["offset"] += len(chunk)
+                        state["tail"] = (state["tail"] + chunk)[-TAIL_FINGERPRINT:]
+                        buffer = state["carry"] + chunk
+                        parts = buffer.split(b"\n")
+                        state["carry"] = parts[-1][-8192:]
+                        for line in parts[:-1]:
+                            if _done_line(line):
+                                state["items_done"] += 1
+                except OSError:
+                    _STATE.pop(absolute, None)
+                    return None
+            return state["items_done"]
 
 
 def _parse_tail(path, tail_bytes):
@@ -115,11 +127,12 @@ def _parse_tail(path, tail_bytes):
 
 
 def read_block_progress(path, tail_bytes=32768, total_items=None):
+    items_done_raw = _scan_state(path)
+    if items_done_raw is None:
+        return None
     parsed = _parse_tail(path, tail_bytes)
     if parsed is None:
         return None
-    state = _scan_state(path)
-    items_done = state["items_done"] if state else 0
     total = None
     if isinstance(total_items, int) and not isinstance(total_items, bool):
         if total_items > 0:
@@ -127,10 +140,18 @@ def read_block_progress(path, tail_bytes=32768, total_items=None):
     overall = None
     current_item = None
     if total:
-        done = min(items_done, total)
-        current_item = min(done + 1, total)
-        fraction = 0.0 if done >= total else parsed["percent"] / 100
-        overall = round(min(100.0, (done + fraction) / total * 100), 1)
+        items_done = min(items_done_raw, total)
+        current_item = min(items_done + 1, total)
+        if items_done >= total:
+            overall = 100.0
+        else:
+            fraction = parsed["percent"] / 100
+            overall = round(
+                min(100.0, (items_done + fraction) / total * 100),
+                1,
+            )
+    else:
+        items_done = items_done_raw
     parsed.update(
         {
             "items_done": items_done,
