@@ -115,6 +115,14 @@ interrompido permanece pendente e é refeito no próximo start. Para aguardar o
 fim do bloco atual, use `pause --wait` (até `CLONEGRAM_PART_TIMEOUT` + 5 min)
 e depois `stop`.
 
+Ajuda do CLI (em inglês):
+
+```bash
+./clonegram.sh --help
+./clonegram.sh bootstrap --help
+man ./docs/clonegram.1
+```
+
 ### TUI
 
 A TUI tem seis abas: Dashboard, Worker, Sistema, Ajustes, Manutenção e Logs.
@@ -349,6 +357,7 @@ Release em tag `v*` publica a imagem no GHCR e cria a release.
 - [Troubleshooting](docs/troubleshooting.md)
 - [Container (Docker/Podman/LXC)](docs/container.md)
 - [Checklist de merge](docs/merge-checklist.md)
+- [Manual (man page em inglês)](docs/clonegram.1)
 
 ## Limitações
 

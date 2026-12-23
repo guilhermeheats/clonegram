@@ -1,0 +1,346 @@
+.TH CLONEGRAM 1 "December 2026" "CloneGram" "User Commands"
+.SH NAME
+clonegram \- resumable Telegram channel and group clone tool
+.SH SYNOPSIS
+.B clonegram
+[\fICOMMAND\fR] [\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B CloneGram
+clones a Telegram channel or group (including forum topics) into another
+group using
+.BR tdl (1)
+as the transfer engine. It exports the source, builds signatures and
+size-limited blocks, creates destination topics through the Bot API, runs a
+resumable worker with pause/stop/timeout handling, verifies integrity and
+supports backups and alerts.
+.PP
+Configuration lives outside the repository in
+.IR ~/.config/clonegram
+(environment file, bot token and TUI settings). Data lives in the directory
+set by
+.B CLONEGRAM_DIR
+(default:
+.IR ~/Projects/clonegram ).
+.SH COMMANDS
+Every command accepts
+.B \-\-help
+and prints an English description; some commands include examples.
+.SS status
+Show worker status and progress.
+.TP
+.B \-\-json
+Print the complete status as JSON.
+.SS doctor
+Check dependencies, bot credentials, disk space, systemd and locks.
+.SS worker
+Run the clone worker directly (normally started by systemd).
+.TP
+.B \-\-once
+Process one pass and exit.
+.TP
+.B \-\-dry-run
+Simulate one block without writing state.
+.SS pause
+Request a worker pause after the current block.
+.TP
+.B \-\-wait
+Wait until the worker pauses (up to the configured timeout).
+.SS resume
+Resume a paused worker.
+.SS login
+Run
+.BR "tdl login" ,
+validate the session with
+.BR "tdl chat ls"
+and resume the worker when paused due to lost authentication.
+.TP
+.B \-\-type {qr,code,desktop}
+Choose the login method (default: interactive menu with QR Code).
+.TP
+.B \-\-force
+Allow login while the worker is running.
+.SS start
+Start the systemd worker unit.
+.TP
+.B \-\-dry-run
+Run a worker dry-run instead of starting the service.
+.SS service [status|on|off]
+Show or change the systemd boot state (default action: status).
+.TP
+.B \-\-now
+Apply immediately (start or stop the service).
+.SS stop
+Stop the worker quickly; the interrupted block is retried later.
+.SS restart
+Stop and start the worker.
+.SS logs [N]
+Show N lines from
+.IR forward\-run.log
+(default: 20).
+.TP
+.B \-f, \-\-follow
+Follow new log lines.
+.SS prune-logs
+Prune old block logs.
+.TP
+.B \-\-days N
+Delete logs older than N days (default: 3).
+.TP
+.B \-\-dry-run
+List what would be removed without deleting.
+.TP
+.B \-y, \-\-yes
+Confirm without prompting.
+.TP
+.B \-\-install
+Install and enable the daily prune timer.
+.TP
+.B \-\-uninstall
+Remove the prune timer.
+.SS alert
+Telegram alert notifications.
+.TP
+.B alert check [\-\-dry-run]
+Evaluate alert rules and send notifications.
+.TP
+.B alert test
+Send a test alert.
+.TP
+.B alert status
+Show alert state and timer status.
+.TP
+.B alert setup [\-\-forum]
+Configure the alert DM chat or create a forum topic.
+.TP
+.B alert install
+Install and enable the alert timer.
+.TP
+.B alert uninstall
+Remove the alert timer.
+.SS backup
+Backup configuration, archives and verification.
+.TP
+.B backup setup [\-\-dir DIR] [\-\-enable|\-\-disable] [\-\-keep N] [\-\-include-raw|\-\-no-include-raw]
+Configure the backup destination and retention, and apply the timer.
+--dir defaults to ~/Projects/Backups/clonegram-backup and --keep defaults to 14.
+.TP
+.B backup run [\-\-dry-run] [\-\-scheduled]
+Create a backup archive (or list files with dry-run).
+.TP
+.B backup status
+Show backup settings and the last backup.
+.TP
+.B backup list
+List available backups.
+.TP
+.B backup verify [NAME]
+Verify archive checksums, structure and state/manifest/parts consistency.
+.TP
+.B backup enable
+Enable automatic backups and the timer.
+.TP
+.B backup disable
+Disable automatic backups and the timer.
+.TP
+.B backup install
+Alias for backup enable.
+.TP
+.B backup uninstall
+Alias for backup disable.
+.SS install
+Install environment and token files, systemd unit and linger.
+.TP
+.B \-\-start
+Start the worker after installation.
+.TP
+.B \-\-force
+Recreate environment and token files.
+.TP
+.B \-\-dry-run
+Show what would be done without changing files.
+.TP
+.B \-\-unit-name NAME
+Systemd unit name (default: clonegram.service).
+.TP
+.B \-\-tmp-mode {auto,tmpfs,disk}
+Temporary storage mode for tdl downloads (default: auto).
+.TP
+.B \-\-no-alerts
+Skip alert timer installation.
+.SS bootstrap
+Export the source, build signatures and blocks, and create destination
+topics.
+.TP
+.B \-\-force
+Re-export and rebuild all artifacts.
+.TP
+.B \-\-skip-export
+Reuse the existing full-raw.json.
+.TP
+.B \-\-split | \-\-no-split
+Split topics into size-limited blocks or keep one block per topic.
+.TP
+.B \-\-size SIZE
+Target block size, for example 2GiB or 512MiB (default: 2GiB).
+.TP
+.B \-\-block-gb N, \-\-block-mb N
+Legacy block size options.
+.TP
+.B \-\-dry-run
+Preview the block plan without changing files.
+.TP
+.B \-\-json
+Print the dry-run preview as JSON.
+.TP
+.B \-\-content-aware
+Preserve completed blocks and repack only pending content.
+.TP
+.B \-y, \-\-yes
+Confirm potentially destructive changes.
+.SS deploy
+Deploy or configure a runtime (systemd, Docker, Podman or LXC).
+.TP
+.B \-\-runtime {systemd,docker,podman,lxc}
+Runtime to deploy.
+.TP
+.B \-\-tmp-mode {auto,tmpfs,disk}
+Temporary storage mode.
+.TP
+.B \-y, \-\-yes
+Confirm deployment.
+.TP
+.B \-\-dry-run
+Show what would be done without changing files.
+.SS tune
+Show or change tdl upload tuning.
+.TP
+.B \-\-threads N
+tdl threads (1-16).
+.TP
+.B \-\-pool N
+tdl connection pool (1-64).
+.TP
+.B \-\-delay VALUE
+Delay between tasks (for example 200ms, 1s or 0).
+.TP
+.B \-\-limit N
+Concurrent forward limit (1-8).
+.TP
+.B \-\-reset
+Remove tuning overrides.
+.TP
+.B \-\-restart
+Restart the worker to apply changes.
+.TP
+.B \-\-json
+Print values as JSON.
+.SS bench
+Show throughput statistics from completed blocks.
+.TP
+.B \-\-last N
+Analyze only the N most recent blocks.
+.TP
+.B \-\-json
+Print statistics as JSON.
+.SS tui
+Open the interactive terminal UI.
+.SS verify-topic SID
+Verify a destination topic against the source signatures.
+.SS repair-topic SID
+Resend missing messages in a topic.
+.TP
+.B \-y, \-\-yes
+Confirm without prompting.
+.TP
+.B \-\-force-extras
+Delete extra destination messages (dangerous).
+.SS deep-verify SID
+Compare source and destination files by SHA-256.
+.TP
+.B \-\-max-mb N
+Maximum file size to download in MiB (default: 200).
+.TP
+.B \-\-limit N
+Number of files to verify (default: 5).
+.TP
+.B \-\-all
+Verify all files (ignores \-\-limit).
+.TP
+.B \-y, \-\-yes
+Kept for compatibility; deep-verify does not prompt.
+.SS reset-topic SID
+Delete and recreate a destination topic, clearing its state.
+.TP
+.B \-y, \-\-yes
+Confirm without prompting.
+.TP
+.B \-\-no-restart
+Do not resume the worker automatically.
+.TP
+.B \-\-force
+Continue even if topic deletion fails.
+.SS retry
+Retry auth-failed blocks by resetting attempts.
+.TP
+.B \-\-auth
+Reset auth failures (required).
+.TP
+.B \-\-dry-run
+List failures without changing state.
+.TP
+.B \-y, \-\-yes
+Confirm without prompting.
+.SH EXAMPLES
+CloneGram status and basic operation:
+.PP
+.RS 4
+.nf
+clonegram status
+clonegram status \-\-json
+clonegram bootstrap \-\-dry-run \-\-size 2GiB
+clonegram bootstrap \-\-split \-\-size 2GiB \-\-content\-aware
+clonegram login
+clonegram tui
+.fi
+.RE
+.PP
+Tuning and maintenance:
+.PP
+.RS 4
+.nf
+clonegram tune
+clonegram tune \-\-threads 8 \-\-pool 16 \-\-limit 2 \-\-restart
+clonegram logs 100
+clonegram logs \-f
+clonegram prune\-logs \-\-dry\-run
+clonegram backup verify
+clonegram retry \-\-auth \-\-dry\-run
+.fi
+.RE
+.SH FILES
+.TP
+.I ~/.config/clonegram/env
+Environment configuration (source, destination, tuning and alert IDs).
+.TP
+.I ~/.config/clonegram/bot.token
+Telegram bot token (mode 0600).
+.TP
+.I ~/.config/clonegram/tui.json
+TUI theme and density preferences.
+.TP
+.I ~/.config/systemd/user/clonegram.service
+Systemd user worker unit installed by
+.BR "clonegram install" .
+.TP
+.I CLONEGRAM_DIR
+Data directory (default:
+.IR ~/Projects/clonegram ):
+forward\-state.json, parts2\-manifest.json, parts2/, signatures.json,
+forward\-logs/, forward\-run.log and backups metadata.
+.SH SEE ALSO
+.BR tdl (1),
+.BR systemctl (1),
+.BR loginctl (1)
+.PP
+Project documentation: README.md, docs/architecture.md,
+docs/troubleshooting.md and docs/container.md.
