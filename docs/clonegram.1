@@ -136,11 +136,17 @@ List available backups.
 .B backup verify [NAME]
 Verify archive checksums, structure and state/manifest/parts consistency.
 .TP
-.B backup enable | disable
-Enable or disable automatic backups and the timer.
+.B backup enable
+Enable automatic backups and the timer.
 .TP
-.B backup install | uninstall
-Aliases for enable and disable.
+.B backup disable
+Disable automatic backups and the timer.
+.TP
+.B backup install
+Alias for backup enable.
+.TP
+.B backup uninstall
+Alias for backup disable.
 .SS install
 Install environment and token files, systemd unit and linger.
 .TP

@@ -178,11 +178,17 @@ def test_all_commands_and_options_appear_in_help_and_man(monkeypatch, capsys):
     man = MAN_PAGE.read_text(encoding="utf-8").replace("\\-", "-")
     for path, sub in _walk_parsers(parser):
         out = _help(monkeypatch, capsys, *path, "--help")
+        assert " ".join(path) in man
         for action in sub._actions:
             for option in action.option_strings:
                 if option.startswith("--"):
                     assert option in out, (path, option)
                     assert option in man, (path, option)
+            if not action.option_strings and not isinstance(
+                action, argparse._SubParsersAction
+            ):
+                assert action.dest.lower() in out.lower(), (path, action.dest)
+                assert action.dest.lower() in man.lower(), (path, action.dest)
         if len(path) == 1:
             assert path[0] in man
 
@@ -239,6 +245,13 @@ def test_man_page_roff_structure_and_defaults(monkeypatch, capsys):
         if line == ".TP":
             assert index + 1 < len(lines)
             assert lines[index + 1].startswith(".")
+            if index + 2 < len(lines):
+                assert not lines[index + 2].startswith("[")
+    man_flat = _flat(MAN_PAGE.read_text(encoding="utf-8").replace("\\-", "-"))
+    assert (
+        "backup setup [--dir DIR] [--enable|--disable] [--keep N] "
+        "[--include-raw|--no-include-raw]"
+    ) in man_flat
 
     bootstrap = _flat(_help(monkeypatch, capsys, "bootstrap", "--help"))
     assert "default: 2GiB" in bootstrap
