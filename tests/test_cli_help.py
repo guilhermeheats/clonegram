@@ -106,7 +106,9 @@ def test_every_command_help_is_english(monkeypatch, capsys, command):
 def test_root_help_uses_git_style_usage_without_choice_lists(monkeypatch, capsys):
     out = _help(monkeypatch, capsys, "-h")
     lines = out.splitlines()
-    assert lines[0] == ("usage: clonegram [-h | --help] [--version] <command> [<args>]")
+    assert lines[0] == (
+        "usage: clonegram [-h | --help] [-v | --version] <command> [<args>]"
+    )
     assert "{help," not in out
     assert all(not line.strip().startswith("{") for line in lines)
     assert any(
@@ -142,8 +144,9 @@ def test_nested_help_uses_git_style_usage_without_choice_lists(
     assert any(line.startswith(f"  {action} ") for line in lines)
 
 
-def test_cli_version_flag(monkeypatch, capsys):
-    code, out, err = _run_cli(monkeypatch, capsys, "--version")
+@pytest.mark.parametrize("flag", ["-v", "--version"])
+def test_cli_version_flag(monkeypatch, capsys, flag):
+    code, out, err = _run_cli(monkeypatch, capsys, flag)
     assert code == 0
     assert err == ""
     assert out == f"clonegram {__version__}\n"
@@ -421,6 +424,7 @@ def test_man_page_is_english_and_covers_commands():
     ):
         assert nested in text
     assert ".SS help [COMMAND...]" in text
+    assert "clonegram \\-v" in text
     assert "clonegram help bootstrap" in text
     assert "resumable Telegram channel and group clone tool" in text
     assert "prints an English description; some commands include examples" in text

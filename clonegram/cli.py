@@ -1213,7 +1213,7 @@ def _add_command(sub, name, summary, description=None, examples=None, usage=None
 def build_parser():
     parser = _CloneGramArgumentParser(
         prog="clonegram",
-        usage="%(prog)s [-h | --help] [--version] <command> [<args>]",
+        usage="%(prog)s [-h | --help] [-v | --version] <command> [<args>]",
         description=(
             "CloneGram: resumable Telegram channel/group clone tool powered by tdl."
         ),
@@ -1229,6 +1229,7 @@ def build_parser():
         formatter_class=_CloneGramHelpFormatter,
     )
     parser.add_argument(
+        "-v",
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",

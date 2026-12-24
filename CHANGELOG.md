@@ -7,6 +7,10 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `-v` short alias for `--version`.
+
 ## [2.5.0] - 2026-12-23
 
 ### Added
