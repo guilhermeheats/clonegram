@@ -121,6 +121,9 @@ def test_logs_command_strips_ansi_and_filters(tmp_path):
     res = run_cli(tmp_path, "logs", "--grep", "RETRY", "10")
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "WARN SKIP retry"
+    res = run_cli(tmp_path, "logs", "--errors", "--level", "info")
+    assert res.returncode == 2
+    assert res.stderr
 
 
 def test_reset_no_restart_flag_in_help(tmp_path):

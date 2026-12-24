@@ -131,8 +131,7 @@ def tail_lines(n=3):
     if not path:
         return []
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return [line.rstrip("\n") for line in deque(f, maxlen=n)]
+        return logview.read_lines(path, limit=n)
     except OSError:
         return []
 
@@ -687,8 +686,14 @@ def draw_ui(
             flags.append("follow")
         suffix = f" [{' '.join(flags)}]" if flags else ""
         if search:
-            total = len(find_matches(lines, search))
-            pos = (current_match + 1) if current_match is not None and total else 0
+            search_matches = find_matches(lines, search)
+            total = len(search_matches)
+            pos = 0
+            if current_match is not None and total:
+                try:
+                    pos = search_matches.index(current_match) + 1
+                except ValueError:
+                    pos = 0
             text = (
                 f" busca: {search} ({pos}/{total}){suffix} · n/N · Esc limpa · "
                 "Tab abas · q sair "
@@ -1487,10 +1492,14 @@ def main(win):
             h, _ = screen_size(win)
             page = max(1, tab_layout(h)["content"][1] - 2)
             if follow:
+                at_bottom = log_top >= max(0, len(lines) - page)
                 all_lines = log_lines()
                 lines = filter_log_lines(all_lines, level_filter)
                 refresh_search()
-                log_top = max(0, len(lines) - page)
+                if at_bottom:
+                    log_top = max(0, len(lines) - page)
+                else:
+                    log_top = clamp_log_top(log_top, len(lines), page)
             else:
                 log_top = clamp_log_top(log_top, len(lines), page)
         try:

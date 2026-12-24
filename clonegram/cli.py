@@ -132,23 +132,13 @@ def _tail_line(path):
             size = f.tell()
             f.seek(max(0, size - 4096))
             lines = f.read().decode("utf-8", "replace").splitlines()
-            return lines[-1] if lines else ""
+            return logview.clean_line(lines[-1]) if lines else ""
     except OSError:
         return ""
 
 
 def _latest_log():
-    if os.path.exists(paths.LOG):
-        return paths.LOG
-    try:
-        logs = [
-            os.path.join(paths.LOG_DIR, name)
-            for name in os.listdir(paths.LOG_DIR)
-            if name.endswith(".log")
-        ]
-    except OSError:
-        return None
-    return max(logs, key=os.path.getmtime) if logs else None
+    return logview.find_log(paths.LOG, paths.LOG_DIR)
 
 
 def _systemd_active():
@@ -795,23 +785,33 @@ def cmd_logs(args):
         print("erro: número de linhas deve ser >= 1", file=sys.stderr)
         return 2
     grep = getattr(args, "grep", None)
-    level = "error" if getattr(args, "errors", False) else getattr(args, "level", None)
+    errors = getattr(args, "errors", False)
+    level = getattr(args, "level", None)
+    if errors and level and level != "error":
+        print("erro: use --errors ou --level, não ambos", file=sys.stderr)
+        return 2
+    if errors:
+        level = "error"
     path = logview.find_log(paths.LOG, paths.LOG_DIR)
     if not path:
         print(f"erro: {paths.LOG} ausente", file=sys.stderr)
         return 1
+    follow = getattr(args, "follow", False)
+    follower = logview.LogFollower(path) if follow else None
     try:
-        lines = logview.read_lines(path, limit=limit, grep=grep, level=level)
-    except OSError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
-        return 1
-    for line in lines:
-        print(line)
-    if not getattr(args, "follow", False):
-        return 0
-    sys.stdout.flush()
-    follower = logview.LogFollower(path)
-    try:
+        try:
+            max_bytes = follower.offset if follower else None
+            lines = logview.read_lines(
+                path, limit=limit, grep=grep, level=level, max_bytes=max_bytes
+            )
+        except OSError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 1
+        for line in lines:
+            print(line)
+        if not follow:
+            return 0
+        sys.stdout.flush()
         while True:
             for line in follower.poll():
                 if logview.matches(line, grep=grep, level=level):
@@ -820,7 +820,8 @@ def cmd_logs(args):
     except KeyboardInterrupt:
         return 0
     finally:
-        follower.close()
+        if follower is not None:
+            follower.close()
 
 
 def cmd_tui(_args):
@@ -1437,7 +1438,10 @@ def build_parser():
     p.add_argument(
         "--errors",
         action="store_true",
-        help="show only error/auth/timeout/failed lines (same as --level error)",
+        help=(
+            "show only error/auth/timeout/failed lines (same as --level error; "
+            "not with another --level)"
+        ),
     )
     p.add_argument(
         "-f",

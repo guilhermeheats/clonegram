@@ -3,8 +3,14 @@ import re
 from collections import deque
 
 ANSI_RE = re.compile(
-    r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]"
+    r"\x1b\[[0-9;?]*[ -/]*[@-~]"
+    r"|\x9b[0-9;?]*[ -/]*[@-~]"
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)"
+    r"|\x9d[^\x07\x9c]*(?:\x07|\x9c|$)"
+    r"|\x1b[P_^][^\x1b]*(?:\x1b\\|$)"
+    r"|\x1b[()][A-Za-z0-9]"
 )
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 ERROR_RE = re.compile(
     r"\b(?:error|failed|failure|timeout|unauthorized|traceback|exception)\b"
     r"|\bauth(?:\b|_)",
@@ -13,11 +19,12 @@ ERROR_RE = re.compile(
 WARN_RE = re.compile(r"\b(?:warn|warning|skip|retry|retrying)\b", re.IGNORECASE)
 LINE_BREAK_RE = re.compile(rb"\r\n|\r|\n")
 FOLLOW_INTERVAL = 0.25
+TAIL_FINGERPRINT = 64
 
 
 def clean_line(line):
-    text = ANSI_RE.sub("", line)
-    return text.replace("\r", "").rstrip("\n")
+    text = ANSI_RE.sub("", line).replace("\r", "")
+    return CONTROL_RE.sub("", text).rstrip("\n")
 
 
 def severity(line):
@@ -49,15 +56,45 @@ def matches(line, grep=None, level=None):
     return matches_grep(line, grep) and matches_level(line, level)
 
 
-def read_lines(path, limit=None, grep=None, level=None):
+def read_lines(path, limit=None, grep=None, level=None, max_bytes=None):
     if limit is not None and limit <= 0:
         return []
     selected = deque(maxlen=limit) if limit is not None else []
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        for raw in handle:
-            line = clean_line(raw)
+    pending = b""
+    remaining = max_bytes
+
+    def consume(chunk):
+        nonlocal pending
+        data = pending + chunk
+        pending = b""
+        pos = 0
+        for match in LINE_BREAK_RE.finditer(data):
+            if match.group() == b"\r" and match.end() == len(data):
+                break
+            line = clean_line(data[pos : match.start()].decode("utf-8", "replace"))
             if matches(line, grep=grep, level=level):
                 selected.append(line)
+            pos = match.end()
+        pending = data[pos:]
+
+    with open(path, "rb") as handle:
+        while True:
+            if remaining is not None:
+                if remaining <= 0:
+                    break
+                size = min(65536, remaining)
+            else:
+                size = 65536
+            chunk = handle.read(size)
+            if not chunk:
+                break
+            if remaining is not None:
+                remaining -= len(chunk)
+            consume(chunk)
+    if pending:
+        line = clean_line(pending.decode("utf-8", "replace"))
+        if matches(line, grep=grep, level=level):
+            selected.append(line)
     return list(selected)
 
 
@@ -88,7 +125,12 @@ class LogFollower:
         self._pending = b""
         self._offset = 0
         self._ident = None
+        self._fingerprint = b""
         self._open(at_end=True)
+
+    @property
+    def offset(self):
+        return self._offset
 
     def _close_handle(self):
         if self._handle is not None:
@@ -98,9 +140,23 @@ class LogFollower:
                 pass
             self._handle = None
 
+    def _capture_fingerprint(self):
+        self._fingerprint = b""
+        if self._handle is None or self._offset <= 0:
+            return
+        try:
+            current = self._handle.tell()
+            start = max(0, self._offset - TAIL_FINGERPRINT)
+            self._handle.seek(start)
+            self._fingerprint = self._handle.read(self._offset - start)
+            self._handle.seek(current)
+        except OSError:
+            self._fingerprint = b""
+
     def _open(self, at_end):
         self._close_handle()
         self._pending = b""
+        self._fingerprint = b""
         try:
             handle = open(self.path, "rb")
         except OSError:
@@ -118,6 +174,26 @@ class LogFollower:
         else:
             handle.seek(0)
         self._offset = handle.tell()
+        self._capture_fingerprint()
+
+    def _reset_to_start(self):
+        self._handle.seek(0)
+        self._offset = 0
+        self._pending = b""
+        self._fingerprint = b""
+
+    def _fingerprint_matches(self):
+        if not self._fingerprint:
+            return True
+        try:
+            current = self._handle.tell()
+            start = max(0, self._offset - len(self._fingerprint))
+            self._handle.seek(start)
+            actual = self._handle.read(len(self._fingerprint))
+            self._handle.seek(current)
+        except OSError:
+            return False
+        return actual == self._fingerprint
 
     def close(self):
         self._close_handle()
@@ -145,10 +221,10 @@ class LogFollower:
                     self._open(at_end=False)
                     if self._handle is None:
                         return []
-                elif path_stat.st_size < self._offset:
-                    self._handle.seek(0)
-                    self._offset = 0
-                    self._pending = b""
+                elif (
+                    path_stat.st_size < self._offset or not self._fingerprint_matches()
+                ):
+                    self._reset_to_start()
         try:
             chunks = []
             while True:
@@ -156,16 +232,20 @@ class LogFollower:
                 if not data:
                     break
                 chunks.append(data)
+            new_data = b"".join(chunks)
             self._offset = self._handle.tell()
         except OSError:
             return []
         if not chunks:
             return []
-        raw = self._pending + b"".join(chunks)
+        self._fingerprint = (self._fingerprint + new_data)[-TAIL_FINGERPRINT:]
+        raw = self._pending + new_data
         self._pending = b""
         lines = []
         pos = 0
         for match in LINE_BREAK_RE.finditer(raw):
+            if match.group() == b"\r" and match.end() == len(raw):
+                break
             lines.append(raw[pos : match.start()].decode("utf-8", "replace"))
             pos = match.end()
         self._pending = raw[pos:]

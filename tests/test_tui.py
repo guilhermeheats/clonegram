@@ -599,6 +599,49 @@ def test_clamp_log_top():
     assert tui.clamp_log_top(50, 0, 10) == 0
 
 
+def test_tail_lines_strips_ansi_and_cr(tmp_path, monkeypatch):
+    log = tmp_path / "forward-run.log"
+    log.write_text(
+        "\x1b[31mERROR boom\x1b[0m\rOK\r\nlast line\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tui, "current_log", lambda: str(log))
+    assert tui.tail_lines(n=2) == ["OK", "last line"]
+    assert tui.tail_lines(n=3) == ["ERROR boom", "OK", "last line"]
+
+
+def test_draw_ui_logs_search_counter_uses_match_ordinal():
+    lines = ["ok"] * 10 + ["ERROR here", "ok", "ERROR there"]
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(
+        win,
+        _main_status(),
+        5,
+        {},
+        "full",
+        0,
+        lines,
+        search="error",
+        current_match=10,
+    )
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "(1/2)" in text
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(
+        win,
+        _main_status(),
+        5,
+        {},
+        "full",
+        0,
+        lines,
+        search="error",
+        current_match=12,
+    )
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "(2/2)" in text
+
+
 def test_draw_ui_logs_filter_and_follow_footer():
     win = StrictWin(size=(30, 100))
     tui.draw_ui(
@@ -655,6 +698,39 @@ def test_main_log_filters_and_follow(monkeypatch):
     assert any(len(a) > 11 and a[11] is True for a in calls)
     assert any(len(a) > 6 and a[2] == 5 and a[6] == ["ERROR failed"] for a in calls)
     assert len(loads) >= 2
+
+
+def test_main_follow_preserves_search_scroll(monkeypatch):
+    calls = []
+    lines = ["ERROR first"] + ["info"] * 80
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=lambda: list(lines),
+    )
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "ERROR")
+    tui.main(FakeWin([ord("6"), ord("f"), ord("/"), ord("q")]))
+    search_calls = [
+        a
+        for a in calls
+        if len(a) > 11 and a[2] == 5 and a[8] == "ERROR" and a[11] is True
+    ]
+    assert search_calls
+    assert search_calls[-1][5] == 0
+
+
+def test_main_follow_preserves_manual_scroll(monkeypatch):
+    calls = []
+    lines = ["line"] * 80
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=lambda: list(lines),
+    )
+    tui.main(FakeWin([ord("6"), ord("f"), ord("g"), ord("q")]))
+    follow_calls = [a for a in calls if len(a) > 11 and a[2] == 5 and a[11] is True]
+    assert follow_calls
+    assert follow_calls[-1][5] == 0
 
 
 def test_tab_spans_and_mouse_target():

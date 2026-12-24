@@ -109,7 +109,8 @@ O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
 ./clonegram.sh resume
 ./clonegram.sh login            # login tdl (menu: QR padrão, código ou desktop)
 ./clonegram.sh logs 100         # últimas linhas de forward-run.log
-./clonegram.sh logs -f          # acompanha
+./clonegram.sh logs --errors --last 50
+./clonegram.sh logs --grep auth --level warn -f
 ```
 
 `stop` cancela o `tdl` ativo e não espera o bloco terminar; o bloco
@@ -137,8 +138,11 @@ ambos ficam em `~/.config/clonegram/tui.json` (defaults via
 `CLONEGRAM_TUI_DENSITY` e `CLONEGRAM_TUI_THEME`). `l` abre o log.
 
 Nos Logs, `/` busca (case-insensitive), `n`/`N` vão para a próxima/anterior e
-`Esc` limpa a busca. O mouse seleciona abas e itens de ação, e a roda rola o
-log.
+`Esc` limpa a busca; `e`/`w` filtram erros/avisos, `f` ativa o follow, `r`
+atualiza, `g`/`G` vão ao topo/fim e `PgUp`/`PgDn` rolam páginas. Códigos ANSI
+e `\r` são limpos só na exibição (o log original é preservado); sem
+`forward-run.log`, usa o `forward-logs/*.log` mais recente. O mouse seleciona
+abas e itens de ação, e a roda rola o log.
 
 O status é cacheado por `mtime_ns`/tamanho/inode do estado e do manifesto, então
 a TUI não relê o JSON inteiro a cada atualização. Estado/manifesto inválido

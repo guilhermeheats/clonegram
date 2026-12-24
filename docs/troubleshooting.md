@@ -138,10 +138,15 @@ analisados. Relatório em `deep-verify-<sid>.json`.
 
 ```bash
 ./clonegram.sh logs 100
-./clonegram.sh logs -f
+./clonegram.sh logs --errors --last 50
+./clonegram.sh logs --grep timeout --level warn 100
+./clonegram.sh logs --errors -f
 journalctl --user -u clonegram.service -f   # systemd
 docker logs -f clonegram                    # container
 ```
+
+`logs` remove ANSI/CR só na exibição (o arquivo original fica intacto) e usa o
+`forward-logs/*.log` mais recente se `forward-run.log` não existir.
 
 ## Status pausado
 
