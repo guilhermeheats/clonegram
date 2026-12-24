@@ -28,7 +28,7 @@ por release/tag, não a cada PR.
    GitHub Release `vX.Y.Z`. Conferir que a tag, as notas e a imagem GHCR
    correspondem à versão publicada; se o workflow for reexecutado/manual, usar
    `gh release edit vX.Y.Z --notes-file <arquivo>` para sincronizar as notas.
-8. Validar `clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
+8. Validar `clonegram -v/--version`, `status --json` (`version`), `CloneGram vX.Y.Z`
    no TUI e `"version": "X.Y.Z"` no backup.
 
 ## Regra permanente

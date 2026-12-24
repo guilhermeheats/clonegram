@@ -121,7 +121,7 @@ Ajuda do CLI (em inglês):
 
 ```bash
 ./clonegram.sh --help
-./clonegram.sh --version
+./clonegram.sh --version   # ou -v
 ./clonegram.sh help
 ./clonegram.sh help bootstrap
 ./clonegram.sh bootstrap --help
