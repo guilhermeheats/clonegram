@@ -424,6 +424,7 @@ def test_man_page_is_english_and_covers_commands():
     ):
         assert nested in text
     assert ".SS help [COMMAND...]" in text
+    assert "clonegram \\-v" in text
     assert "clonegram help bootstrap" in text
     assert "resumable Telegram channel and group clone tool" in text
     assert "prints an English description; some commands include examples" in text
