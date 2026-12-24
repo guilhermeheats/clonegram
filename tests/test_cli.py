@@ -106,6 +106,26 @@ def test_logs_command_reads_forward_log(tmp_path):
     assert "linha2" in res.stdout
 
 
+def test_logs_command_strips_ansi_and_filters(tmp_path):
+    raw = "\x1b[31mERROR failed\x1b[0m\nWARN SKIP retry\nINFO ready\n"
+    log = tmp_path / "forward-run.log"
+    log.write_text(raw, encoding="utf-8")
+    res = run_cli(tmp_path, "logs", "10")
+    assert res.returncode == 0, res.stderr
+    assert "ERROR failed" in res.stdout
+    assert "\x1b" not in res.stdout
+    assert log.read_bytes().decode("utf-8") == raw
+    res = run_cli(tmp_path, "logs", "--errors", "--last", "2")
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "ERROR failed"
+    res = run_cli(tmp_path, "logs", "--grep", "RETRY", "10")
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "WARN SKIP retry"
+    res = run_cli(tmp_path, "logs", "--errors", "--level", "info")
+    assert res.returncode == 2
+    assert res.stderr
+
+
 def test_reset_no_restart_flag_in_help(tmp_path):
     res = run_cli(tmp_path, "reset-topic", "--help")
     assert res.returncode == 0

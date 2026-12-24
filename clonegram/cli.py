@@ -8,6 +8,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import time
 from datetime import datetime
 from difflib import get_close_matches
 
@@ -22,6 +23,7 @@ from . import (
     deploy,
     install,
     logs,
+    logview,
     paths,
     progress,
     repair,
@@ -130,23 +132,13 @@ def _tail_line(path):
             size = f.tell()
             f.seek(max(0, size - 4096))
             lines = f.read().decode("utf-8", "replace").splitlines()
-            return lines[-1] if lines else ""
+            return logview.clean_line(lines[-1]) if lines else ""
     except OSError:
         return ""
 
 
 def _latest_log():
-    if os.path.exists(paths.LOG):
-        return paths.LOG
-    try:
-        logs = [
-            os.path.join(paths.LOG_DIR, name)
-            for name in os.listdir(paths.LOG_DIR)
-            if name.endswith(".log")
-        ]
-    except OSError:
-        return None
-    return max(logs, key=os.path.getmtime) if logs else None
+    return logview.find_log(paths.LOG, paths.LOG_DIR)
 
 
 def _systemd_active():
@@ -786,18 +778,50 @@ def cmd_restart(_args):
 
 
 def cmd_logs(args):
-    if not os.path.exists(paths.LOG):
+    limit = getattr(args, "last", None)
+    if limit is None:
+        limit = getattr(args, "n", 20)
+    if limit is None or limit < 1:
+        print("erro: número de linhas deve ser >= 1", file=sys.stderr)
+        return 2
+    grep = getattr(args, "grep", None)
+    errors = getattr(args, "errors", False)
+    level = getattr(args, "level", None)
+    if errors and level and level != "error":
+        print("erro: use --errors ou --level, não ambos", file=sys.stderr)
+        return 2
+    if errors:
+        level = "error"
+    path = logview.find_log(paths.LOG, paths.LOG_DIR)
+    if not path:
         print(f"erro: {paths.LOG} ausente", file=sys.stderr)
         return 1
-    cmd = ["tail", "-n", str(args.n)]
-    if args.follow:
-        cmd.append("-f")
-    cmd.append(paths.LOG)
+    follow = getattr(args, "follow", False)
+    follower = logview.LogFollower(path) if follow else None
     try:
-        return subprocess.call(cmd)
-    except OSError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
-        return 1
+        try:
+            max_bytes = follower.offset if follower else None
+            lines = logview.read_lines(
+                path, limit=limit, grep=grep, level=level, max_bytes=max_bytes
+            )
+        except OSError as exc:
+            print(f"erro: {exc}", file=sys.stderr)
+            return 1
+        for line in lines:
+            print(line)
+        if not follow:
+            return 0
+        sys.stdout.flush()
+        while True:
+            for line in follower.poll():
+                if logview.matches(line, grep=grep, level=level):
+                    print(line, flush=True)
+            time.sleep(logview.FOLLOW_INTERVAL)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if follower is not None:
+            follower.close()
 
 
 def cmd_tui(_args):
@@ -1379,7 +1403,11 @@ def build_parser():
         sub,
         "logs",
         "Show lines from forward-run.log",
-        examples=["clonegram logs 100", "clonegram logs -f"],
+        examples=[
+            "clonegram logs 100",
+            "clonegram logs --grep ERROR --last 50",
+            "clonegram logs --errors -f",
+        ],
     )
     p.add_argument(
         "n",
@@ -1387,6 +1415,33 @@ def build_parser():
         type=int,
         default=20,
         help="number of lines (default: 20)",
+    )
+    p.add_argument(
+        "--last",
+        type=int,
+        metavar="N",
+        default=None,
+        help="show the last N matching lines (overrides N)",
+    )
+    p.add_argument(
+        "--grep",
+        metavar="TEXT",
+        default=None,
+        help="show only lines containing TEXT (case-insensitive)",
+    )
+    p.add_argument(
+        "--level",
+        choices=("error", "warn", "info"),
+        default=None,
+        help="minimum level filter: error, warn or info",
+    )
+    p.add_argument(
+        "--errors",
+        action="store_true",
+        help=(
+            "show only error/auth/timeout/failed lines (same as --level error; "
+            "not with another --level)"
+        ),
     )
     p.add_argument(
         "-f",
