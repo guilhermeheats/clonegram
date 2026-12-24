@@ -10,6 +10,17 @@ Versioning.
 ### Added
 
 - `-v` short alias for `--version`.
+- `clonegram logs` filters: `--grep`, `--level` (`error`/`warn`/`info`),
+  `--errors`, `--last N`, and follow support for filtered lines.
+- TUI Logs filters/follow: `e` (errors), `w` (warnings), `f` (follow), plus
+  error/warning line highlighting and clearer position/missing-log states.
+- Shared log viewer strips ANSI escapes and normalizes carriage returns for
+  display while keeping log files untouched; CLI/TUI fall back to the latest
+  `forward-logs/*.log` when `forward-run.log` is absent.
+
+### Fixed
+
+- TUI Logs clamps scroll position after resizes and on small screens.
 
 ## [2.5.0] - 2026-12-23
 

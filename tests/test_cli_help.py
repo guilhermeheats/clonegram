@@ -171,6 +171,8 @@ def test_main_command_help_has_options_and_examples(monkeypatch, capsys):
     logs = _help(monkeypatch, capsys, "logs", "--help")
     assert "follow new log lines" in logs
     assert "number of lines" in logs
+    for flag in ("--last", "--grep", "--level", "--errors"):
+        assert flag in logs
 
 
 def _run_cli(monkeypatch, capsys, *argv):
@@ -481,6 +483,10 @@ def test_parser_preserves_compatibility_invariants():
     args = parser.parse_args(["logs"])
     assert args.n == 20
     assert args.follow is False
+    assert args.last is None
+    assert args.grep is None
+    assert args.level is None
+    assert args.errors is False
 
     args = parser.parse_args(["deep-verify", "7"])
     assert (args.sid, args.max_mb, args.limit) == (7, 200, 5)

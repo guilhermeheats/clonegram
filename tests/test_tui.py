@@ -548,6 +548,115 @@ def test_find_matches():
     assert tui.find_matches(lines, "nada") == []
 
 
+def test_log_lines_strips_ansi_and_preserves_file(tmp_path, monkeypatch):
+    log = tmp_path / "forward-run.log"
+    raw = "\x1b[31mERROR boom\x1b[0m\rWARN SKIP\nINFO ok\n"
+    log.write_text(raw, encoding="utf-8")
+    monkeypatch.setattr(tui, "current_log", lambda: str(log))
+    assert tui.log_lines() == ["ERROR boom", "WARN SKIP", "INFO ok"]
+    assert log.read_bytes().decode("utf-8") == raw
+
+
+def test_log_lines_missing_and_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr(tui, "current_log", lambda: None)
+    lines = tui.log_lines()
+    assert lines and "sem log" in lines[0]
+    empty = tmp_path / "forward-run.log"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setattr(tui, "current_log", lambda: str(empty))
+    assert tui.log_lines() == []
+
+
+def test_filter_log_lines_by_level():
+    lines = ["INFO ready", "ERROR timeout", "WARN SKIP retry"]
+    assert tui.filter_log_lines(lines, "") == lines
+    assert tui.filter_log_lines(lines, "error") == ["ERROR timeout"]
+    assert tui.filter_log_lines(lines, "warn") == [
+        "ERROR timeout",
+        "WARN SKIP retry",
+    ]
+
+
+def test_draw_logs_highlights_levels_and_clamps(monkeypatch):
+    monkeypatch.setattr(tui, "cp", lambda pair: pair)
+    win = FakeWin(size=(10, 60))
+    tui.draw_logs(win, ["INFO ok", "ERROR failed", "WARN SKIP"], 0, 1, 6, 60)
+    attrs = {args[2]: args[3] for args in win.texts if len(args) == 4 and args[1] == 3}
+    assert attrs["ERROR failed"] == 2 | tui.curses.A_BOLD
+    assert attrs["WARN SKIP"] == 3 | tui.curses.A_BOLD
+    assert attrs["INFO ok"] == 0
+    win = FakeWin(size=(10, 60))
+    tui.draw_logs(win, ["l1", "l2", "l3", "l4", "l5"], 99, 1, 5, 60)
+    texts = [args[2] for args in win.texts if len(args) == 4]
+    assert "l5" in texts
+    assert "l1" not in texts
+
+
+def test_clamp_log_top():
+    assert tui.clamp_log_top(0, 100, 10) == 0
+    assert tui.clamp_log_top(99, 100, 10) == 90
+    assert tui.clamp_log_top(50, 3, 10) == 0
+    assert tui.clamp_log_top(50, 0, 10) == 0
+
+
+def test_draw_ui_logs_filter_and_follow_footer():
+    win = StrictWin(size=(30, 100))
+    tui.draw_ui(
+        win,
+        _main_status(),
+        5,
+        {},
+        "full",
+        0,
+        ["ERROR x", "INFO y"],
+        filter_level="error",
+        follow=True,
+    )
+    text = " ".join(str(item) for args in win.texts for item in args)
+    assert "filter:error" in text
+    assert "follow" in text
+    assert "/2" in text
+
+
+def test_draw_ui_logs_clamps_top_on_small_screen():
+    for size in ((8, 30), (10, 40), (30, 100)):
+        win = StrictWin(size=size)
+        tui.draw_ui(
+            win,
+            _main_status(),
+            5,
+            {},
+            "full",
+            999,
+            ["x"] * 50,
+            filter_level="warn",
+            follow=True,
+        )
+        text = " ".join(str(item) for args in win.texts for item in args)
+        assert "/50" in text
+
+
+def test_main_log_filters_and_follow(monkeypatch):
+    calls = []
+    loads = []
+    raw = ["INFO ready", "ERROR failed", "WARN SKIP retry"]
+
+    def log_lines():
+        loads.append(1)
+        return list(raw)
+
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=log_lines,
+    )
+    tui.main(FakeWin([ord("6"), ord("e"), ord("f"), ord("q")]))
+    assert any(len(a) > 11 and a[10] == "error" for a in calls)
+    assert any(len(a) > 11 and a[11] is True for a in calls)
+    assert any(len(a) > 6 and a[2] == 5 and a[6] == ["ERROR failed"] for a in calls)
+    assert len(loads) >= 2
+
+
 def test_tab_spans_and_mouse_target():
     spans = tui.tab_spans(100)
     assert [index for _, _, index in spans] == [0, 1, 2, 3, 4, 5]

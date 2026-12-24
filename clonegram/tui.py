@@ -12,7 +12,17 @@ import time
 from collections import deque
 
 from . import __version__ as VERSION
-from . import backup, deploy, paths, progress, service, sizes, tui_config, tuning
+from . import (
+    backup,
+    deploy,
+    logview,
+    paths,
+    progress,
+    service,
+    sizes,
+    tui_config,
+    tuning,
+)
 from .cli import collect_status
 
 locale.setlocale(locale.LC_ALL, "")
@@ -536,12 +546,31 @@ def mouse_target(tab, sels, win, my, mx):
 def log_lines(limit=2000):
     path = current_log()
     if not path:
-        return ["sem log"]
+        return ["sem log (forward-run.log/forward-logs)"]
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return [line.rstrip("\n") for line in deque(f, maxlen=limit)]
+        return logview.read_lines(path, limit=limit)
     except OSError:
         return ["log indisponível"]
+
+
+def filter_log_lines(lines, level):
+    if not level:
+        return list(lines)
+    return [line for line in lines if logview.matches_level(line, level)]
+
+
+def clamp_log_top(top, count, page):
+    page = max(1, page)
+    return max(0, min(top, max(0, count - page)))
+
+
+def log_line_attr(line):
+    line_severity = logview.severity(line)
+    if line_severity == "error":
+        return cp(2) | curses.A_BOLD
+    if line_severity == "warn":
+        return cp(3) | curses.A_BOLD
+    return 0
 
 
 def find_matches(lines, term):
@@ -555,10 +584,15 @@ def draw_logs(win, lines, top, y, h, w, search="", current=None):
     if h < 3:
         return
     box(win, y, 1, h, w - 2, "Log")
-    needle = (search or "").lower()
-    for i, line in enumerate(lines[top : top + h - 2]):
-        attr = 0
-        if needle and needle in line.lower():
+    if not lines:
+        safe_addstr(win, y + 1, 3, "log vazio", 0)
+        return
+    visible = max(0, h - 2)
+    top = clamp_log_top(top, len(lines), visible)
+    needle = (search or "").casefold()
+    for i, line in enumerate(lines[top : top + visible]):
+        attr = log_line_attr(line)
+        if needle and needle in line.casefold():
             attr = curses.A_REVERSE if i + top == current else cp(3) | curses.A_BOLD
         safe_addstr(win, y + 1 + i, 3, line, attr)
 
@@ -584,6 +618,8 @@ def draw_ui(
     toast="",
     search="",
     current_match=None,
+    filter_level="",
+    follow=False,
 ):
     win.erase()
     h, w = screen_size(win)
@@ -609,6 +645,8 @@ def draw_ui(
     if tab_key == "dashboard":
         draw_dashboard(win, st, density, y, content_h, w)
     elif tab_key == "logs":
+        page = max(1, content_h - 2)
+        log_top = clamp_log_top(log_top, len(lines), page)
         draw_logs(
             win,
             lines,
@@ -639,17 +677,27 @@ def draw_ui(
         attr = cp(3) | curses.A_REVERSE
     elif tab_key == "logs":
         page = max(1, content_h - 2)
+        log_top = clamp_log_top(log_top, len(lines), page)
         start = min(log_top + 1, len(lines)) if lines else 0
         end = min(log_top + page, len(lines))
+        flags = []
+        if filter_level:
+            flags.append(f"filter:{filter_level}")
+        if follow:
+            flags.append("follow")
+        suffix = f" [{' '.join(flags)}]" if flags else ""
         if search:
             total = len(find_matches(lines, search))
             pos = (current_match + 1) if current_match is not None and total else 0
             text = (
-                f" busca: {search} ({pos}/{total}) · n/N · Esc limpa · "
+                f" busca: {search} ({pos}/{total}){suffix} · n/N · Esc limpa · "
                 "Tab abas · q sair "
             )
         else:
-            text = f" {start}-{end}/{len(lines)} · ↑↓ rolar · g/G · Tab abas · q sair "
+            text = (
+                f" {start}-{end}/{len(lines)}{suffix} · ↑↓ rolar · g/G · "
+                "/ busca · e/w filtro · f follow · r atualizar · q sair "
+            )
         attr = curses.A_REVERSE
     else:
         text = footer(tab_key, density)
@@ -842,17 +890,7 @@ def run_action(win, title, argv):
 
 
 def current_log():
-    if os.path.exists(LOG):
-        return LOG
-    try:
-        logs = [
-            os.path.join(paths.LOG_DIR, name)
-            for name in os.listdir(paths.LOG_DIR)
-            if name.endswith(".log")
-        ]
-    except OSError:
-        return None
-    return max(logs, key=os.path.getmtime) if logs else None
+    return logview.find_log(LOG, paths.LOG_DIR)
 
 
 def run_deploy(win):
@@ -1393,8 +1431,11 @@ def main(win):
     sels = {key: 0 for key in TAB_ACTIONS}
     density = tui_config.load_density()
     log_top = 0
+    all_lines = []
     lines = []
     search = ""
+    level_filter = ""
+    follow = False
     matches = []
     match_idx = 0
     toast_text = ""
@@ -1423,14 +1464,17 @@ def main(win):
             log_top = max(0, index - page + 1)
 
     def select_tab(index):
-        nonlocal tab, log_top, lines
+        nonlocal tab, log_top, lines, all_lines
         tab = index % len(TABS)
         if TABS[tab][1] == "logs":
-            lines = log_lines()
+            all_lines = log_lines()
+            lines = filter_log_lines(all_lines, level_filter)
             refresh_search()
             h, _ = screen_size(win)
             page = max(1, tab_layout(h)["content"][1] - 2)
-            if matches:
+            if follow:
+                log_top = max(0, len(lines) - page)
+            elif matches:
                 reveal_match()
             else:
                 log_top = max(0, len(lines) - page)
@@ -1438,6 +1482,17 @@ def main(win):
     while True:
         if toast_text and time.time() > toast_until:
             toast_text = ""
+        tab_key = TABS[tab][1]
+        if tab_key == "logs":
+            h, _ = screen_size(win)
+            page = max(1, tab_layout(h)["content"][1] - 2)
+            if follow:
+                all_lines = log_lines()
+                lines = filter_log_lines(all_lines, level_filter)
+                refresh_search()
+                log_top = max(0, len(lines) - page)
+            else:
+                log_top = clamp_log_top(log_top, len(lines), page)
         try:
             st = get_status()
         except (SystemExit, Exception) as exc:
@@ -1454,6 +1509,8 @@ def main(win):
                 toast_text,
                 search,
                 matches[match_idx] if matches else None,
+                level_filter,
+                follow,
             )
         except curses.error:
             try:
@@ -1568,8 +1625,24 @@ def main(win):
             elif ch == ord("N") and matches:
                 match_idx = (match_idx - 1) % len(matches)
                 reveal_match()
+            elif ch in (ord("e"), ord("w")):
+                wanted = "error" if ch == ord("e") else "warn"
+                level_filter = "" if level_filter == wanted else wanted
+                lines = filter_log_lines(all_lines, level_filter)
+                refresh_search()
+                if matches:
+                    reveal_match()
+                else:
+                    log_top = max(0, len(lines) - page)
+                show_toast(f"filter: {level_filter or 'off'}")
+            elif ch == ord("f"):
+                follow = not follow
+                if follow:
+                    log_top = max(0, len(lines) - page)
+                show_toast(f"follow: {'on' if follow else 'off'}")
             elif ch == ord("r"):
-                lines = log_lines()
+                all_lines = log_lines()
+                lines = filter_log_lines(all_lines, level_filter)
                 refresh_search()
                 if matches:
                     reveal_match()

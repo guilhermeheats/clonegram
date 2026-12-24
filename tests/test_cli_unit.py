@@ -488,10 +488,97 @@ def test_cmd_start_stop_restart(monkeypatch):
     assert cli.cmd_restart(None) == 1
 
 
-def test_cmd_logs_missing(monkeypatch, capsys):
-    monkeypatch.setattr(cli.paths, "LOG", "/tmp/definitely-missing-log")
+def test_cmd_logs_missing(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(cli.paths, "LOG", str(tmp_path / "definitely-missing-log"))
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path / "missing-logs"))
     assert cli.cmd_logs(args(n=5, follow=False)) == 1
     assert "ausente" in capsys.readouterr().err
+
+
+def test_cmd_logs_strips_ansi_and_preserves_file(monkeypatch, capsys, tmp_path):
+    log = tmp_path / "forward-run.log"
+    raw = "\x1b[31mERROR boom\x1b[0m\rINFO ready\nsecond line\n"
+    log.write_text(raw, encoding="utf-8")
+    monkeypatch.setattr(cli.paths, "LOG", str(log))
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path / "logs"))
+    assert cli.cmd_logs(args(n=10, follow=False)) == 0
+    out = capsys.readouterr().out
+    assert "ERROR boom" in out
+    assert "INFO ready" in out
+    assert "\x1b" not in out
+    assert log.read_bytes().decode("utf-8") == raw
+
+
+def test_cmd_logs_filters_and_last(monkeypatch, capsys, tmp_path):
+    log = tmp_path / "forward-run.log"
+    log.write_text(
+        "INFO ready\nERROR failed\nWARN SKIP retry\nerror again\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli.paths, "LOG", str(log))
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path / "logs"))
+
+    assert cli.cmd_logs(args(n=10, follow=False, grep="error")) == 0
+    out = capsys.readouterr().out
+    assert "ERROR failed" in out
+    assert "error again" in out
+    assert "INFO ready" not in out
+
+    assert cli.cmd_logs(args(n=10, follow=False, errors=True)) == 0
+    out = capsys.readouterr().out
+    assert "ERROR failed" in out
+    assert "error again" in out
+    assert "WARN SKIP" not in out
+
+    assert cli.cmd_logs(args(n=10, follow=False, level="warn")) == 0
+    out = capsys.readouterr().out
+    assert "ERROR failed" in out
+    assert "WARN SKIP retry" in out
+    assert "INFO ready" not in out
+
+    assert cli.cmd_logs(args(n=10, follow=False, last=2)) == 0
+    out = capsys.readouterr().out
+    assert "WARN SKIP retry" in out
+    assert "error again" in out
+    assert "ERROR failed" not in out
+
+    assert cli.cmd_logs(args(n=10, follow=False, last=1, grep="error")) == 0
+    out = capsys.readouterr().out
+    assert "error again" in out
+    assert "ERROR failed" not in out
+
+    assert cli.cmd_logs(args(n=10, follow=False, last=0)) == 2
+    assert capsys.readouterr().err
+
+
+def test_cmd_logs_follow_emits_new_filtered_lines(monkeypatch, capsys, tmp_path):
+    log = tmp_path / "forward-run.log"
+    log.write_text("ERROR old\n", encoding="utf-8")
+    monkeypatch.setattr(cli.paths, "LOG", str(log))
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path / "logs"))
+    closed = []
+
+    class FakeFollower:
+        def __init__(self, path):
+            self.path = path
+
+        def poll(self):
+            return ["INFO skip", "ERROR new"]
+
+        def close(self):
+            closed.append(self.path)
+
+    def stop_sleep(_seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli.logview, "LogFollower", FakeFollower)
+    monkeypatch.setattr(cli.time, "sleep", stop_sleep)
+    assert cli.cmd_logs(args(n=10, follow=True, errors=True)) == 0
+    out = capsys.readouterr().out
+    assert "ERROR old" in out
+    assert "ERROR new" in out
+    assert "INFO skip" not in out
+    assert closed == [str(log)]
 
 
 def test_cmd_worker(monkeypatch):

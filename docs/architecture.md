@@ -38,6 +38,7 @@
 | `clonegram/install.py` | env/token 600, unit, enable, linger |
 | `clonegram/service.py` | systemd, pause/stop/start |
 | `clonegram/progress.py` | parser do progresso do bloco/item atual do `tdl` (logs de bloco) |
+| `clonegram/logview.py` | leitura/filtro/limpeza ANSI de logs e follow incremental |
 | `clonegram/systemd_units.py` | render/write/enable/remove de units de timer (alert/backup/prune) |
 | `clonegram/tui.py` | interface curses |
 | `scripts/clonegram.service` | template do unit systemd |
@@ -217,7 +218,9 @@ pelos timers) usam o repositório como `WorkingDirectory` e
   pausa manual), e `KeyboardInterrupt`/cancelamento da TUI também removem pausa
   pendente de comandos que pausam o worker.
 - Em systemd, stdout vai para `forward-run.log`; em container, o status usa o
-  log mais recente de `forward-logs/`.
+  log mais recente de `forward-logs/`. `clonegram logs` e a aba Logs da TUI
+  usam `logview` (fallback para o log mais recente, filtros, remoção de ANSI
+  só na exibição e follow incremental).
 - `doctor` valida JSON, disco, `/dev/shm`, bot, unit e lock.
 - `alert check` e `prune-logs` (quando não `--dry-run`) usam `flock` não
   bloqueante (`alert-state.json.lock` e `forward-logs.lock`) para evitar

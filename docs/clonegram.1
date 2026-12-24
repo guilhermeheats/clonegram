@@ -91,12 +91,27 @@ Stop the worker quickly; the interrupted block is retried later.
 .SS restart
 Stop and start the worker.
 .SS logs [N]
-Show N lines from
-.IR forward\-run.log
-(default: 20).
+Show the last N matching lines from
+.IR forward\-run.log ,
+or the latest
+.IR forward\-logs/*.log
+when it is absent (default: 20). ANSI escapes are stripped for display; log
+files are kept intact.
 .TP
 .B \-f, \-\-follow
-Follow new log lines.
+Follow new log lines (filters also apply to new lines).
+.TP
+.B \-\-last N
+Show the last N matching lines (overrides N).
+.TP
+.B \-\-grep TEXT
+Show only lines containing TEXT (case-insensitive).
+.TP
+.B \-\-level LEVEL
+Minimum level filter: error, warn or info.
+.TP
+.B \-\-errors
+Show only error/auth/timeout/failed lines (same as \-\-level error).
 .SS prune-logs
 Prune old block logs.
 .TP
