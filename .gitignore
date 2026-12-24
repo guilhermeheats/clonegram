@@ -47,6 +47,9 @@ __pycache__/
 coverage.xml
 htmlcov/
 
+# ativos locais do OpenCode (clonegram only)
+.opencode/
+
 # segredos e credenciais locais
 .env
 .env.*
