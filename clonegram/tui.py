@@ -337,7 +337,7 @@ def box(win, y, x, h, w, title):
         safe_addch(win, y + h - 1, x, curses.ACS_LLCORNER)
         safe_addch(win, y + h - 1, x + w - 1, curses.ACS_LRCORNER)
         if title:
-            safe_addstr(win, y, x + 2, f" {title} "[: w - 4])
+            safe_addstr(win, y, x + 2, f" {title} "[: max(0, w - 5)])
     finally:
         try:
             win.attroff(color)
@@ -442,10 +442,11 @@ def draw_dashboard(win, st, density, y, h, w):
         pct_on_part = True
 
     part = st["part"] or "-"
-    tmp = f" · {st['tmp']}" if st["tmp"] else ""
-    part_line = f"Parte   {part}{tmp}"
+    tmp = f" {GLYPHS['sep']} {st['tmp']}" if st["tmp"] else ""
     if pct_on_part:
-        part_line += f"  {pct_text}"
+        part_line = f"Parte   {pct_text}  {part}{tmp}"
+    else:
+        part_line = f"Parte   {part}{tmp}"
     put(y + 1, part_line)
 
     row = y + 2
@@ -456,17 +457,18 @@ def draw_dashboard(win, st, density, y, h, w):
         overall = st.get("block_overall_percent")
         shown_pct = overall if overall is not None else block_pct
         line = f"Bloco   {progress.bar(shown_pct, bar_width)} {shown_pct:5.1f}%"
+        sep = GLYPHS["sep"]
         if st.get("block_current_item") and st.get("block_items_total"):
-            line += f" · item {st['block_current_item']}/{st['block_items_total']}"
+            line += f" {sep} item {st['block_current_item']}/{st['block_items_total']}"
         if st.get("block_eta"):
-            line += f" · ~{st['block_eta']}"
+            line += f" {sep} ~{st['block_eta']}"
         if st.get("block_speed"):
-            line += f" · {st['block_speed']}"
+            line += f" {sep} {st['block_speed']}"
         extra_block = [
             value for value in (st.get("block_bytes"), st.get("block_elapsed")) if value
         ]
         if extra_block:
-            line += " · " + " / ".join(extra_block)
+            line += f" {sep} " + " / ".join(extra_block)
         put(row, line, cp(4))
         row += 1
 
@@ -484,9 +486,10 @@ def draw_dashboard(win, st, density, y, h, w):
         linger = (
             "ON" if st.get("linger") else "OFF" if st.get("linger") is False else "?"
         )
+        sep = GLYPHS["sep"]
         line = (
-            f"Falhas  {st['failed']} · Upload {st['tune'] or '-'} · "
-            f"Boot {boot} · Linger {linger}"
+            f"Falhas  {st['failed']} {sep} Upload {st['tune'] or '-'} {sep} "
+            f"Boot {boot} {sep} Linger {linger}"
         )
         put(row + 1 + offset, line, cp(2) if st["failed"] else 0)
         tail_y = row + 3 + offset
@@ -515,7 +518,7 @@ def draw_actions(win, title, actions, sel, y, h, w):
         label = actions[idx][0]
         text = f" {GLYPHS['arrow']} {label} " if idx == sel else f"   {label} "
         attr = curses.A_REVERSE if idx == sel else 0
-        safe_addstr(win, y + 1 + i, 3, text, attr)
+        safe_addstr(win, y + 1 + i, 3, text[: max(0, w - 5)], attr)
 
 
 def system_state(st):
@@ -531,16 +534,20 @@ def system_state(st):
 def draw_system(win, st, actions, sel, y, h, w):
     if h < 4:
         return
-    box(win, y, 1, min(7, h), w - 2, "Sistema")
+    box_h = min(7, h)
+    box(win, y, 1, box_h, w - 2, "Sistema")
     for i, (label, value) in enumerate(service_lines(system_state(st))):
-        safe_addstr(win, y + 1 + i, 3, f"{label:<9} {value}")
-    safe_addstr(
-        win,
-        y + 5,
-        3,
-        "s iniciar/parar · b boot on/off · Enter deploy",
-        curses.A_DIM,
-    )
+        if y + 1 + i >= y + box_h - 1:
+            break
+        text = f"{label:<9} {value}"
+        safe_addstr(win, y + 1 + i, 3, text[: max(0, w - 5)])
+    hint_y = min(y + 5, y + box_h - 2)
+    if hint_y > y + 3:
+        hint = (
+            f"s iniciar/parar {GLYPHS['sep']} b boot on/off "
+            f"{GLYPHS['sep']} Enter deploy"
+        )
+        safe_addstr(win, hint_y, 3, hint[: max(0, w - 5)], curses.A_DIM)
     if h > 8:
         draw_actions(win, "Ações", actions, sel, y + 7, h - 7, w)
 
@@ -640,7 +647,7 @@ def draw_logs(win, lines, top, y, h, w, search="", current=None, empty_message="
             attr = curses.A_REVERSE if i + top == current else cp(3) | curses.A_BOLD
         marker = {"error": "!", "warn": "~"}.get(line_severity, " ")
         safe_addstr(win, y + 1 + i, 2, marker, attr)
-        safe_addstr(win, y + 1 + i, 3, line, attr)
+        safe_addstr(win, y + 1 + i, 3, line[: max(0, w - 5)], attr)
 
 
 HELP_TAB_LINES = {
@@ -700,7 +707,10 @@ def footer(tab_key, density):
             "? help  q sair "
         )
     if tab_key == "system":
-        return " ↑↓ select  Enter deploy  s start/stop  b boot  ? help  q sair "
+        return (
+            f" {GLYPHS['updown']} select  Enter deploy  s start/stop  "
+            "b boot  ? help  q sair "
+        )
     return f" {GLYPHS['updown']} navegar  Enter executar  Tab abas  ? help  q sair "
 
 
@@ -776,6 +786,7 @@ def draw_ui(
         text = f" {toast} "
         attr = cp(3) | curses.A_REVERSE
     elif tab_key == "logs":
+        compact = w < 45
         page = max(1, content_h - 2)
         log_top = clamp_log_top(log_top, len(lines), page)
         start = min(log_top + 1, len(lines)) if lines else 0
@@ -795,18 +806,29 @@ def draw_ui(
                     pos = search_matches.index(current_match) + 1
                 except ValueError:
                     pos = 0
-            text = (
-                f" busca: {search} ({pos}/{total}){suffix} · n/N · Esc limpa · "
-                "? help · q sair "
-            )
+            sep = GLYPHS["sep"]
+            if compact:
+                text = f" /{search} ? help q "
+            else:
+                text = (
+                    f" busca: {search} ({pos}/{total}){suffix} {sep} n/N {sep} "
+                    f"Esc limpa {sep} ? help {sep} q sair "
+                )
         else:
-            text = (
-                f" {start}-{end}/{len(lines)}{suffix} · ↑↓ rolar · g/G · "
-                "/ busca · e/w filtro · f follow · r · ? help · q sair "
-            )
+            sep = GLYPHS["sep"]
+            if compact:
+                text = f" {start}-{end}/{len(lines)}{suffix} ? help q "
+            else:
+                text = (
+                    f" {start}-{end}/{len(lines)}{suffix} {sep} "
+                    f"{GLYPHS['updown']} rolar {sep} g/G {sep} / busca {sep} "
+                    f"e/w filtro {sep} f follow {sep} r {sep} ? help {sep} q sair "
+                )
         attr = curses.A_REVERSE
     else:
         text = footer(tab_key, density)
+        if w < 45:
+            text = " ? help  q sair "
         attr = curses.A_REVERSE
     safe_addstr(win, h - 1, 0, text, attr)
     win.refresh()
@@ -820,11 +842,22 @@ def prompt_input(win, label):
         curses.echo()
         curses.curs_set(1)
         win.timeout(-1)
-        safe_addstr(win, h - 2, 1, (label + " ")[: w - 2])
-        try:
-            win.clrtoeol()
-        except curses.error:
-            pass
+        width = max(1, w - 2)
+        wrapped = []
+        for raw_line in str(label).splitlines() or [""]:
+            part = raw_line.rstrip()
+            while len(part) > width:
+                wrapped.append(part[:width])
+                part = part[width:]
+            wrapped.append(part)
+        wrapped = wrapped[-max(1, h - 2) :]
+        start_y = h - 1 - len(wrapped)
+        for i, line in enumerate(wrapped):
+            safe_addstr(win, start_y + i, 1, line + " ")
+            try:
+                win.clrtoeol()
+            except curses.error:
+                pass
         safe_addstr(win, h - 1, 1, "> ")
         try:
             win.clrtoeol()
@@ -856,14 +889,22 @@ def choose(win, title, options):
             win.erase()
             screen_header(win, title)
             h, w = screen_size(win)
-            for i, (_, label) in enumerate(options):
+            visible = max(0, h - 3)
+            start, shown = action_window(sel, visible, len(options))
+            for i in range(shown):
+                idx = start + i
+                label = options[idx][1]
                 y = 2 + i
-                if y >= h - 1:
-                    break
                 text = f" {label} "[: max(0, w - 2)].ljust(max(0, w - 2))
-                attr = curses.A_REVERSE if i == sel else 0
+                attr = curses.A_REVERSE if idx == sel else 0
                 safe_addstr(win, y, 0, text, attr)
-            safe_addstr(win, h - 1, 0, " ↑↓ Enter   q cancela ", curses.A_REVERSE)
+            safe_addstr(
+                win,
+                h - 1,
+                0,
+                f" {GLYPHS['updown']} Enter   q cancela ",
+                curses.A_REVERSE,
+            )
             win.refresh()
             ch = win.getch()
             if ch in (ord("q"), 27):
@@ -905,9 +946,12 @@ def run_action(win, title, argv):
         win.erase()
         screen_header(win, title)
         h, w = screen_size(win)
-        start, maxl, _status_y, footer_y = action_layout(h)
+        start, maxl, status_y, footer_y = action_layout(h)
+        error_text = f"erro ao executar: {e}"
         if maxl:
-            safe_addstr(win, start, 2, f"erro ao executar: {e}")
+            safe_addstr(win, start, 1, error_text)
+        elif status_y is not None:
+            safe_addstr(win, status_y, 1, error_text)
         safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
         win.timeout(-1)
         win.getch()
@@ -981,6 +1025,10 @@ def run_action(win, title, argv):
         proc.wait(timeout=3)
     except Exception:
         proc.kill()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            pass
     if canceled and argv and argv[0] in PAUSING_COMMANDS and not was_paused:
         service.resume()
     time.sleep(0.2)
@@ -1000,14 +1048,15 @@ def run_action(win, title, argv):
     start, maxl, status_y, footer_y = action_layout(h)
     for i, line in enumerate(list(lines)[-maxl:] if maxl else []):
         safe_addstr(win, start + i, 1, line)
-    msg = "cancelado" if canceled else f"concluído (exit {proc.returncode})"
+    exit_code = proc.returncode if proc.returncode is not None else "?"
+    msg = "cancelado" if canceled else f"concluído (exit {exit_code})"
     if status_y is not None:
         safe_addstr(win, status_y, 1, msg)
     safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
     win.refresh()
     win.getch()
     win.timeout(1000)
-    return proc.returncode
+    return proc.returncode if proc.returncode is not None else 1
 
 
 def current_log():
@@ -1036,7 +1085,7 @@ def run_deploy(win):
 
 def run_maintenance(win, key):
     sid = prompt_input(win, "sid do tópico:")
-    if not sid.isdigit():
+    if not (sid.isascii() and sid.isdigit()):
         return "error: sid must be numeric"
     if key == "verify":
         rc = run_action(win, f"verificar {sid}", ["verify-topic", sid])
@@ -1113,10 +1162,14 @@ def perf_screen(win):
             rows = perf_rows(values)
             win.erase()
             h, w = screen_size(win)
+            footer_y = h - 1
             screen_header(win, "Performance do upload (tdl)")
-            safe_addstr(win, 2, 2, f"config: {tuning.label(values)}")
-            message_y = h - 2
-            visible = max(0, min(len(rows), message_y - 5))
+            config_y = 2 if h >= 6 else 1
+            safe_addstr(win, config_y, 2, f"config: {tuning.label(values)}")
+            message_y = h - 2 if message and h >= 4 else None
+            rows_start = config_y + (2 if h >= 9 else 1)
+            rows_limit = message_y if message_y is not None else footer_y
+            visible = max(0, min(len(rows), rows_limit - rows_start))
             start = 0
             if visible and sel >= visible:
                 start = min(sel - visible + 1, len(rows) - visible)
@@ -1125,14 +1178,15 @@ def perf_screen(win):
                 key, value, limits = rows[idx]
                 text = f" {key:<8} {value:<10} {limits:<12} "
                 attr = curses.A_REVERSE if idx == sel else 0
-                safe_addstr(win, 5 + i, 2, text, attr)
-            if message and message_y >= 0 and message_y < h - 1:
+                safe_addstr(win, rows_start + i, 2, text, attr)
+            if message_y is not None:
                 safe_addstr(win, message_y, 2, message, cp(3))
             safe_addstr(
                 win,
-                h - 1,
+                footer_y,
                 0,
-                " ↑↓ escolhe   Enter edita   s salva/restart   r defaults   q volta ",
+                f" {GLYPHS['updown']} escolhe   Enter edita   "
+                "s salva/restart   r defaults   q volta ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1201,17 +1255,19 @@ def backup_screen(win):
             last = items[0] if items else None
             win.erase()
             h, w = screen_size(win)
+            footer_y = h - 1
             screen_header(win, "Backup")
+            rows = backup_rows(settings)
             rows_y = 2
-            for i, (label, value) in enumerate(backup_rows(settings)):
-                if rows_y + i >= h - 1:
-                    break
+            message_y = h - 2 if message and h >= 3 else None
+            content_limit = message_y if message_y is not None else footer_y
+            visible_rows = max(0, min(len(rows), content_limit - rows_y))
+            for i in range(visible_rows):
+                label, value = rows[i]
                 attr = curses.A_REVERSE if i == sel else 0
                 safe_addstr(win, rows_y + i, 2, f" {label:<9} {value:<50} ", attr)
-            details_y = rows_y + len(backup_rows(settings))
-            message_y = h - 2
-            details_limit = message_y if message else h - 1
-            if details_y < details_limit:
+            details_y = rows_y + len(rows)
+            if details_y < content_limit:
                 if last:
                     stamp = time.strftime(
                         "%Y-%m-%d %H:%M", time.localtime(last["mtime"])
@@ -1223,15 +1279,16 @@ def backup_screen(win):
                 else:
                     text = "último: nenhum"
                 safe_addstr(win, details_y, 2, text, curses.A_DIM)
-            if details_y + 1 < details_limit:
+            if details_y + 1 < content_limit:
                 safe_addstr(win, details_y + 1, 2, f"timer: {timer}", curses.A_DIM)
-            if message and message_y >= 1 and message_y < h - 1:
+            if message_y is not None:
                 safe_addstr(win, message_y, 2, message, cp(3))
             safe_addstr(
                 win,
-                h - 1,
+                footer_y,
                 0,
-                " ↑↓ escolhe   Enter edita   s salva   r executa   q volta ",
+                f" {GLYPHS['updown']} escolhe   Enter edita   "
+                "s salva   r executa   q volta ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1406,17 +1463,19 @@ def bootstrap_screen(win):
                 computing = False
             win.erase()
             h, w = screen_size(win)
+            footer_y = h - 1
             screen_header(win, "Bootstrap / blocos")
             rows_y = 2
-            for i, (label, value) in enumerate(
-                bootstrap_rows(split, size_num, unit, content_aware)
-            ):
-                if rows_y + i >= h - 1:
-                    break
-                attr = curses.A_REVERSE if i == sel else 0
+            rows = bootstrap_rows(split, size_num, unit, content_aware)
+            rows_visible = min(len(rows), max(0, h - 4))
+            start, shown = action_window(sel, rows_visible, len(rows))
+            for i in range(shown):
+                idx = start + i
+                label, value = rows[idx]
+                attr = curses.A_REVERSE if idx == sel else 0
                 safe_addstr(win, rows_y + i, 2, f" {label:<9} {value:<12} ", attr)
 
-            info_y = rows_y + 4
+            info_y = rows_y + rows_visible
             info = []
             if computing:
                 info.append((f"calculando prévia{GLYPHS['ellipsis']}", cp(3)))
@@ -1465,16 +1524,16 @@ def bootstrap_screen(win):
                 else:
                     info.append(("impacto: nenhum bloco done afetado", curses.A_DIM))
 
-            max_lines = max(0, h - 1 - info_y)
+            max_lines = max(0, footer_y - info_y)
             for i, (line, attr) in enumerate(info[:max_lines]):
                 safe_addstr(win, info_y + i, 2, line, attr)
 
             safe_addstr(
                 win,
-                h - 1,
+                footer_y,
                 0,
-                " ↑↓ escolhe   Enter edita   p prévia   u unidade   "
-                "s aplica   q volta ",
+                f" {GLYPHS['updown']} escolhe   Enter edita   p prévia   "
+                "u unidade   s aplica   q volta ",
                 curses.A_REVERSE,
             )
             win.refresh()

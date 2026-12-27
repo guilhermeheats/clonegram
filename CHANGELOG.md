@@ -17,8 +17,9 @@ Versioning.
 - Shared log viewer strips ANSI/control escapes and normalizes carriage
   returns for display while keeping log files untouched; CLI/TUI fall back to
   the latest `forward-logs/*.log` when `forward-run.log` is absent.
-- TUI contextual help (`?`) with per-tab key reference, severity gutter
-  markers (`!`/`~`) for Logs, and block bytes/elapsed in the Dashboard.
+- TUI contextual help (`?`, closed with `?`/`Esc`/`q`) with per-tab key
+  reference, severity gutter markers (`!`/`~`) for Logs, ASCII fallbacks for
+  separators/dash/ellipsis, and block bytes/elapsed in the Dashboard.
 
 ### Fixed
 

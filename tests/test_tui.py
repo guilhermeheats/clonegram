@@ -120,26 +120,58 @@ class StrictWin(FakeWin):
 
 
 class ScreenWin(StrictWin):
-    """StrictWin que registra células e detecta sobrescrita de texto."""
+    """StrictWin que registra células e detecta sobrescrita de texto/borda."""
 
     def __init__(self, keys=None, size=(30, 100), getstr_value=b"42"):
         super().__init__(keys=keys, size=size, getstr_value=getstr_value)
         self.cells = {}
+        self.border_cells = set()
         self.overwrites = []
+
+    def _record_border(self, y, x, ch):
+        pos = (y, x)
+        char = ch if isinstance(ch, str) else "#"
+        if (
+            pos in self.cells
+            and self.cells[pos] != char
+            and pos not in self.border_cells
+        ):
+            self.overwrites.append((pos, self.cells[pos], char))
+        self.cells[pos] = char
+        self.border_cells.add(pos)
 
     def addstr(self, y, x, text, *args):
         super().addstr(y, x, text, *args)
         h, w = self.size
         limit = (w - x - 1) if y == h - 1 else (w - x)
-        for index, char in enumerate(str(text)[:limit]):
+        raw = str(text)
+        title_like = raw.startswith(" ")
+        for index, char in enumerate(raw[:limit]):
             pos = (y, x + index)
             if pos in self.cells and self.cells[pos] != char:
-                self.overwrites.append((pos, self.cells[pos], char))
+                if not (pos in self.border_cells and title_like):
+                    self.overwrites.append((pos, self.cells[pos], char))
             self.cells[pos] = char
+            self.border_cells.discard(pos)
+
+    def addch(self, y, x, ch, *args):
+        super().addch(y, x, ch, *args)
+        self._record_border(y, x, ch)
+
+    def hline(self, y, x, ch, n, *args):
+        super().hline(y, x, ch, n, *args)
+        for index in range(n):
+            self._record_border(y, x + index, ch)
+
+    def vline(self, y, x, ch, n, *args):
+        super().vline(y, x, ch, n, *args)
+        for index in range(n):
+            self._record_border(y + index, x, ch)
 
     def erase(self):
         super().erase()
         self.cells.clear()
+        self.border_cells.clear()
 
     def lines(self):
         h, w = self.size
@@ -1482,6 +1514,9 @@ def test_help_overlay_closes_and_renders_small():
         assert "Tab/Shift+Tab" in text
         assert "? / Esc / q close" in text
         assert win.timeouts[-1] == 1000
+    win = StrictWin(size=(8, 30), keys=[curses.KEY_RESIZE, ord("x"), ord("q")])
+    tui.help_overlay(win, "dashboard")
+    assert win.timeouts[-1] == 1000
 
 
 def test_main_help_preserves_state(monkeypatch):
@@ -1497,10 +1532,11 @@ def test_main_help_preserves_state(monkeypatch):
 
 
 def test_footers_include_help():
-    for tab in range(len(tui.TABS)):
-        win = ScreenWin(size=(30, 100))
-        tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["INFO ok"])
-        assert "? help" in win.lines()[-1], tab
+    for size in ((30, 100), (8, 30)):
+        for tab in range(len(tui.TABS)):
+            win = ScreenWin(size=size)
+            tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["INFO ok"])
+            assert "? help" in win.lines()[-1], (size, tab)
     win = ScreenWin(size=(30, 100))
     tui.draw_ui(
         win,
@@ -1552,7 +1588,7 @@ def test_draw_logs_severity_markers_even_mono(monkeypatch):
 
 
 def test_run_maintenance_rejects_invalid_sid(monkeypatch):
-    for value in ("", "abc", "-1"):
+    for value in ("", "abc", "-1", "²"):
         monkeypatch.setattr(tui, "prompt_input", lambda win, label, value=value: value)
         assert tui.run_maintenance(None, "verify") == "error: sid must be numeric"
 
@@ -1658,3 +1694,202 @@ def test_choose_small_strict():
 def test_format_eta_glyph_fallback(monkeypatch):
     monkeypatch.setitem(tui.GLYPHS, "dash", "-")
     assert tui.format_eta(0) == "-"
+
+
+def test_backup_screen_low_heights_message_no_overwrite(monkeypatch):
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(settings))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "0")
+    for h in range(4, 8):
+        win = ScreenWin(size=(h, 30), keys=[ord("j"), ord("j"), 10, ord("q")])
+        tui.backup_screen(win)
+        joined = "\n".join(win.lines())
+        assert "erro" in joined
+        assert not win.overwrites, (h, win.overwrites[:5])
+
+
+def _perf_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
+    for name in (
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    _no_curses(monkeypatch)
+
+
+def test_perf_screen_small_heights_rows_and_message(monkeypatch, tmp_path):
+    _perf_env(monkeypatch, tmp_path)
+    for h in range(4, 9):
+        win = ScreenWin(size=(h, 40), keys=[ord("q")])
+        tui.perf_screen(win)
+        assert "threads" in "\n".join(win.lines())
+        assert not win.overwrites, (h, win.overwrites[:5])
+    monkeypatch.setattr(
+        tui.tuning,
+        "write_file",
+        lambda _values: (_ for _ in ()).throw(OSError("readonly")),
+    )
+    for h in range(3, 9):
+        win = ScreenWin(size=(h, 40), keys=[ord("s"), ord("q")])
+        tui.perf_screen(win)
+        joined = "\n".join(win.lines())
+        if h >= 4:
+            assert "error:" in joined
+        assert not win.overwrites, (h, win.overwrites[:5])
+
+
+def test_choose_scrolls_to_selected_small():
+    options = [
+        ("a", "Option A"),
+        ("b", "Option B"),
+        ("c", "Option C"),
+        ("d", "Option D"),
+    ]
+    win = ScreenWin(
+        size=(5, 30),
+        keys=[curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_ENTER],
+    )
+    assert tui.choose(win, "Runtime", options) == "d"
+    assert "Option D" in "\n".join(win.lines())
+
+
+def test_bootstrap_small_keeps_selection_and_error_visible(monkeypatch):
+    monkeypatch.setattr(tui, "_bootstrap_preview", lambda *args: {"blocks": 2})
+    monkeypatch.setattr(tui.threading, "Thread", ImmediateThread)
+    win = ScreenWin(
+        size=(5, 40),
+        keys=[
+            curses.KEY_DOWN,
+            curses.KEY_DOWN,
+            curses.KEY_DOWN,
+            ord("q"),
+        ],
+    )
+    tui.bootstrap_screen(win)
+    assert "Preservar" in "\n".join(win.lines())
+    assert not win.overwrites
+    monkeypatch.setattr(tui, "_bootstrap_preview", lambda *args: {"error": "boom"})
+    for size in ((7, 40), (8, 30)):
+        win = ScreenWin(size=size, keys=[ord("q")])
+        tui.bootstrap_screen(win)
+        assert "error: boom" in "\n".join(win.lines())
+        assert not win.overwrites, (size, win.overwrites[:5])
+
+
+def test_prompt_input_multiline_label(monkeypatch):
+    _no_curses(monkeypatch)
+    win = StrictWin(size=(6, 30), getstr_value=b"y")
+    assert tui.prompt_input(win, "first line\nsecond line") == "y"
+    drawn = [str(args[2]) for args in win.texts if len(args) >= 3]
+    assert any("first line" in text for text in drawn)
+    assert any("second line" in text for text in drawn)
+    assert all("\n" not in text for text in drawn)
+
+
+def test_ascii_glyphs_render_has_no_unicode_symbols(monkeypatch):
+    ascii_glyphs = {
+        "run": "*",
+        "stop": "o",
+        "pause": "||",
+        "arrow": ">",
+        "updown": "^v",
+        "left": "<",
+        "right": ">",
+        "sep": "|",
+        "dash": "-",
+        "ellipsis": "...",
+    }
+    monkeypatch.setattr(tui, "GLYPHS", ascii_glyphs)
+    for tab in range(len(tui.TABS)):
+        win = ScreenWin(size=(30, 100))
+        tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["ERROR x", "INFO ok"])
+        rendered = "\n".join(win.lines())
+        for symbol in ("·", "↑↓", "—", "…"):
+            assert symbol not in rendered, (tab, symbol)
+
+
+def test_draw_ui_small_heights_no_border_overwrites(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    for h in range(3, 13):
+        for w in (30, 40):
+            for tab in range(len(tui.TABS)):
+                win = ScreenWin(size=(h, w))
+                tui.draw_ui(
+                    win,
+                    _main_status(),
+                    tab,
+                    {},
+                    "full",
+                    0,
+                    ["ERROR x", "INFO ok"],
+                )
+                assert not win.overwrites, (h, w, tab, win.overwrites[:5])
+
+
+def test_dashboard_narrow_keeps_percent(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    st = _main_status(
+        part="sid 123456789012345 parte 99",
+        tmp="RAM",
+        uptime="21h41min",
+        done_bytes=100,
+    )
+    for w in (20, 24, 30):
+        win = ScreenWin(size=(10, w))
+        tui.draw_ui(win, st, 0, {}, "full", 0, [])
+        lines = win.lines()
+        assert any("%" in line for line in lines[3:5]), (w, lines)
+        assert not win.overwrites
+
+
+def test_run_action_popen_error_visible_small(monkeypatch):
+    _no_curses(monkeypatch)
+
+    def fail(*args, **kwargs):
+        raise OSError("boom")
+
+    monkeypatch.setattr(tui.subprocess, "Popen", fail)
+    for size in ((3, 30), (4, 30), (8, 30)):
+        win = ScreenWin(size=size, keys=[ord("q")])
+        assert tui.run_action(win, "status", ["status"]) == 1
+        assert "erro ao executar" in "\n".join(win.lines())
+        assert not win.overwrites, (size, win.overwrites[:5])
+
+
+class HungPopen(FakePopen):
+    def __init__(self):
+        super().__init__(None)
+        self.returncode = None
+        self.killed = False
+
+    def poll(self):
+        return 1
+
+    def wait(self, timeout=None):
+        raise tui.subprocess.TimeoutExpired("cmd", timeout)
+
+    def kill(self):
+        self.killed = True
+
+
+def test_run_action_wait_timeout_uses_fallback(monkeypatch):
+    _no_curses(monkeypatch)
+    proc = HungPopen()
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: proc)
+    monkeypatch.setattr(tui.time, "sleep", lambda _seconds: None)
+    win = ScreenWin(size=(10, 60), keys=[ord("q"), ord("q")])
+    assert tui.run_action(win, "status", ["status"]) == 1
+    assert proc.killed
+    assert "concluído (exit ?)" in "\n".join(win.lines())
