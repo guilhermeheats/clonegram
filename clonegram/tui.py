@@ -85,6 +85,9 @@ def detect_glyphs():
             "updown": "↑↓",
             "left": "‹",
             "right": "›",
+            "sep": "·",
+            "dash": "—",
+            "ellipsis": "…",
         }
     return {
         "run": "*",
@@ -94,6 +97,9 @@ def detect_glyphs():
         "updown": "^v",
         "left": "<",
         "right": ">",
+        "sep": "|",
+        "dash": "-",
+        "ellipsis": "...",
     }
 
 
@@ -312,7 +318,7 @@ def header(win, text):
 
 
 def screen_header(win, title):
-    header(win, f"CloneGram v{VERSION}  ·  {title}")
+    header(win, f"CloneGram v{VERSION}  {GLYPHS['sep']}  {title}")
 
 
 def box(win, y, x, h, w, title):
@@ -398,7 +404,7 @@ def worker_state(st):
 
 def format_eta(hours):
     if not hours:
-        return "—"
+        return GLYPHS["dash"]
     if hours >= 48:
         return f"~{hours / 24:.1f}d"
     return f"~{hours:.0f}h"
@@ -407,20 +413,40 @@ def format_eta(hours):
 def draw_dashboard(win, st, density, y, h, w):
     status, attr, glyph = worker_state(st)
     uptime = f" há {st['uptime']}" if st.get("uptime") else ""
-    safe_addstr(win, y, 2, f"{glyph} {status}{uptime}", attr)
+    error = st.get("error", "")
+    limit = y + h - (1 if error else 0)
+
+    def put(row, text, row_attr=0):
+        if row < limit:
+            safe_addstr(win, row, 2, text, row_attr)
+
+    status_line = f"{glyph} {status}{uptime}"
+    put(y, status_line, attr)
 
     pct = (st["done_bytes"] / TOTAL_BYTES * 100) if TOTAL_BYTES else 0
+    pct_text = f"{pct:5.2f}%"
+    pct_on_part = False
     if w >= 70:
         barw = max(10, min(30, w - 48))
         filled = int(pct / 100 * barw)
         bar = f"[{'#' * filled}{'-' * (barw - filled)}] {pct:5.2f}%"
-        safe_addstr(win, y, max(2, w - len(bar) - 3), bar)
+        bar_x = max(2 + len(status_line) + 1, w - len(bar) - 3)
+        if y < limit and bar_x + len(bar) <= w:
+            safe_addstr(win, y, bar_x, bar)
+        else:
+            pct_on_part = True
+    elif 2 + len(status_line) + 2 + len(pct_text) <= w:
+        if y < limit:
+            safe_addstr(win, y, w - len(pct_text) - 2, pct_text)
     else:
-        safe_addstr(win, y, 2, f"{pct:5.2f}%")
+        pct_on_part = True
 
     part = st["part"] or "-"
     tmp = f" · {st['tmp']}" if st["tmp"] else ""
-    safe_addstr(win, y + 1, 2, f"Parte   {part}{tmp}")
+    part_line = f"Parte   {part}{tmp}"
+    if pct_on_part:
+        part_line += f"  {pct_text}"
+    put(y + 1, part_line)
 
     row = y + 2
     block_pct = st.get("block_percent")
@@ -436,17 +462,23 @@ def draw_dashboard(win, st, density, y, h, w):
             line += f" · ~{st['block_eta']}"
         if st.get("block_speed"):
             line += f" · {st['block_speed']}"
-        safe_addstr(win, row, 2, line, cp(4))
+        extra_block = [
+            value for value in (st.get("block_bytes"), st.get("block_elapsed")) if value
+        ]
+        if extra_block:
+            line += " · " + " / ".join(extra_block)
+        put(row, line, cp(4))
         row += 1
 
     if density == "full":
-        safe_addstr(win, row, 2, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
+        put(row, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
         eta = f"ETA     {format_eta(st['eta'])}"
         offset = 0
         if w >= 60:
-            safe_addstr(win, row, max(2, w - len(eta) - 3), eta)
+            if row < limit:
+                safe_addstr(win, row, max(2, w - len(eta) - 3), eta)
         else:
-            safe_addstr(win, row + 1, 2, eta)
+            put(row + 1, eta)
             offset = 1
         boot = service.boot_label(st.get("boot", "unknown"))
         linger = (
@@ -456,20 +488,19 @@ def draw_dashboard(win, st, density, y, h, w):
             f"Falhas  {st['failed']} · Upload {st['tune'] or '-'} · "
             f"Boot {boot} · Linger {linger}"
         )
-        safe_addstr(win, row + 1 + offset, 2, line, cp(2) if st["failed"] else 0)
+        put(row + 1 + offset, line, cp(2) if st["failed"] else 0)
         tail_y = row + 3 + offset
     else:
-        safe_addstr(
-            win, row, 2, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0
-        )
+        put(row, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0)
         tail_y = row + 2
 
-    error = st.get("error", "")
     if h > tail_y - y + 1:
-        safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
+        if tail_y - 1 < limit:
+            safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
         room = max(0, h - (tail_y - y) - 1 - (1 if error else 0))
         for i, line in enumerate(st["tail"][:room]):
-            safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
+            if tail_y + i < limit:
+                safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
     if error and h > 0:
         safe_addstr(win, y + h - 1, 2, f"ERRO: {error}", cp(2) | curses.A_BOLD)
 
@@ -545,11 +576,24 @@ def mouse_target(tab, sels, win, my, mx):
 def log_lines(limit=2000):
     path = current_log()
     if not path:
-        return ["sem log (forward-run.log/forward-logs)"]
+        return []
     try:
         return logview.read_lines(path, limit=limit)
     except OSError:
-        return ["log indisponível"]
+        return []
+
+
+def log_empty_reason():
+    path = current_log()
+    if not path or not os.path.exists(path):
+        return "no log file found"
+    try:
+        with open(path, "rb") as handle:
+            if not handle.read(1):
+                return "log is empty"
+    except OSError:
+        return "log file unavailable"
+    return "log file unavailable"
 
 
 def filter_log_lines(lines, level):
@@ -579,31 +623,85 @@ def find_matches(lines, term):
     return [i for i, line in enumerate(lines) if term in line.lower()]
 
 
-def draw_logs(win, lines, top, y, h, w, search="", current=None):
+def draw_logs(win, lines, top, y, h, w, search="", current=None, empty_message=""):
     if h < 3:
         return
     box(win, y, 1, h, w - 2, "Log")
     if not lines:
-        safe_addstr(win, y + 1, 3, "log vazio", 0)
+        safe_addstr(win, y + 1, 3, empty_message or "no log lines", cp(3))
         return
     visible = max(0, h - 2)
     top = clamp_log_top(top, len(lines), visible)
     needle = (search or "").casefold()
     for i, line in enumerate(lines[top : top + visible]):
+        line_severity = logview.severity(line)
         attr = log_line_attr(line)
         if needle and needle in line.casefold():
             attr = curses.A_REVERSE if i + top == current else cp(3) | curses.A_BOLD
+        marker = {"error": "!", "warn": "~"}.get(line_severity, " ")
+        safe_addstr(win, y + 1 + i, 2, marker, attr)
         safe_addstr(win, y + 1 + i, 3, line, attr)
+
+
+HELP_TAB_LINES = {
+    "dashboard": ["Dashboard: d density, t theme, l logs, r reload"],
+    "worker": ["Worker: Up/Down select, Enter run"],
+    "system": ["System: Up/Down select, Enter deploy", "s start/stop, b boot on/off"],
+    "settings": ["Settings: Up/Down select, Enter open"],
+    "maintenance": ["Maintenance: Up/Down select, Enter run"],
+    "logs": [
+        "Logs: Up/Down/PgUp/PgDn/g/G scroll",
+        "/ search, n/N matches, Esc clear",
+        "e errors, w warnings, f follow, r reload",
+    ],
+}
+
+
+def help_lines(tab_key):
+    return list(HELP_TAB_LINES.get(tab_key, [])) + [
+        "Tab/Shift+Tab/1..6 switch tabs",
+        "q quit   ? close help",
+    ]
+
+
+def help_overlay(win, tab_key):
+    win.timeout(-1)
+    try:
+        while True:
+            win.erase()
+            screen_header(win, "Help")
+            h, w = screen_size(win)
+            for i, line in enumerate(help_lines(tab_key)):
+                if 2 + i >= h - 1:
+                    break
+                safe_addstr(win, 2 + i, 2, line[: max(0, w - 4)])
+            if h > 0 and w > 1:
+                safe_addstr(
+                    win,
+                    h - 1,
+                    0,
+                    " ? / Esc / q close ",
+                    curses.A_REVERSE,
+                )
+            win.refresh()
+            ch = win.getch()
+            if ch == curses.KEY_RESIZE:
+                continue
+            if ch in (ord("?"), ord("q"), 27):
+                break
+    finally:
+        win.timeout(1000)
 
 
 def footer(tab_key, density):
     if tab_key == "dashboard":
-        return f" d densidade ({density})   t tema ({THEME})   Tab abas   q sair "
+        return (
+            f" d densidade ({density})  t tema ({THEME})  l logs  r reload  "
+            "? help  q sair "
+        )
     if tab_key == "system":
-        return " s iniciar/parar   b boot   Enter deploy   Tab abas   q sair "
-    if tab_key == "logs":
-        return " ↑↓ rolar   PgUp/PgDn   g topo   G fim   Tab abas   q sair "
-    return f" {GLYPHS['updown']} navegar   Enter executar   Tab abas   q sair "
+        return " ↑↓ select  Enter deploy  s start/stop  b boot  ? help  q sair "
+    return f" {GLYPHS['updown']} navegar  Enter executar  Tab abas  ? help  q sair "
 
 
 def draw_ui(
@@ -619,6 +717,7 @@ def draw_ui(
     current_match=None,
     filter_level="",
     follow=False,
+    empty_message="",
 ):
     win.erase()
     h, w = screen_size(win)
@@ -628,8 +727,9 @@ def draw_ui(
     linger = "on" if st.get("linger") else "off" if st.get("linger") is False else "?"
     header(
         win,
-        f"CloneGram v{VERSION}  ·  {status.lower()}  ·  "
-        f"boot {service.boot_label(st.get('boot', 'unknown'))}  ·  linger {linger}",
+        f"CloneGram v{VERSION}  {GLYPHS['sep']}  {status.lower()}  {GLYPHS['sep']}  "
+        f"boot {service.boot_label(st.get('boot', 'unknown'))}  "
+        f"{GLYPHS['sep']}  linger {linger}",
     )
     if h < 3:
         safe_addstr(win, h - 1, 0, " q sair ", curses.A_REVERSE)
@@ -655,6 +755,7 @@ def draw_ui(
             w,
             search=search,
             current=current_match,
+            empty_message=empty_message,
         )
     elif tab_key == "system":
         draw_system(
@@ -696,12 +797,12 @@ def draw_ui(
                     pos = 0
             text = (
                 f" busca: {search} ({pos}/{total}){suffix} · n/N · Esc limpa · "
-                "Tab abas · q sair "
+                "? help · q sair "
             )
         else:
             text = (
                 f" {start}-{end}/{len(lines)}{suffix} · ↑↓ rolar · g/G · "
-                "/ busca · e/w filtro · f follow · r atualizar · q sair "
+                "/ busca · e/w filtro · f follow · r · ? help · q sair "
             )
         attr = curses.A_REVERSE
     else:
@@ -777,6 +878,17 @@ def choose(win, title, options):
         win.timeout(1000)
 
 
+def action_layout(h):
+    footer_y = max(0, h - 1)
+    status_y = h - 2 if h >= 3 else None
+    start = 2 if h >= 4 else 1
+    if status_y is None or status_y <= start:
+        maxl = 0
+    else:
+        maxl = max(0, status_y - start)
+    return start, maxl, status_y, footer_y
+
+
 def run_action(win, title, argv):
     was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     win.timeout(200)
@@ -793,8 +905,10 @@ def run_action(win, title, argv):
         win.erase()
         screen_header(win, title)
         h, w = screen_size(win)
-        safe_addstr(win, 2, 2, f"erro ao executar: {e}")
-        safe_addstr(win, h - 1, 0, " enter para voltar ", curses.A_REVERSE)
+        start, maxl, _status_y, footer_y = action_layout(h)
+        if maxl:
+            safe_addstr(win, start, 2, f"erro ao executar: {e}")
+        safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
         win.timeout(-1)
         win.getch()
         win.timeout(1000)
@@ -834,18 +948,19 @@ def run_action(win, title, argv):
         win.erase()
         screen_header(win, title)
         h, w = screen_size(win)
-        maxl = max(1, h - 4)
-        for i, line in enumerate(list(lines)[-maxl:]):
-            safe_addstr(win, 2 + i, 1, line)
+        start, maxl, status_y, footer_y = action_layout(h)
+        for i, line in enumerate(list(lines)[-maxl:] if maxl else []):
+            safe_addstr(win, start + i, 1, line)
+        if status_y is not None:
+            safe_addstr(
+                win,
+                status_y,
+                1,
+                f"tempo: {int(time.time() - started)}s   (Ctrl+C cancela)",
+            )
         safe_addstr(
             win,
-            h - 2,
-            1,
-            f"tempo: {int(time.time() - started)}s   (Ctrl+C cancela)",
-        )
-        safe_addstr(
-            win,
-            h - 1,
+            footer_y,
             0,
             " executando... " if proc.poll() is None else " enter para voltar ",
             curses.A_REVERSE,
@@ -882,12 +997,13 @@ def run_action(win, title, argv):
     win.erase()
     screen_header(win, title)
     h, w = screen_size(win)
-    maxl = max(1, h - 4)
-    for i, line in enumerate(list(lines)[-maxl:]):
-        safe_addstr(win, 2 + i, 1, line)
+    start, maxl, status_y, footer_y = action_layout(h)
+    for i, line in enumerate(list(lines)[-maxl:] if maxl else []):
+        safe_addstr(win, start + i, 1, line)
     msg = "cancelado" if canceled else f"concluído (exit {proc.returncode})"
-    safe_addstr(win, h - 2, 1, msg)
-    safe_addstr(win, h - 1, 0, " enter para voltar ", curses.A_REVERSE)
+    if status_y is not None:
+        safe_addstr(win, status_y, 1, msg)
+    safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
     win.refresh()
     win.getch()
     win.timeout(1000)
@@ -921,7 +1037,7 @@ def run_deploy(win):
 def run_maintenance(win, key):
     sid = prompt_input(win, "sid do tópico:")
     if not sid.isdigit():
-        return None
+        return "error: sid must be numeric"
     if key == "verify":
         rc = run_action(win, f"verificar {sid}", ["verify-topic", sid])
         return f"verificar {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
@@ -999,7 +1115,8 @@ def perf_screen(win):
             h, w = screen_size(win)
             screen_header(win, "Performance do upload (tdl)")
             safe_addstr(win, 2, 2, f"config: {tuning.label(values)}")
-            visible = max(0, min(len(rows), h - 6))
+            message_y = h - 2
+            visible = max(0, min(len(rows), message_y - 5))
             start = 0
             if visible and sel >= visible:
                 start = min(sel - visible + 1, len(rows) - visible)
@@ -1009,13 +1126,13 @@ def perf_screen(win):
                 text = f" {key:<8} {value:<10} {limits:<12} "
                 attr = curses.A_REVERSE if idx == sel else 0
                 safe_addstr(win, 5 + i, 2, text, attr)
-            if message and 5 + visible < h - 1:
-                safe_addstr(win, 5 + visible, 2, message, cp(3))
+            if message and message_y >= 0 and message_y < h - 1:
+                safe_addstr(win, message_y, 2, message, cp(3))
             safe_addstr(
                 win,
                 h - 1,
                 0,
-                " Enter edita   s salva e reinicia   r defaults   q volta ",
+                " ↑↓ escolhe   Enter edita   s salva/restart   r defaults   q volta ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1044,7 +1161,11 @@ def perf_screen(win):
                 except tuning.TuningError as exc:
                     message = f"erro: {exc}"
                     continue
-                tuning.write_file(values)
+                try:
+                    tuning.write_file(values)
+                except OSError as exc:
+                    message = f"error: could not save tuning: {exc}"
+                    continue
                 result = service.request_restart()
                 if result is None:
                     message = "salvo; reinicie o worker manualmente"
@@ -1081,28 +1202,31 @@ def backup_screen(win):
             win.erase()
             h, w = screen_size(win)
             screen_header(win, "Backup")
-            safe_addstr(
-                win,
-                2,
-                2,
-                "Enter edita | s salva | r executa | q volta",
-                curses.A_DIM,
-            )
+            rows_y = 2
             for i, (label, value) in enumerate(backup_rows(settings)):
+                if rows_y + i >= h - 1:
+                    break
                 attr = curses.A_REVERSE if i == sel else 0
-                safe_addstr(win, 4 + i, 2, f" {label:<9} {value:<50} ", attr)
-            if last:
-                stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(last["mtime"]))
-                text = (
-                    f"último: {last['name']} "
-                    f"({last['size'] / 1024**2:.1f} MiB, {stamp})"
-                )
-            else:
-                text = "último: nenhum"
-            safe_addstr(win, 10, 2, text, curses.A_DIM)
-            safe_addstr(win, 11, 2, f"timer: {timer}", curses.A_DIM)
-            if message:
-                safe_addstr(win, 13, 2, message, cp(3))
+                safe_addstr(win, rows_y + i, 2, f" {label:<9} {value:<50} ", attr)
+            details_y = rows_y + len(backup_rows(settings))
+            message_y = h - 2
+            details_limit = message_y if message else h - 1
+            if details_y < details_limit:
+                if last:
+                    stamp = time.strftime(
+                        "%Y-%m-%d %H:%M", time.localtime(last["mtime"])
+                    )
+                    text = (
+                        f"último: {last['name']} "
+                        f"({last['size'] / 1024**2:.1f} MiB, {stamp})"
+                    )
+                else:
+                    text = "último: nenhum"
+                safe_addstr(win, details_y, 2, text, curses.A_DIM)
+            if details_y + 1 < details_limit:
+                safe_addstr(win, details_y + 1, 2, f"timer: {timer}", curses.A_DIM)
+            if message and message_y >= 1 and message_y < h - 1:
+                safe_addstr(win, message_y, 2, message, cp(3))
             safe_addstr(
                 win,
                 h - 1,
@@ -1283,80 +1407,78 @@ def bootstrap_screen(win):
             win.erase()
             h, w = screen_size(win)
             screen_header(win, "Bootstrap / blocos")
-            safe_addstr(
-                win,
-                2,
-                2,
-                "Enter edita | p prévia | s aplica | q volta",
-                curses.A_DIM,
-            )
+            rows_y = 2
             for i, (label, value) in enumerate(
                 bootstrap_rows(split, size_num, unit, content_aware)
             ):
+                if rows_y + i >= h - 1:
+                    break
                 attr = curses.A_REVERSE if i == sel else 0
-                safe_addstr(win, 4 + i, 2, f" {label:<9} {value:<12} ", attr)
+                safe_addstr(win, rows_y + i, 2, f" {label:<9} {value:<12} ", attr)
 
+            info_y = rows_y + 4
+            info = []
             if computing:
-                safe_addstr(win, 8, 2, "calculando prévia…", cp(3))
+                info.append((f"calculando prévia{GLYPHS['ellipsis']}", cp(3)))
             elif preview and preview.get("error"):
-                safe_addstr(win, 8, 2, preview["error"], cp(2))
+                info.append((f"error: {preview['error']}", cp(2) | curses.A_BOLD))
             elif preview:
-                safe_addstr(
-                    win,
-                    8,
-                    2,
-                    f"Prévia: {preview.get('size_human', '?')} | "
-                    f"{preview.get('blocks', 0)} blocos em "
-                    f"{preview.get('topics', 0)} tópicos",
+                info.append(
+                    (
+                        f"Prévia: {preview.get('size_human', '?')} | "
+                        f"{preview.get('blocks', 0)} blocos em "
+                        f"{preview.get('topics', 0)} tópicos",
+                        0,
+                    )
                 )
-                safe_addstr(
-                    win,
-                    9,
-                    2,
-                    f"min {sizes.format_size(preview.get('min', 0))} | "
-                    f"mediana {sizes.format_size(preview.get('median', 0))} | "
-                    f"max {sizes.format_size(preview.get('max', 0))}",
+                info.append(
+                    (
+                        f"min {sizes.format_size(preview.get('min', 0))} | "
+                        f"mediana {sizes.format_size(preview.get('median', 0))} | "
+                        f"max {sizes.format_size(preview.get('max', 0))}",
+                        0,
+                    )
                 )
                 if preview.get("over_4gib"):
-                    safe_addstr(
-                        win,
-                        10,
-                        2,
-                        f"{preview['over_4gib']} bloco(s) >4GiB (álbum)",
-                        cp(3),
+                    info.append(
+                        (
+                            f"{preview['over_4gib']} bloco(s) >4GiB (álbum)",
+                            cp(3),
+                        )
                     )
                 if preview.get("content_aware"):
-                    safe_addstr(
-                        win,
-                        11,
-                        2,
-                        f"impacto: {preview.get('done_preserved', 0)} done "
-                        f"preservados; {preview.get('new_blocks', 0)} novos",
-                        cp(3),
+                    info.append(
+                        (
+                            f"impacto: {preview.get('done_preserved', 0)} done "
+                            f"preservados; {preview.get('new_blocks', 0)} novos",
+                            cp(3),
+                        )
                     )
                 elif preview.get("done_affected"):
-                    safe_addstr(
-                        win,
-                        11,
-                        2,
-                        f"impacto: {preview['done_affected']} done em "
-                        f"{preview.get('changed_sids', 0)} tópico(s)",
-                        cp(2),
+                    info.append(
+                        (
+                            f"impacto: {preview['done_affected']} done em "
+                            f"{preview.get('changed_sids', 0)} tópico(s)",
+                            cp(2),
+                        )
                     )
                 else:
-                    safe_addstr(
-                        win, 11, 2, "impacto: nenhum bloco done afetado", curses.A_DIM
-                    )
+                    info.append(("impacto: nenhum bloco done afetado", curses.A_DIM))
+
+            max_lines = max(0, h - 1 - info_y)
+            for i, (line, attr) in enumerate(info[:max_lines]):
+                safe_addstr(win, info_y + i, 2, line, attr)
 
             safe_addstr(
                 win,
                 h - 1,
                 0,
-                " ↑↓ escolhe   Enter edita   s aplica   q volta ",
+                " ↑↓ escolhe   Enter edita   p prévia   u unidade   "
+                "s aplica   q volta ",
                 curses.A_REVERSE,
             )
             win.refresh()
-            win.timeout(100)
+            win.timeout(100 if computing else -1)
             ch = win.getch()
             if ch == -1:
                 continue
@@ -1438,6 +1560,7 @@ def main(win):
     log_top = 0
     all_lines = []
     lines = []
+    log_empty = ""
     search = ""
     level_filter = ""
     follow = False
@@ -1468,13 +1591,27 @@ def main(win):
         elif index >= log_top + page:
             log_top = max(0, index - page + 1)
 
+    def update_log_empty():
+        nonlocal log_empty
+        if lines:
+            log_empty = ""
+        elif all_lines:
+            log_empty = "no matching lines"
+        else:
+            log_empty = log_empty_reason()
+
+    def load_log_view():
+        nonlocal all_lines, lines
+        all_lines = log_lines()
+        lines = filter_log_lines(all_lines, level_filter)
+        refresh_search()
+        update_log_empty()
+
     def select_tab(index):
-        nonlocal tab, log_top, lines, all_lines
+        nonlocal tab, log_top
         tab = index % len(TABS)
         if TABS[tab][1] == "logs":
-            all_lines = log_lines()
-            lines = filter_log_lines(all_lines, level_filter)
-            refresh_search()
+            load_log_view()
             h, _ = screen_size(win)
             page = max(1, tab_layout(h)["content"][1] - 2)
             if follow:
@@ -1493,9 +1630,7 @@ def main(win):
             page = max(1, tab_layout(h)["content"][1] - 2)
             if follow:
                 at_bottom = log_top >= max(0, len(lines) - page)
-                all_lines = log_lines()
-                lines = filter_log_lines(all_lines, level_filter)
-                refresh_search()
+                load_log_view()
                 if at_bottom:
                     log_top = max(0, len(lines) - page)
                 else:
@@ -1520,6 +1655,7 @@ def main(win):
                 matches[match_idx] if matches else None,
                 level_filter,
                 follow,
+                log_empty,
             )
         except curses.error:
             try:
@@ -1580,6 +1716,9 @@ def main(win):
             except curses.error:
                 pass
             continue
+        if ch == ord("?"):
+            help_overlay(win, tab_key)
+            continue
 
         if tab_key == "dashboard":
             if ch == ord("d"):
@@ -1587,8 +1726,9 @@ def main(win):
                 try:
                     tui_config.save_density(density)
                 except OSError:
-                    pass
-                show_toast(f"densidade: {density}")
+                    show_toast("error: could not save preference")
+                else:
+                    show_toast(f"densidade: {density}")
             elif ch == ord("l"):
                 select_tab(5)
             elif ch == ord("t"):
@@ -1596,9 +1736,10 @@ def main(win):
                 try:
                     tui_config.save_theme(theme)
                 except OSError:
-                    pass
+                    show_toast("error: could not save preference")
+                else:
+                    show_toast(f"tema: {theme}")
                 set_theme(theme)
-                show_toast(f"tema: {theme}")
             elif ch == ord("r"):
                 load_totals()
         elif tab_key == "logs":
@@ -1639,6 +1780,7 @@ def main(win):
                 level_filter = "" if level_filter == wanted else wanted
                 lines = filter_log_lines(all_lines, level_filter)
                 refresh_search()
+                update_log_empty()
                 if matches:
                     reveal_match()
                 else:
@@ -1650,9 +1792,7 @@ def main(win):
                     log_top = max(0, len(lines) - page)
                 show_toast(f"follow: {'on' if follow else 'off'}")
             elif ch == ord("r"):
-                all_lines = log_lines()
-                lines = filter_log_lines(all_lines, level_filter)
-                refresh_search()
+                load_log_view()
                 if matches:
                     reveal_match()
                 else:

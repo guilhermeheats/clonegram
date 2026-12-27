@@ -91,7 +91,7 @@ parar.
 ## Escolha de runtime e de temp
 
 `./clonegram.sh` **sem argumentos** abre o seletor de runtime e de modo de temp.
-Na TUI, use a ação **"Escolher runtime / deploy"**.
+Na TUI (aba Sistema), use a ação **"Deploy (runtime/temp)"** (ou `Enter`).
 
 ```bash
 python -m clonegram deploy      # ou ./clonegram.sh

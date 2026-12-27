@@ -17,12 +17,20 @@ Versioning.
 - Shared log viewer strips ANSI/control escapes and normalizes carriage
   returns for display while keeping log files untouched; CLI/TUI fall back to
   the latest `forward-logs/*.log` when `forward-run.log` is absent.
+- TUI contextual help (`?`) with per-tab key reference, severity gutter
+  markers (`!`/`~`) for Logs, and block bytes/elapsed in the Dashboard.
 
 ### Fixed
 
 - TUI Logs clamps scroll position after resizes and on small screens.
 - TUI search counter shows match ordinal, follow preserves user scrolling and
   search, and status/dashboard tail lines are sanitized for display.
+- TUI Dashboard keeps status and percentage readable below 70 columns and
+  reserves the error line without overlapping content.
+- TUI modals (Performance, Backup, Bootstrap, action output) stay within small
+  screens with consistent legends; save failures and invalid maintenance SIDs
+  report clear errors, and Logs distinguishes missing/empty/filter-empty
+  states.
 
 ## [2.5.0] - 2026-12-23
 
