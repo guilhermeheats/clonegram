@@ -30,7 +30,7 @@ def test_require(monkeypatch):
     except SystemExit as exc:
         assert "CLONEGRAM_SOURCE_ID" in str(exc)
     else:
-        raise AssertionError("deveria falhar sem o id")
+        raise AssertionError("should fail without the id")
 
 
 def test_update_env_preserves_unknown_keys(tmp_path):

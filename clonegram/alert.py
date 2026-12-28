@@ -149,32 +149,32 @@ def format_message(snap, rules):
     lines = []
     for rule in rules:
         if rule == "down":
-            lines.append("⚠️ CloneGram: worker PARADO")
-            lines.append("A unit está habilitada, mas o worker não está ativo.")
+            lines.append("⚠️ CloneGram: worker STOPPED")
+            lines.append("The unit is enabled, but the worker is not active.")
             if (snap.get("worker_state") or {}).get("state") == "failed_exhausted":
-                lines.append("Há partes com tentativas esgotadas.")
+                lines.append("Some parts have exhausted attempts.")
         elif rule == "auth":
-            lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
+            lines.append("🔑 CloneGram: tdl UNAUTHORIZED")
             lines.append(f"Log: {snap['auth'][:200]}")
-            lines.append("Rode: clonegram login (ou envie /resume no bot)")
+            lines.append("Run: clonegram login (or send /resume to the bot)")
         elif rule == "failures":
-            lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
+            lines.append(f"❗ CloneGram: {snap['failed']} failures in state")
         elif rule == "stalled":
-            lines.append("⏸ CloneGram: sem bloco concluído há mais de 4h")
+            lines.append("⏸ CloneGram: no block completed in over 4h")
         elif rule == "disk":
             free = (snap.get("disk_free") or 0) / 2**30
             total = (snap.get("disk_total") or 0) / 2**30
             pct = snap.get("disk_pct", 0)
-            lines.append("💾 CloneGram: pouco espaço em disco")
-            lines.append(f"Livre: {free:.1f} GiB de {total:.1f} GiB ({pct:.1f}%)")
-            lines.append(f"Caminho: {paths.BASE}")
+            lines.append("💾 CloneGram: low disk space")
+            lines.append(f"Free: {free:.1f} GiB of {total:.1f} GiB ({pct:.1f}%)")
+            lines.append(f"Path: {paths.BASE}")
         elif rule.startswith("recovered:"):
             name = rule.split(":", 1)[1]
-            lines.append(f"✅ CloneGram: recuperado ({name})")
+            lines.append(f"✅ CloneGram: recovered ({name})")
     lines.append("")
-    lines.append(f"Progresso: {snap['done']} partes, {snap['failed']} falhas")
+    lines.append(f"Progress: {snap['done']} parts, {snap['failed']} failures")
     if snap["last_line"]:
-        lines.append(f"Último: {snap['last_line'][:200]}")
+        lines.append(f"Last: {snap['last_line'][:200]}")
     return "\n".join(lines)
 
 
@@ -226,11 +226,11 @@ def _poll_auth_updates(bot, chat_id, paused_data, prev):
     try:
         result = bot.get_updates(offset=offset, limit=100, timeout=0)
     except Exception as exc:
-        print(f"aviso: getUpdates auth falhou: {exc}", file=sys.stderr)
+        print(f"warning: auth getUpdates failed: {exc}", file=sys.stderr)
         return None, offset
     if not isinstance(result, dict) or not result.get("ok"):
         detail = result.get("description") if isinstance(result, dict) else result
-        print(f"aviso: getUpdates auth falhou: {detail}", file=sys.stderr)
+        print(f"warning: auth getUpdates failed: {detail}", file=sys.stderr)
         return None, offset
     updates = result.get("result") or []
     next_offset = offset
@@ -266,11 +266,11 @@ def _send_reply(bot, chat_id, thread_id, text):
             thread_id=thread_id or None,
         )
     except Exception as exc:
-        print(f"aviso: resposta auth falhou: {exc}", file=sys.stderr)
+        print(f"warning: auth reply failed: {exc}", file=sys.stderr)
         return False
     if not isinstance(result, dict) or not result.get("ok"):
         desc = result.get("description") if isinstance(result, dict) else result
-        print(f"aviso: resposta auth falhou: {desc}", file=sys.stderr)
+        print(f"warning: auth reply failed: {desc}", file=sys.stderr)
         return False
     return True
 
@@ -289,11 +289,11 @@ def _reply_pause_changed(bot, chat_id, thread_id, update_id, keep_offset, curren
         and not os.path.exists(paths.PAUSE)
         and not os.path.exists(paths.PAUSED)
     ):
-        reply = "✅ CloneGram: worker já foi retomado."
+        reply = "✅ CloneGram: worker has already been resumed."
     elif not current:
-        reply = "⏸ CloneGram: pausa manual mantida; worker não retomado."
+        reply = "⏸ CloneGram: manual pause kept; worker not resumed."
     else:
-        reply = "⏸ CloneGram: pausa alterada; worker não retomado."
+        reply = "⏸ CloneGram: pause changed; worker not resumed."
     delivered = _send_reply(bot, chat_id, thread_id, reply)
     consumed = (
         update_id + 1 if delivered and isinstance(update_id, int) else keep_offset
@@ -321,12 +321,11 @@ def _handle_auth_resume(bot, chat_id, thread_id, candidate, paused_data):
             )
         if ok:
             service.resume()
-            reply = "✅ CloneGram: sessão tdl autenticada; worker retomado."
+            reply = "✅ CloneGram: tdl session authenticated; worker resumed."
             resumed = True
         else:
             reply = (
-                "❌ CloneGram: tdl ainda sem autorização "
-                f"({detail}); rode clonegram login."
+                f"❌ CloneGram: tdl still unauthorized ({detail}); run clonegram login."
             )
             resumed = False
         delivered = _send_reply(bot, chat_id, thread_id, reply)
@@ -348,9 +347,9 @@ def check(dry_run=False):
     lock = FileLock(paths.ALERT_STATE + ".lock")
     if not dry_run and not lock.acquire():
         if lock.busy:
-            print("erro: outro alert check em execução", file=sys.stderr)
+            print("error: another alert check is running", file=sys.stderr)
         else:
-            print(f"erro: lock do alerta: {lock.error}", file=sys.stderr)
+            print(f"error: alert lock: {lock.error}", file=sys.stderr)
         return 1
     try:
         now = int(time.time())
@@ -382,14 +381,14 @@ def check(dry_run=False):
                         auth_handled = auth_handled or handled
                         auth_resumed = auth_resumed or resumed
                 except Exception as exc:
-                    print(f"aviso: auth resume: {exc}", file=sys.stderr)
+                    print(f"warning: auth resume: {exc}", file=sys.stderr)
         snap = snapshot(now)
         if auth_resumed:
             snap["auth"] = ""
         rules = evaluate(snap, prev, now)
         if auth_handled:
             rules = [rule for rule in rules if rule not in ("auth", "recovered:auth")]
-        text = format_message(snap, rules) if rules else "sem alertas"
+        text = format_message(snap, rules) if rules else "no alerts"
         if dry_run:
             print(text)
             return 0
@@ -409,20 +408,20 @@ def check(dry_run=False):
             chat = config.alert_chat_id()
             thread = config.alert_thread_id()
             if not chat:
-                print("aviso: chat de alerta não configurado; alerta não enviado")
+                print("warning: alert chat not configured; alert not sent")
                 return 0
             bot = Bot.from_file(paths.BOT_TOKEN, chat)
             result = bot.send_message(text, chat_id=chat, thread_id=thread or None)
             if not result.get("ok"):
                 print(
-                    f"erro: sendMessage: {result.get('description')}",
+                    f"error: sendMessage: {result.get('description')}",
                     file=sys.stderr,
                 )
                 return 1
             for rule in rules:
                 if rule in COOLDOWNS:
                     new_state["sent"][rule] = now
-            print("alerta enviado: " + ", ".join(rules))
+            print("alert sent: " + ", ".join(rules))
         save_state_file(new_state)
         return 0
     finally:
@@ -435,20 +434,20 @@ def test():
     chat = config.alert_chat_id()
     if not chat:
         print(
-            "erro: nenhum chat de alerta; rode clonegram alert setup",
+            "error: no alert chat; run clonegram alert setup",
             file=sys.stderr,
         )
         return 1
     bot = Bot.from_file(paths.BOT_TOKEN, chat)
     result = bot.send_message(
-        "✅ CloneGram: teste de alerta",
+        "✅ CloneGram: alert test",
         chat_id=chat,
         thread_id=config.alert_thread_id() or None,
     )
     if not result.get("ok"):
-        print(f"erro: {result.get('description')}", file=sys.stderr)
+        print(f"error: {result.get('description')}", file=sys.stderr)
         return 1
-    print("teste enviado")
+    print("test sent")
     return 0
 
 
@@ -474,16 +473,16 @@ def setup(forum=False):
         if chat.get("ok"):
             info = chat["result"]
             name = info.get("username") or info.get("title") or explicit
-            print(f"chat de alerta atual: {info.get('type')} {name}")
+            print(f"current alert chat: {info.get('type')} {name}")
             return 0
-        print("aviso: chat configurado inválido; tentando o DM", file=sys.stderr)
+        print("warning: configured chat invalid; trying DM", file=sys.stderr)
 
     bot = Bot.from_file(paths.BOT_TOKEN, config.chat_id())
     if forum:
-        result = bot.create_topic("CloneGram Alertas")
+        result = bot.create_topic("CloneGram Alerts")
         if not result.get("ok"):
             print(
-                f"erro: createForumTopic: {result.get('description')}",
+                f"error: createForumTopic: {result.get('description')}",
                 file=sys.stderr,
             )
             return 1
@@ -496,13 +495,13 @@ def setup(forum=False):
         )
         os.environ["CLONEGRAM_ALERT_CHAT_ID"] = str(config.chat_id())
         os.environ["CLONEGRAM_ALERT_THREAD_ID"] = str(thread)
-        print(f"tópico criado: thread {thread}")
+        print(f"topic created: thread {thread}")
         return 0
 
     updates = bot.get_updates(limit=100)
     if not updates.get("ok"):
         print(
-            f"erro: getUpdates: {updates.get('description')}",
+            f"error: getUpdates: {updates.get('description')}",
             file=sys.stderr,
         )
         return 1
@@ -518,14 +517,14 @@ def setup(forum=False):
         )
         os.environ["CLONEGRAM_ALERT_CHAT_ID"] = str(chat_id)
         os.environ.pop("CLONEGRAM_ALERT_THREAD_ID", None)
-        print(f"DM capturado: @{chat.get('username', '?')} ({chat_id})")
+        print(f"DM captured: @{chat.get('username', '?')} ({chat_id})")
         return 0
 
     me = bot.get_me()
-    username = (me.get("result") or {}).get("username", "seu_bot")
-    print("não encontrei um /start recente.", file=sys.stderr)
+    username = (me.get("result") or {}).get("username", "your_bot")
+    print("no recent /start found.", file=sys.stderr)
     print(
-        f"abra https://t.me/{username} no Telegram, envie /start e rode de novo:",
+        f"open https://t.me/{username} in Telegram, send /start and run again:",
         file=sys.stderr,
     )
     print("  clonegram alert setup", file=sys.stderr)
@@ -548,20 +547,20 @@ def install():
             paths.BASE,
         )
     except (OSError, ValueError) as exc:
-        print(f"erro: instalar unit: {exc}", file=sys.stderr)
+        print(f"error: install unit: {exc}", file=sys.stderr)
         return 1
     ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-alert.timer")
     if not ok:
-        print(f"erro: {detail}", file=sys.stderr)
+        print(f"error: {detail}", file=sys.stderr)
         return 1
     config.load_env_file()
     if not os.environ.get("CLONEGRAM_ALERT_CHAT_ID"):
-        print("aviso: sem chat de alerta definido.", file=sys.stderr)
+        print("warning: no alert chat configured.", file=sys.stderr)
         print(
-            "abra o bot, envie /start e rode: clonegram alert setup",
+            "open the bot, send /start and run: clonegram alert setup",
             file=sys.stderr,
         )
-    print("timer de alertas instalado (5 min)")
+    print("alert timer installed (5 min)")
     return 0
 
 
@@ -574,7 +573,7 @@ def uninstall():
     )
     if errors:
         for error in errors:
-            print(f"erro: {error}", file=sys.stderr)
+            print(f"error: {error}", file=sys.stderr)
         return 1
-    print("timer de alertas removido")
+    print("alert timer removed")
     return 0

@@ -61,9 +61,9 @@ def choose_tmp(
     block_bytes=None,
     ram_limit=None,
 ):
-    """Decide entre RAM e disco e sinaliza tmpfs insuficiente.
+    """Decide between RAM and disk and signals insufficient tmpfs.
 
-    Retorna (use_ram, insufficient).
+    Returns (use_ram, insufficient).
     """
     mode = (mode or "auto").lower()
     if mode == "disk":
@@ -145,7 +145,7 @@ def load_json(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+        raise SystemExit(f"error: invalid JSON in {path}: {exc}") from exc
 
 
 def manifest_stamp(path=None):
@@ -210,7 +210,7 @@ def mark_idle(parts, topics, state, manifest):
     exhausted = exhausted_parts(parts, topics, state)
     if exhausted:
         print(
-            f"bloqueado: {len(exhausted)} parte(s) com tentativas esgotadas",
+            f"blocked: {len(exhausted)} part(s) with exhausted attempts",
             flush=True,
         )
         save_state(
@@ -224,7 +224,7 @@ def mark_idle(parts, topics, state, manifest):
             },
         )
         return
-    print("nada pendente; clone concluído", flush=True)
+    print("nothing pending; clone complete", flush=True)
     save_state(
         paths.WORKER_STATE,
         {
@@ -250,7 +250,7 @@ def run(argv=None):
 
     options, problems = tuning.effective()
     for problem in problems:
-        print(f"aviso: tuning: {problem}; mantido o default", flush=True)
+        print(f"warning: tuning: {problem}; keeping default", flush=True)
     print(
         f"tdl: threads={options['threads']} pool={options['pool']} "
         f"limit={options['limit']} delay={options['delay']}",
@@ -261,7 +261,7 @@ def run(argv=None):
     dest = str(config.require("CLONEGRAM_DEST_ID", config.dest_id()))
 
     if not os.path.exists(paths.MANIFEST):
-        print(f"erro: {paths.MANIFEST} ausente", flush=True)
+        print(f"error: {paths.MANIFEST} missing", flush=True)
         return 1
 
     with WorkerLock():
@@ -286,7 +286,7 @@ def run(argv=None):
         try:
             parts, topic_bytes, current_manifest = load_manifest()
         except OSError as exc:
-            print(f"erro: {exc}", flush=True)
+            print(f"error: {exc}", flush=True)
             return 1
         if not args.dry_run:
             try:
@@ -298,20 +298,20 @@ def run(argv=None):
         missing = []
         while True:
             if not wait_if_paused():
-                print("parada solicitada; encerrando", flush=True)
+                print("stop requested; exiting", flush=True)
                 break
             stamp = manifest_stamp()
             if stamp is None:
-                print(f"erro: {paths.MANIFEST} ausente", flush=True)
+                print(f"error: {paths.MANIFEST} missing", flush=True)
                 return 1
             if stamp != current_manifest:
                 try:
                     parts, topic_bytes, current_manifest = load_manifest()
                 except OSError as exc:
-                    print(f"erro: {exc}", flush=True)
+                    print(f"error: {exc}", flush=True)
                     return 1
                 print(
-                    "manifesto recarregado; fila será recalculada",
+                    "manifest reloaded; queue will be recalculated",
                     flush=True,
                 )
             pass_no += 1
@@ -319,7 +319,7 @@ def run(argv=None):
             missing = missing_sids(parts, topics_data)
             if missing:
                 print(
-                    f"aviso: {len(missing)} tópico(s) sem thread no destino: "
+                    f"warning: {len(missing)} topic(s) without thread in destination: "
                     f"{missing[:10]}",
                     flush=True,
                 )
@@ -328,8 +328,8 @@ def run(argv=None):
             if not queue:
                 if missing:
                     print(
-                        "erro: há partes sem thread; rode bootstrap/revise "
-                        "dest-topics.json",
+                        "error: there are parts without thread; run bootstrap or "
+                        "review dest-topics.json",
                         flush=True,
                     )
                     return 1
@@ -338,7 +338,7 @@ def run(argv=None):
 
             total_bytes = sum(p["bytes"] for p in queue)
             print(
-                f"pass={pass_no} fila={len(queue)} partes, "
+                f"pass={pass_no} queue={len(queue)} parts, "
                 f"{total_bytes / 1024**4:.2f} TiB",
                 flush=True,
             )
@@ -355,7 +355,7 @@ def run(argv=None):
                     break
                 if manifest_stamp() != current_manifest:
                     print(
-                        "manifesto alterado; recarregando fila",
+                        "manifest changed; reloading queue",
                         flush=True,
                     )
                     reload_manifest = True
@@ -381,7 +381,7 @@ def run(argv=None):
                 n += 1
                 info = load_json(paths.TOPICS).get(str(p["sid"]))
                 if not info or not info.get("thread_id"):
-                    print(f"SKIP {p['key']}: sem thread no destino", flush=True)
+                    print(f"SKIP {p['key']}: no thread in destination", flush=True)
                     continue
                 p["thread_id"] = info["thread_id"]
 
@@ -401,8 +401,8 @@ def run(argv=None):
                 if insufficient:
                     required = max(max_bytes, p.get("bytes", 0)) + TMP_MARGIN
                     message = (
-                        f"sid={p['sid']} part={p['part']}: tmpfs insuficiente "
-                        f"(precisa {required}, livre {shm_free})"
+                        f"sid={p['sid']} part={p['part']}: insufficient tmpfs "
+                        f"(needs {required}, free {shm_free})"
                     )
                     if args.dry_run:
                         print(f"dry-run: {message}", flush=True)
@@ -458,26 +458,26 @@ def run(argv=None):
                 if args.dry_run:
                     if cancelled or (STOP and rc != 0):
                         print(
-                            "parada solicitada; dry-run interrompido",
+                            "stop requested; dry-run interrupted",
                             flush=True,
                         )
                         return 0
                     if timed_out:
-                        print(f"dry-run: tdl timeout após {elapsed:.0f}s", flush=True)
+                        print(f"dry-run: tdl timeout after {elapsed:.0f}s", flush=True)
                         return 124
                     if rc != 0:
-                        print(f"dry-run: tdl falhou (exit={rc})", flush=True)
+                        print(f"dry-run: tdl failed (exit={rc})", flush=True)
                         return rc
                     print(
                         f"dry-run: sid={p['sid']} part={p['part']} tmp={p['tmp']}",
                         flush=True,
                     )
-                    print("dry-run concluído; nenhum estado gravado", flush=True)
+                    print("dry-run complete; no state written", flush=True)
                     return 0
 
                 if cancelled or (STOP and rc != 0):
                     print(
-                        "parada solicitada; bloco interrompido e será refeito",
+                        "stop requested; block interrupted and will be redone",
                         flush=True,
                     )
                     clean_tmp()
@@ -495,8 +495,8 @@ def run(argv=None):
                 auth_line = auth_error_line(text) if rc != 0 else ""
                 if auth_line:
                     print(
-                        f"auth perdida: {auth_line[:200]}; pausando worker "
-                        "(rode: clonegram login ou envie /resume no bot)",
+                        f"auth lost: {auth_line[:200]}; pausing worker "
+                        "(run: clonegram login or send /resume to the bot)",
                         flush=True,
                     )
                     service.request_auth_pause()
@@ -525,7 +525,7 @@ def run(argv=None):
                 state[p["key"]] = record
                 save_state(paths.STATE, state)
                 if STOP:
-                    print("parada solicitada; encerrando após o bloco", flush=True)
+                    print("stop requested; exiting after the block", flush=True)
                     break
 
                 done_bytes += p["bytes"]
@@ -552,13 +552,13 @@ def run(argv=None):
                         retry_item["not_before"] = time.time() + RETRY_SLEEP
                         retries.append(retry_item)
                         print(
-                            f"retry agendado: {p['key']} em {RETRY_SLEEP}s "
-                            f"(tentativa {attempts + 1}/{MAX_ATTEMPTS})",
+                            f"retry scheduled: {p['key']} in {RETRY_SLEEP}s "
+                            f"(attempt {attempts + 1}/{MAX_ATTEMPTS})",
                             flush=True,
                         )
                     else:
                         print(
-                            f"{p['key']}: tentativas esgotadas "
+                            f"{p['key']}: attempts exhausted "
                             f"({attempts}/{MAX_ATTEMPTS})",
                             flush=True,
                         )
@@ -569,7 +569,7 @@ def run(argv=None):
                 auth_blocked or reload_manifest or manifest_stamp() == current_manifest
             ):
                 print(
-                    "manifesto alterado; recarregando fila",
+                    "manifest changed; reloading queue",
                     flush=True,
                 )
                 reload_manifest = True
@@ -585,11 +585,11 @@ def run(argv=None):
             if args.once:
                 if not pending and not missing_sids(parts, topics_data):
                     mark_idle(parts, topics_data, state, current_manifest)
-                print("pass único concluído; encerrando", flush=True)
+                print("single pass complete; exiting", flush=True)
                 break
             if pending:
                 print(
-                    f"sobrou {pending} parte(s); nova tentativa em {RETRY_SLEEP}s",
+                    f"{pending} part(s) remaining; retrying in {RETRY_SLEEP}s",
                     flush=True,
                 )
                 if not sleep_interruptible(RETRY_SLEEP):

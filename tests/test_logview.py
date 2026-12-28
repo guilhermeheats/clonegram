@@ -14,7 +14,7 @@ def test_clean_line_strips_ansi_and_classifies_severity():
     assert logview.severity("ERROR failed") == "error"
     assert logview.severity("block failed") == "error"
     assert logview.severity("timeout waiting") == "error"
-    assert logview.severity("auth perdida") == "error"
+    assert logview.severity("auth lost") == "error"
     assert logview.severity("AUTH_KEY_UNREGISTERED") == "error"
     assert logview.severity("SKIP topic") == "warn"
     assert logview.severity("retry 2") == "warn"

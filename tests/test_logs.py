@@ -44,13 +44,38 @@ def test_prune_keeps_latest_log(tmp_path, monkeypatch):
     assert latest.exists()
 
 
-def test_prune_decline(tmp_path, monkeypatch):
+def test_prune_decline(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
     old = _write(tmp_path, "old.log", 10)
     new = _write(tmp_path, "new.log", 0)
     monkeypatch.setattr("builtins.input", lambda _prompt: "n")
     assert logs.prune(days=3) == 0
     assert old.exists() and new.exists()
+    assert "canceled" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", ("y", "yes", "Y", "YES"))
+def test_prune_confirm_accepts_yes(tmp_path, monkeypatch, capsys, answer):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    old = _write(tmp_path, "old.log", 10)
+    new = _write(tmp_path, "new.log", 0)
+    monkeypatch.setattr("builtins.input", lambda _prompt: answer)
+    assert logs.prune(days=3) == 0
+    assert not old.exists()
+    assert new.exists()
+    out = capsys.readouterr().out
+    assert "removed=1 freed=" in out
+
+
+@pytest.mark.parametrize("answer", ("n", "no", "N", "NO", "s", "sim", "não", "nao"))
+def test_prune_confirm_rejects_no_and_legacy(tmp_path, monkeypatch, capsys, answer):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    old = _write(tmp_path, "old.log", 10)
+    new = _write(tmp_path, "new.log", 0)
+    monkeypatch.setattr("builtins.input", lambda _prompt: answer)
+    assert logs.prune(days=3) == 0
+    assert old.exists() and new.exists()
+    assert "canceled" in capsys.readouterr().out
 
 
 def test_prune_invalid_days(tmp_path, monkeypatch, capsys):
@@ -62,7 +87,7 @@ def test_prune_invalid_days(tmp_path, monkeypatch, capsys):
 def test_prune_missing_dir(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "missing"))
     assert logs.prune() == 0
-    assert "nada a remover" in capsys.readouterr().out
+    assert "nothing to remove" in capsys.readouterr().out
 
 
 def test_prune_lock_conflict(tmp_path, monkeypatch, capsys):
@@ -76,7 +101,7 @@ def test_prune_lock_conflict(tmp_path, monkeypatch, capsys):
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert logs.prune(days=3, assume_yes=True) == 1
     assert old.exists()
-    assert "outro prune-logs em execução" in capsys.readouterr().err
+    assert "another prune-logs is running" in capsys.readouterr().err
     assert logs.prune(days=3, assume_yes=True) == 0
     assert not old.exists()
     assert new.exists()
@@ -150,7 +175,7 @@ def test_install_uninstall_timer(tmp_path, monkeypatch, capsys):
     assert "Persistent=true" in timer
     assert ("daemon-reload",) in calls
     assert ("enable", "--now", "clonegram-prune.timer") in calls
-    assert "timer de prune instalado" in capsys.readouterr().out
+    assert "prune timer installed" in capsys.readouterr().out
     assert logs.uninstall_timer() == 0
     assert not (tmp_path / "clonegram-prune.service").exists()
     assert not (tmp_path / "clonegram-prune.timer").exists()
@@ -165,7 +190,7 @@ def test_install_timer_invalid_days_and_error(tmp_path, monkeypatch, capsys):
     blocker.write_text("x", encoding="utf-8")
     monkeypatch.setattr(logs, "UNIT_DIR", str(blocker))
     assert logs.install_timer() == 1
-    assert "erro:" in capsys.readouterr().err
+    assert "error:" in capsys.readouterr().err
 
 
 def test_unit_text_separates_repo_and_base(tmp_path, monkeypatch):
@@ -194,7 +219,7 @@ def test_install_timer_systemctl_errors(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(logs, "UNIT_DIR", str(tmp_path))
     monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: (False, "boom"))
     assert logs.install_timer() == 1
-    assert "erro:" in capsys.readouterr().err
+    assert "error:" in capsys.readouterr().err
 
 
 def test_uninstall_timer_errors(tmp_path, monkeypatch, capsys):
@@ -222,7 +247,7 @@ def test_uninstall_timer_missing_unit_is_idempotent(tmp_path, monkeypatch, capsy
         logs, "_systemctl", lambda *args, timeout=30: (False, "does not exist")
     )
     assert logs.uninstall_timer() == 0
-    assert "já ausente" in capsys.readouterr().out
+    assert "already absent" in capsys.readouterr().out
 
 
 def test_uninstall_timer_ignores_missing_loaded_unit(tmp_path, monkeypatch, capsys):
@@ -234,7 +259,7 @@ def test_uninstall_timer_ignores_missing_loaded_unit(tmp_path, monkeypatch, caps
     )
     monkeypatch.setattr(logs, "_systemctl", lambda *args, timeout=30: next(responses))
     assert logs.uninstall_timer() == 0
-    assert "removido" in capsys.readouterr().out
+    assert "prune timer removed" in capsys.readouterr().out
 
 
 def test_uninstall_timer_remove_error(tmp_path, monkeypatch, capsys):
@@ -248,4 +273,4 @@ def test_uninstall_timer_remove_error(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(logs.os, "remove", deny)
     assert logs.uninstall_timer() == 1
-    assert "remover" in capsys.readouterr().err
+    assert "error: remove" in capsys.readouterr().err

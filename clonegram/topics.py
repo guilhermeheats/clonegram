@@ -37,7 +37,7 @@ def create(bot, manifest, dest_path, delay=0.4):
         if str(sid) in state and state[str(sid)].get("thread_id"):
             continue
 
-        title = normalize(item.get("title", ""), f"Tópico {idx}")
+        title = normalize(item.get("title", ""), f"Topic {idx}")
         resp = None
         for _ in range(6):
             resp = bot.create_topic(title)
@@ -50,7 +50,7 @@ def create(bot, manifest, dest_path, delay=0.4):
             break
 
         if not resp or not resp.get("ok"):
-            error = resp.get("description") if resp else "erro"
+            error = resp.get("description") if resp else "error"
             failures.append({"sid": sid, "title": title, "error": error})
             print(f"FAIL {sid}: {error}", flush=True)
             continue

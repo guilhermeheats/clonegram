@@ -1,79 +1,79 @@
-# Checklist de merge — refactor -> main (histórico)
+# Merge checklist — refactor -> main (historical)
 
-Épico: https://github.com/guilhermeheats/clonegram/issues/15
+Epic: https://github.com/guilhermeheats/clonegram/issues/15
 Milestone: Pre-merge hardening
 
-**Status:** merge concluído em 2026-12-02 no commit `2a8955f`; CI da `main`
-verde no run `46995882488`. Cutover do systemd concluído em 2026-12-02:
-`ExecStart=/usr/bin/python3 -u -m clonegram worker`, primeiro bloco novo
-(`sid=2447/1`) com `exit=0`/`errors=0`; retry validado com 0 falhas e janela de
-rollback encerrada.
+**Status:** merge completed on 2026-12-02 in commit `2a8955f`; `main` CI
+green in run `46995882488`. systemd cutover completed on 2026-12-02:
+`ExecStart=/usr/bin/python3 -u -m clonegram worker`, first new block
+(`sid=2447/1`) with `exit=0`/`errors=0`; retry validated with 0 failures and rollback
+window closed.
 
-## P0 — bloqueadores
+## P0 — blockers
 
-- [x] #1 env file carregado antes dos imports; `TMP_MODE` após o load
-- [x] #2 re-split não reutiliza estado `done` incompatível
-- [x] #3 paridade CLI/TUI (`deep -y`, `start --dry-run`, `restart`, `logs`, `--no-restart`)
-- [x] #4 bootstrap explícito sem `--force`; falha de tópico != 0
+- [x] #1 env file loaded before imports; `TMP_MODE` after load
+- [x] #2 re-split does not reuse incompatible `done` state
+- [x] #3 CLI/TUI parity (`deep -y`, `start --dry-run`, `restart`, `logs`, `--no-restart`)
+- [x] #4 explicit bootstrap without `--force`; topic failure != 0
 - [x] #5 deploy build-first + rollback
 
-## P1 — alta prioridade
+## P1 — high priority
 
-- [x] #6 repair não apaga extras sem `--force-extras`
-- [x] #7 reset atômico (delete/create/mapping)
-- [x] #8 fotos no sizing/tmpfs
-- [x] #9 status filtra manifesto, expõe `paused`, log no container
-- [x] #10 pause/stop/start robustos
-- [x] #11 timeouts/erros de tdl e JSON
+- [x] #6 repair does not delete extras without `--force-extras`
+- [x] #7 atomic reset (delete/create/mapping)
+- [x] #8 photos in sizing/tmpfs
+- [x] #9 status filters manifest, exposes `paused`, log in container
+- [x] #10 robust pause/stop/start
+- [x] #11 tdl and JSON timeouts/errors
 - [x] #12 install unit-name/systemctl/deps
-- [x] #13 docs alinhadas
-- [x] #14 CI/CD e testes
+- [x] #13 aligned docs
+- [x] #14 CI/CD and tests
 
-## Código
+## Code
 
-- [x] diff do merge revisado
-- [x] sem segredos, tokens, `full-raw.json`, `parts2/`, logs ou estado
-- [x] commits pequenos e Conventional Commits
-- [x] sem mudanças não relacionadas
-- [x] versão/licença/README coerentes
-- [ ] fallback tmux e `worker --tmp-mode` (paridade restante; não bloqueante)
+- [x] merge diff reviewed
+- [x] no secrets, tokens, `full-raw.json`, `parts2/`, logs or state
+- [x] small commits and Conventional Commits
+- [x] no unrelated changes
+- [x] consistent version/license/README
+- [ ] tmux fallback and `worker --tmp-mode` (remaining parity; non-blocking)
 
-## Testes
+## Tests
 
-- [x] `python -m pytest -q` verde (118+)
+- [x] `python -m pytest -q` green (118+)
 - [x] `python -m compileall -q clonegram tests scripts`
 - [x] `python -m ruff check clonegram tests`
-- [x] `bash -n clonegram.sh` e shellcheck
+- [x] `bash -n clonegram.sh` and shellcheck
 - [x] smoke `python -m clonegram --help`, `start --help`, `deep-verify --help`
-- [x] testes de env file, re-split, bootstrap, deploy, TUI args, status, tdl timeout, repair/reset
-- [x] CI matrix 3.10–3.13 verde
-- [x] Docker build no CI verde
+- [x] tests for env file, re-split, bootstrap, deploy, TUI args, status, tdl timeout, repair/reset
+- [x] CI matrix 3.10–3.13 green
+- [x] Docker build in CI green
 
 ## Runtimes
 
-- [x] Docker: build, status, doctor, dry-run, e2e 100/100 (pós-correções)
-- [x] Podman rootless: build, doctor, e2e 100/100 (pós-correções)
-- [x] LXC privilegiado: status/doctor/dry-run/e2e 100/100 (pós-correções, text-only)
-- [x] `docs/container.md` com evidências atualizadas
+- [x] Docker: build, status, doctor, dry-run, e2e 100/100 (post-fixes)
+- [x] rootless Podman: build, doctor, e2e 100/100 (post-fixes)
+- [x] privileged LXC: status/doctor/dry-run/e2e 100/100 (post-fixes, text-only)
+- [x] `docs/container.md` with updated evidence
 
 ## Merge
 
-- [x] aprovação explícita do usuário
-- [x] merge `refactor/python` -> `main` sem force (`2a8955f`)
-- [x] push da `main`
-- [x] tag/release `v1.0.0` e `v1.0.1` (CI publica GHCR)
+- [x] explicit user approval
+- [x] merge `refactor/python` -> `main` without force (`2a8955f`)
+- [x] push `main`
+- [x] tag/release `v1.0.0` and `v1.0.1` (CI publishes GHCR)
 
-## Cutover (pós-merge)
+## Cutover (post-merge)
 
-- [x] instalar/atualizar unit novo (`./clonegram.sh install`)
-- [x] parar worker antigo com segurança
-- [x] iniciar worker novo e confirmar `status`
-- [x] `doctor` no host
-- [x] acompanhar primeiro bloco real (`sid=2447/1`, exit=0, errors=0)
-- [x] rollback testado, mantido por uma janela e removido após retry com 0 falhas
-- [x] remover os scripts Python legados do repo (mantido apenas `scripts/clonegram.service`)
+- [x] install/update new unit (`./clonegram.sh install`)
+- [x] safely stop old worker
+- [x] start new worker and confirm `status`
+- [x] `doctor` on the host
+- [x] follow first real block (`sid=2447/1`, exit=0, errors=0)
+- [x] rollback tested, kept for a window and removed after retry with 0 failures
+- [x] remove legacy Python scripts from repo (only `scripts/clonegram.service` kept)
 
-## Validação rápida
+## Quick validation
 
 ```bash
 cd ~/Projects/clonegram
@@ -84,5 +84,5 @@ bash -n clonegram.sh
 python3 -m clonegram --help
 ```
 
-E2E Docker/Podman/LXC: pausar produção, usar `~/.tdl` exclusivo, rodar um bloco
-em tópico scratch, conferir 100/100, apagar o tópico e retomar.
+E2E Docker/Podman/LXC: pause production, use exclusive `~/.tdl`, run one block
+in a scratch topic, check 100/100, delete the topic and resume.

@@ -9,7 +9,7 @@ def build_units(items):
 
 
 def pack_sizes(units, max_bytes=1 << 30):
-    """Empacota unidades indivisíveis descritas por (bytes, count)."""
+    """Packs indivisible units described by (bytes, count)."""
     parts = []
     nbytes = 0
     count = 0

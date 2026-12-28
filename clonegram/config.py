@@ -40,7 +40,7 @@ def _line_key(line):
 
 
 def update_env(updates, remove=(), path=None):
-    """Grava chaves no env preservando comentários e chaves desconhecidas."""
+    """Write keys to the env file preserving comments and unknown keys."""
     path = path or env_file_path()
     lines = []
     if os.path.exists(path):
@@ -96,7 +96,7 @@ def alert_thread_id():
 
 def require(name, value):
     if not value:
-        raise SystemExit(f"erro: defina {name} em ~/.config/clonegram/env")
+        raise SystemExit(f"error: set {name} in ~/.config/clonegram/env")
     return value
 
 

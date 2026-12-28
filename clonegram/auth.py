@@ -16,7 +16,7 @@ LOGIN_CHOICES = {
     "desktop": "desktop",
 }
 LOGIN_PROMPT = (
-    "Tipo de login:\n  1) QR Code (padrão)\n  2) Código\n  3) Desktop\nEscolha [1/qr]: "
+    "Login type:\n  1) QR Code (default)\n  2) Code\n  3) Desktop\nChoice [1/qr]: "
 )
 VALIDATE_TIMEOUT = 120
 VALIDATE_CMD = [
@@ -49,15 +49,15 @@ def choose_login_type(input_fn=None, tty=None):
         if choice:
             return choice
         print(
-            "opção inválida; use 1/qr, 2/code ou 3/desktop",
+            "invalid option; use 1/qr, 2/code or 3/desktop",
             file=sys.stderr,
         )
 
 
 def check_session(timeout=VALIDATE_TIMEOUT):
-    """Valida a sessão do tdl com um comando read-only."""
+    """Validates the tdl session with a read-only command."""
     if shutil.which("tdl") is None:
-        return False, "tdl não encontrado no PATH"
+        return False, "tdl not found in PATH"
     try:
         result = subprocess.run(
             VALIDATE_CMD,
@@ -66,7 +66,7 @@ def check_session(timeout=VALIDATE_TIMEOUT):
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return False, f"timeout ({timeout}s) validando tdl"
+        return False, f"timeout ({timeout}s) validating tdl"
     except OSError as exc:
         return False, str(exc)
     if result.returncode == 0:
@@ -79,14 +79,14 @@ def check_session(timeout=VALIDATE_TIMEOUT):
 def _worker_busy(force):
     if service.tdl_running():
         print(
-            "erro: há um tdl em execução; pause/stop o worker antes",
+            "error: a tdl process is running; pause/stop the worker first",
             file=sys.stderr,
         )
         return True
     paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     if service.running() and not paused and not force:
         print(
-            "erro: worker está rodando; use clonegram pause --wait ou --force",
+            "error: worker is running; use clonegram pause --wait or --force",
             file=sys.stderr,
         )
         return True
@@ -99,53 +99,53 @@ def login(login_type=None, force=False, input_fn=None, tty=None):
     login_type = str(login_type).lower()
     if login_type not in LOGIN_TYPES:
         print(
-            "erro: tipo de login inválido; use qr, code ou desktop",
+            "error: invalid login type; use qr, code or desktop",
             file=sys.stderr,
         )
         return 2
     if shutil.which("tdl") is None:
-        print("erro: tdl não encontrado no PATH", file=sys.stderr)
+        print("error: tdl not found in PATH", file=sys.stderr)
         return 1
     if _worker_busy(force):
         return 1
     lock = FileLock(paths.TDL_AUTH_LOCK)
     if not lock.acquire():
         if lock.busy:
-            print("erro: outro login/validação tdl em execução", file=sys.stderr)
+            print("error: another tdl login/validation is running", file=sys.stderr)
         else:
-            print(f"erro: lock de auth: {lock.error}", file=sys.stderr)
+            print(f"error: auth lock: {lock.error}", file=sys.stderr)
         return 1
     try:
         try:
             result = subprocess.run(["tdl", "login", "-T", login_type])
         except KeyboardInterrupt:
-            print("cancelado", file=sys.stderr)
+            print("canceled", file=sys.stderr)
             return 130
         except OSError as exc:
-            print(f"erro: tdl login: {exc}", file=sys.stderr)
+            print(f"error: tdl login: {exc}", file=sys.stderr)
             return 1
         if result.returncode != 0:
             print(
-                f"erro: tdl login falhou (exit {result.returncode})",
+                f"error: tdl login failed (exit {result.returncode})",
                 file=sys.stderr,
             )
             return result.returncode if result.returncode > 0 else 1
         print(
-            "validando sessão tdl (normalmente ~1 min; timeout 2 min)...",
+            "validating tdl session (usually ~1 min; 2 min timeout)...",
             flush=True,
         )
         ok, detail = check_session()
         if not ok:
-            print(f"erro: tdl chat ls falhou: {detail}", file=sys.stderr)
+            print(f"error: tdl chat ls failed: {detail}", file=sys.stderr)
             return 1
         if service.auth_paused():
             service.resume()
-            print("autenticado; worker retomado")
+            print("authenticated; worker resumed")
             return 0
         if os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED):
-            print("autenticado; pausa manual mantida")
+            print("authenticated; manual pause kept")
             return 0
-        print("autenticado; sessão tdl válida")
+        print("authenticated; tdl session valid")
         return 0
     finally:
         lock.release()

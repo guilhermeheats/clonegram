@@ -31,6 +31,38 @@ def test_report_pending():
     assert verify.report({"pending": 2}) == 3
 
 
+def test_report_prints_english_labels(capsys):
+    data = {
+        "pending": 0,
+        "expected": [(("a", "", 1), 1)],
+        "found": [],
+        "missing": [1],
+        "extra": [],
+        "unknown": 2,
+    }
+    assert verify.report(data) == 2
+    out = capsys.readouterr().out
+    assert "expected=1 found=0 missing=1 extra=0" in out
+    assert "ids without signature=2" in out
+    assert "intact=no" in out
+
+    ok = {
+        "pending": 0,
+        "expected": [(("a", "", 1), 1)],
+        "found": [(("a", "", 1), 10)],
+        "missing": [],
+        "extra": [],
+        "unknown": 0,
+    }
+    assert verify.report(ok) == 0
+    assert "intact=yes" in capsys.readouterr().out
+
+    assert verify.report({"pending": 2}) == 3
+    out = capsys.readouterr().out
+    assert "pending_blocks=2" in out
+    assert "intact=incomplete" in out
+
+
 def test_collect_marks_stale_done_as_pending(tmp_path, monkeypatch):
     manifest = tmp_path / "parts2-manifest.json"
     manifest.write_text(

@@ -11,7 +11,7 @@ def load(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+        raise SystemExit(f"error: invalid JSON in {path}: {exc}") from exc
 
 
 def save(path, state):
@@ -50,7 +50,7 @@ def done_keys(state):
 
 
 def part_matches(rec, part):
-    """True quando o estado done ainda corresponde ao bloco do manifesto."""
+    """True when the done state still matches the manifest part."""
     if (
         rec.get("count") is not None
         and part.get("count") is not None

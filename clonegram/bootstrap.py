@@ -20,28 +20,28 @@ def block_bytes(gb, mb):
     gb = int(gb or 0)
     mb = int(mb or 0)
     if gb < 0 or mb < 0:
-        raise SystemExit("erro: tamanho de bloco negativo")
+        raise SystemExit("error: negative block size")
     total = (gb << 30) + (mb << 20)
     if total <= 0:
-        raise SystemExit("erro: tamanho do bloco deve ser > 0")
+        raise SystemExit("error: block size must be > 0")
     return total
 
 
 def resolve_size(size=None, block_gb=None, block_mb=None):
     if size is not None and (block_gb is not None or block_mb is not None):
-        raise SystemExit("erro: use --size ou --block-gb/--block-mb, não ambos")
+        raise SystemExit("error: use --size or --block-gb/--block-mb, not both")
     if size is not None:
         try:
             value = sizes.parse_size(size)
         except ValueError as exc:
-            raise SystemExit(f"erro: {exc}") from exc
+            raise SystemExit(f"error: {exc}") from exc
     elif block_gb is not None or block_mb is not None:
         value = block_bytes(block_gb, block_mb)
     else:
         value = 2 << 30
     if value > MAX_BYTES:
         raise SystemExit(
-            f"erro: bloco de {sizes.format_size(value)} excede o teto de 4GiB"
+            f"error: block of {sizes.format_size(value)} exceeds the 4GiB cap"
         )
     return value
 
@@ -51,7 +51,7 @@ def _titles():
         data = _load(paths.SOURCE_TOPICS)
     except OSError:
         raise SystemExit(
-            f"erro: {paths.SOURCE_TOPICS} ausente; rode o bootstrap completo antes"
+            f"error: {paths.SOURCE_TOPICS} missing; run the full bootstrap first"
         ) from None
     return {int(item["id"]): item["title"] for item in data}
 
@@ -78,14 +78,14 @@ def _part_ids(sid, name):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
-            raise ValueError("payload não é objeto")
+            raise ValueError("payload is not an object")
         messages = data.get("messages", [])
         if not isinstance(messages, list):
-            raise ValueError("messages inválido")
+            raise ValueError("invalid messages")
         return {int(message["id"]) for message in messages}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise SystemExit(
-            f"erro: payload do bloco done {sid}:{name} ausente/inválido: {exc}"
+            f"error: done block payload {sid}:{name} missing/invalid: {exc}"
         ) from None
 
 
@@ -100,7 +100,7 @@ def _preserved_parts(old_manifest, old_state):
             continue
         ids = _part_ids(sid, name)
         if not ids:
-            raise SystemExit(f"erro: bloco done sem mensagens: {sid}:{name}")
+            raise SystemExit(f"error: done block without messages: {sid}:{name}")
         kept = dict(part)
         kept["path"] = paths.part_path(sid, name)
         preserved.setdefault(sid, []).append(kept)
@@ -158,8 +158,8 @@ def _content_manifest(topics_map, titles, source, target, old_manifest, old_stat
             if overlap:
                 if overlap != ids:
                     raise SystemExit(
-                        f"erro: conteúdo parcialmente concluído em sid={sid} "
-                        "(álbum entre bloco done e pendente)"
+                        f"error: content partially complete in sid={sid} "
+                        "(album spanning done and pending blocks)"
                     )
                 continue
             uncovered.append((grouped, unit))
@@ -226,13 +226,11 @@ def _impact(plan):
 def plan(size=None, split=True, block_gb=None, block_mb=None, content_aware=False):
     target = resolve_size(size, block_gb, block_mb)
     if not os.path.exists(paths.RAW):
-        raise SystemExit(
-            f"erro: {paths.RAW} ausente; rode o bootstrap completo uma vez"
-        )
+        raise SystemExit(f"error: {paths.RAW} missing; run the full bootstrap once")
     titles = _titles()
     if content_aware:
         if not split:
-            raise SystemExit("erro: --content-aware requer blocos divididos")
+            raise SystemExit("error: --content-aware requires split blocks")
         old_manifest = _load(paths.MANIFEST) if os.path.exists(paths.MANIFEST) else []
         old_state = load_state(paths.STATE)
         topics_map, _, _ = partition.scan(paths.RAW, titles)
@@ -288,7 +286,7 @@ def plan(size=None, split=True, block_gb=None, block_mb=None, content_aware=Fals
         )
         if biggest and biggest[0][1] > MAX_BYTES:
             raise SystemExit(
-                "erro: --no-split inviável; maior tópico "
+                "error: --no-split not viable; largest topic "
                 f"{sizes.format_size(biggest[0][1])} > 4GiB (sid={biggest[0][0]}). "
                 "Use --size 2GiB."
             )
@@ -339,7 +337,7 @@ def dry_run(
         size is not None or block_gb is not None or block_mb is not None
     ):
         raise SystemExit(
-            "erro: --no-split não combina com --size/--block-gb/--block-mb"
+            "error: --no-split cannot be combined with --size/--block-gb/--block-mb"
         )
     data = plan(
         size=size,
@@ -354,31 +352,31 @@ def dry_run(
         print(json.dumps(data, ensure_ascii=False))
         return 0
 
-    print(f"config: {data['size_human']} ({'dividido' if split else 'sem dividir'})")
-    print(f"blocos: {data['blocks']} em {data['topics']} tópicos")
+    print(f"config: {data['size_human']} ({'split' if split else 'no split'})")
+    print(f"blocks: {data['blocks']} across {data['topics']} topics")
     print(
-        "tamanho: "
+        "size: "
         f"min {sizes.format_size(data['min'])} | "
-        f"mediana {sizes.format_size(data['median'])} | "
+        f"median {sizes.format_size(data['median'])} | "
         f"max {sizes.format_size(data['max'])}"
     )
     if data["over_4gib"]:
-        print(f"aviso: {data['over_4gib']} bloco(s) > 4GiB (álbum indivisível)")
-    print("maiores:")
+        print(f"warning: {data['over_4gib']} block(s) > 4GiB (indivisible album)")
+    print("largest:")
     for item in data["largest"]:
         print(f"  sid={item['sid']} {item['human']}")
     if data.get("content_aware"):
         print(
-            f"impacto: {data['done_preserved']} bloco(s) done preservados; "
-            f"{data['new_blocks']} novo(s)"
+            f"impact: {data['done_preserved']} done block(s) preserved; "
+            f"{data['new_blocks']} new"
         )
     elif data["done_affected"]:
         print(
-            f"impacto: {data['done_affected']} bloco(s) done serão refeitos "
-            f"em {data['changed_sids']} tópico(s)"
+            f"impact: {data['done_affected']} done block(s) will be redone "
+            f"in {data['changed_sids']} topic(s)"
         )
     else:
-        print("impacto: nenhum bloco done afetado")
+        print("impact: no done blocks affected")
     return 0
 
 
@@ -387,7 +385,7 @@ def _load(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+        raise SystemExit(f"error: invalid JSON in {path}: {exc}") from exc
 
 
 def _write(path, data):
@@ -412,7 +410,7 @@ def _preserved_parts(old_manifest, old_state):
             continue
         ids = _part_ids(sid, name)
         if not ids:
-            raise SystemExit(f"erro: bloco done sem mensagens: {sid}:{name}")
+            raise SystemExit(f"error: done block without messages: {sid}:{name}")
         kept = dict(part)
         kept["path"] = paths.part_path(sid, name)
         preserved.setdefault(sid, []).append(kept)
@@ -436,13 +434,13 @@ def _export_raw(source):
     try:
         proc = tdl.export_chat(source, tmp)
         if proc.returncode != 0:
-            print(f"erro: export falhou: {proc.stderr[-200:]}")
+            print(f"error: export failed: {proc.stderr[-200:]}")
             return False
         if not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
-            print("erro: export vazio")
+            print("error: empty export")
             return False
         if not _validated_raw(tmp):
-            print("erro: export JSON inválido")
+            print("error: invalid export JSON")
             return False
         commit_temp(tmp, paths.RAW)
         return True
@@ -456,25 +454,25 @@ def _collect_source_topics(source):
     try:
         proc = tdl.chat_ls(tmp)
         if proc.returncode != 0:
-            print("erro: tdl chat ls falhou")
+            print("error: tdl chat ls failed")
             return None
         try:
             data = _load(tmp)
         except (OSError, SystemExit, ValueError) as exc:
-            print(f"erro: chats inválido: {exc}")
+            print(f"error: invalid chats: {exc}")
             return None
         if not isinstance(data, list) or not all(
             isinstance(item, dict) for item in data
         ):
-            print("erro: chats inválido: esperado lista de objetos")
+            print("error: invalid chats: expected list of objects")
             return None
         item = next((x for x in data if x.get("id") == source), None)
         if item is None:
-            print(f"erro: origem {source} não encontrada")
+            print(f"error: source {source} not found")
             return None
         source_topics = item.get("topics") or []
         if not source_topics:
-            print("erro: origem sem tópicos (fórum)")
+            print("error: source has no topics (forum)")
             return None
         commit_temp(tmp, paths.CHATS)
         return source_topics
@@ -518,7 +516,7 @@ def _invalidate_changed_state(old_manifest, new_manifest):
     removed = len(state) - len(remaining)
     if removed:
         save_state(paths.STATE, remaining)
-        print(f"estado invalidado: {removed} bloco(s) em {len(changed)} tópico(s)")
+        print(f"state invalidated: {removed} block(s) in {len(changed)} topic(s)")
     return removed
 
 
@@ -552,6 +550,15 @@ def _all_ready():
     return _topics_ready(manifest, topics)
 
 
+def _prompt_split():
+    answer = input("Split into blocks? [Y/n] ").strip().lower()
+    if answer in ("", "y", "yes"):
+        return True
+    if answer in ("n", "no"):
+        return False
+    raise SystemExit("error: invalid answer; use y/yes or n/no")
+
+
 def run(
     force=False,
     skip_export=False,
@@ -572,7 +579,7 @@ def run(
         or block_mb is not None
     )
     if not force and not explicit_split and _all_ready():
-        print("bootstrap: tudo pronto")
+        print("bootstrap: all ready")
         return 0
 
     rebuild = force or explicit_split
@@ -582,8 +589,7 @@ def run(
         split = True
     if split is None:
         if sys.stdin.isatty():
-            answer = input("Dividir em blocos? [S/n] ").strip().lower()
-            split = answer not in ("n", "nao", "não")
+            split = _prompt_split()
         else:
             split = True
 
@@ -591,11 +597,11 @@ def run(
         size is not None or block_gb is not None or block_mb is not None
     ):
         raise SystemExit(
-            "erro: --no-split não combina com --size/--block-gb/--block-mb"
+            "error: --no-split cannot be combined with --size/--block-gb/--block-mb"
         )
 
     if content_aware and not split:
-        raise SystemExit("erro: --content-aware requer blocos divididos")
+        raise SystemExit("error: --content-aware requires split blocks")
 
     if split:
         if (
@@ -604,34 +610,34 @@ def run(
             and block_mb is None
             and sys.stdin.isatty()
         ):
-            raw = input("Tamanho do bloco (ex: 2GiB, 512MiB) [2GiB]: ").strip()
+            raw = input("Block size (e.g. 2GiB, 512MiB) [2GiB]: ").strip()
             size = raw or "2GiB"
         max_bytes = resolve_size(size, block_gb, block_mb)
         if max_bytes > SAFE_BYTES and not yes:
             raise SystemExit(
-                f"erro: bloco de {sizes.format_size(max_bytes)} exige -y "
-                f"(limite seguro {sizes.format_size(SAFE_BYTES)})"
+                f"error: block of {sizes.format_size(max_bytes)} requires -y "
+                f"(safe limit {sizes.format_size(SAFE_BYTES)})"
             )
         max_msgs = 10**9
-        print(f"blocos: sim, {sizes.format_size(max_bytes)}")
+        print(f"blocks: yes, {sizes.format_size(max_bytes)}")
     else:
         max_bytes = 1 << 62
         max_msgs = 10**9
-        print("blocos: não (um bloco por tópico)")
+        print("blocks: no (one block per topic)")
 
     if not os.path.exists(paths.RAW) or force:
         if skip_export:
-            print("export: pulado")
+            print("export: skipped")
             if not os.path.exists(paths.RAW):
-                print("erro: full-raw.json ausente")
+                print("error: full-raw.json missing")
                 return 1
         else:
-            print("export: tdl chat export (pode levar ~10 min)")
+            print("export: tdl chat export (may take ~10 min)")
             if not _export_raw(source):
                 return 1
 
     if not os.path.exists(paths.SOURCE_TOPICS) or force:
-        print("tópicos da origem: coletando")
+        print("source topics: collecting")
         source_topics = _collect_source_topics(source)
         if source_topics is None:
             return 1
@@ -644,9 +650,9 @@ def run(
     need_blocks = not os.path.exists(paths.MANIFEST) or rebuild
     if need_blocks:
         old_manifest = _load(paths.MANIFEST) if os.path.exists(paths.MANIFEST) else []
-        print("blocos: separando")
+        print("blocks: splitting")
         if need_sigs:
-            print("assinaturas: gerando")
+            print("signatures: generating")
             sigs = {}
             topics_map, excluded_long, excluded_filler = partition.scan(
                 paths.RAW,
@@ -673,9 +679,7 @@ def run(
             save_state(paths.STATE, _content_state(state, preserved_keys))
             _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
             _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
-            print(
-                f"blocos: {len(parts)} (preservados: {preserved}, novos: {new_blocks})"
-            )
+            print(f"blocks: {len(parts)} (preserved: {preserved}, new: {new_blocks})")
             manifest = parts
         else:
             if not split:
@@ -690,7 +694,7 @@ def run(
                 )
                 if biggest[1] > MAX_BYTES:
                     raise SystemExit(
-                        "erro: --no-split inviável; maior tópico "
+                        "error: --no-split not viable; largest topic "
                         f"{sizes.format_size(biggest[1])} > 4GiB (sid={biggest[0]}). "
                         "Use --size 2GiB."
                     )
@@ -706,18 +710,20 @@ def run(
             affected = _affected_done_keys(old_manifest, changed, state)
             if affected and not yes:
                 print(
-                    f"impacto: {len(affected)} bloco(s) done serão refeitos "
-                    f"em {len(changed)} tópico(s)"
+                    f"impact: {len(affected)} done block(s) will be redone "
+                    f"in {len(changed)} topic(s)"
                 )
-                raise SystemExit("erro: re-dividir afeta blocos já enviados; use -y")
+                raise SystemExit(
+                    "error: re-splitting affects already-sent blocks; use -y"
+                )
             partition.write_built_parts(paths.BASE, parts, payloads)
             _invalidate_changed_state(old_manifest, parts)
             _write(os.path.join(paths.BASE, "excluded-long.json"), excluded_long)
             _write(os.path.join(paths.BASE, "excluded-filler.json"), excluded_filler)
-            print(f"blocos: {len(parts)}")
+            print(f"blocks: {len(parts)}")
             manifest = parts
     elif need_sigs:
-        print("assinaturas: gerando")
+        print("signatures: generating")
         signatures.build(paths.RAW, paths.SIGS)
 
     if not os.path.exists(paths.TOPICS_MANIFEST) or rebuild:
@@ -727,15 +733,15 @@ def run(
     manifest = _load(paths.MANIFEST)
     current_topics = _load(paths.TOPICS) if os.path.exists(paths.TOPICS) else {}
     if not _topics_ready(manifest, current_topics) or rebuild:
-        print("tópicos do destino: criando via bot")
+        print("destination topics: creating via bot")
         manifest_topics = _load(paths.TOPICS_MANIFEST)
         bot = Bot.from_file(paths.BOT_TOKEN, config.chat_id())
         _, failures = topics.create(bot, manifest_topics, paths.TOPICS)
         if failures:
-            print(f"erro: {len(failures)} tópico(s) não criado(s)")
+            print(f"error: {len(failures)} topic(s) not created")
             for item in failures[:10]:
                 print(f"  sid={item['sid']}: {item['error']}")
             return 1
 
-    print("bootstrap concluído")
+    print("bootstrap complete")
     return 0

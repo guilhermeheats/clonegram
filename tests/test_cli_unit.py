@@ -50,18 +50,18 @@ def test_cmd_status_running_and_stopped(monkeypatch, capsys):
     monkeypatch.setattr(cli, "collect_status", lambda: status())
     assert cli.cmd_status(args(json=False)) == 0
     out = capsys.readouterr().out
-    assert "RODANDO" in out
+    assert "RUNNING" in out
     assert "50.00%" in out
 
     monkeypatch.setattr(
         cli, "collect_status", lambda: status(running=False, paused=False)
     )
     assert cli.cmd_status(args(json=False)) == 1
-    assert "PARADO" in capsys.readouterr().out
+    assert "STOPPED" in capsys.readouterr().out
 
     monkeypatch.setattr(cli, "collect_status", lambda: status(paused=True))
     cli.cmd_status(args(json=False))
-    assert "PAUSADO" in capsys.readouterr().out
+    assert "PAUSED" in capsys.readouterr().out
 
 
 def test_cmd_status_prints_worker_state(monkeypatch, capsys):
@@ -72,7 +72,7 @@ def test_cmd_status_prints_worker_state(monkeypatch, capsys):
     )
     assert cli.cmd_status(args(json=False)) == 1
     out = capsys.readouterr().out
-    assert "concluído" in out
+    assert "complete (manifest finished)" in out
 
     monkeypatch.setattr(
         cli,
@@ -81,7 +81,7 @@ def test_cmd_status_prints_worker_state(monkeypatch, capsys):
     )
     assert cli.cmd_status(args(json=False)) == 1
     out = capsys.readouterr().out
-    assert "tentativas esgotadas" in out
+    assert "blocked (attempts exhausted)" in out
 
 
 def test_cmd_status_shows_block_progress(monkeypatch, capsys):
@@ -101,7 +101,7 @@ def test_cmd_status_shows_block_progress(monkeypatch, capsys):
     )
     assert cli.cmd_status(args(json=False)) == 0
     out = capsys.readouterr().out
-    assert "bloco:" in out
+    assert "block:" in out
     assert "21.4%" in out
     assert "item 2/7" in out
     assert "~3m48s" in out
@@ -184,10 +184,10 @@ def test_cmd_pause_wait(monkeypatch, capsys):
     assert called == [1]
     monkeypatch.setattr(cli.service, "pause_and_wait", lambda: True)
     assert cli.cmd_pause(args(wait=True)) == 0
-    assert "worker pausado" in capsys.readouterr().out
+    assert "worker paused" in capsys.readouterr().out
     monkeypatch.setattr(cli.service, "pause_and_wait", lambda: False)
     assert cli.cmd_pause(args(wait=True)) == 0
-    assert "não está rodando" in capsys.readouterr().out
+    assert "worker is not running" in capsys.readouterr().out
 
     def timeout():
         raise TimeoutError("boom")
@@ -233,14 +233,14 @@ def test_with_pause_handles_timeout_and_keyboard_interrupt(
     monkeypatch.setattr(cli.service, "resume", lambda: calls.append("resume"))
 
     def timeout():
-        raise TimeoutError("timeout aguardando pausa")
+        raise TimeoutError("timeout waiting for pause")
 
     monkeypatch.setattr(cli.service, "pause_and_wait", timeout)
     assert cli._with_pause(lambda: 1) == 1
     assert calls == ["resume"]
     err = capsys.readouterr().err
-    assert "erro:" in err
-    assert "timeout aguardando pausa" in err
+    assert "error:" in err
+    assert "timeout waiting for pause" in err
 
     monkeypatch.setattr(cli.service, "pause_and_wait", lambda: True)
 
@@ -249,9 +249,9 @@ def test_with_pause_handles_timeout_and_keyboard_interrupt(
 
     assert cli._with_pause(interrupted) == 130
     assert calls == ["resume", "resume"]
-    assert "cancelado" in capsys.readouterr().err
+    assert "canceled" in capsys.readouterr().err
 
-    # Interrupção durante a espera (paused ainda False) limpa a pausa pendente.
+    # Interrupt while waiting (paused still False) clears the pending pause.
     monkeypatch.setattr(
         cli.service,
         "pause_and_wait",
@@ -261,7 +261,7 @@ def test_with_pause_handles_timeout_and_keyboard_interrupt(
     assert calls == ["resume", "resume", "resume"]
     capsys.readouterr()
 
-    # Pausa manual pré-existente é preservada em timeout/interrupt.
+    # Pre-existing manual pause is preserved on timeout/interrupt.
     calls.clear()
     (tmp_path / "pause").write_text("", encoding="utf-8")
     monkeypatch.setattr(cli.service, "pause_and_wait", timeout)
@@ -309,7 +309,7 @@ def test_cmd_reset_timeout_clears_pause(tmp_path, monkeypatch, capsys):
     )
     assert cli.cmd_reset(args(sid=1, yes=True, force=False, no_restart=False)) == 130
     assert calls == []
-    assert "cancelado" in capsys.readouterr().err
+    assert "canceled" in capsys.readouterr().err
 
     (tmp_path / "pause").unlink()
     calls.clear()
@@ -325,7 +325,7 @@ def test_cmd_reset_timeout_clears_pause(tmp_path, monkeypatch, capsys):
 def test_collect_status_error_and_status_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_STATUS_CACHE", {})
     state_path = tmp_path / "state.json"
-    state_path.write_text("{invalido", encoding="utf-8")
+    state_path.write_text("{invalid", encoding="utf-8")
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text("[]", encoding="utf-8")
     monkeypatch.setattr(cli.paths, "STATE", str(state_path))
@@ -342,11 +342,11 @@ def test_collect_status_error_and_status_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.service, "linger_enabled_cached", lambda: True)
 
     data = cli.collect_status()
-    assert "JSON inválido" in data["error"]
+    assert "invalid JSON" in data["error"]
     assert data["done_parts"] == 0
 
     assert cli.cmd_status(args(json=False)) == 1
-    assert "JSON inválido" in capsys.readouterr().err
+    assert "invalid JSON" in capsys.readouterr().err
     assert cli.cmd_status(args(json=True)) == 1
     assert "error" in json.loads(capsys.readouterr().out)
 
@@ -371,7 +371,7 @@ def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
     state_path.write_text(json.dumps({"1:001.json": 1}), encoding="utf-8")
     manifest_path.write_text("[]", encoding="utf-8")
     data = cli.collect_status()
-    assert "registros devem ser objetos" in data["error"]
+    assert "records must be objects" in data["error"]
 
     state_path.write_text("{}", encoding="utf-8")
     manifest_path.write_text(json.dumps(["x"]), encoding="utf-8")
@@ -385,7 +385,7 @@ def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
 
     manifest_path.write_text(json.dumps({"a": 1}), encoding="utf-8")
     data = cli.collect_status()
-    assert "esperado lista" in data["error"]
+    assert "expected list" in data["error"]
 
     state_path.write_text(
         json.dumps({"1:001.json": {"status": "done", "seconds": "10"}}),
@@ -393,24 +393,24 @@ def test_collect_status_rejects_invalid_shapes(tmp_path, monkeypatch, capsys):
     )
     manifest_path.write_text("[]", encoding="utf-8")
     data = cli.collect_status()
-    assert "campos com tipo inválido" in data["error"]
+    assert "fields with invalid type" in data["error"]
 
     state_path.write_text(
         json.dumps({"1:001.json": {"status": "done", "bytes": None}}),
         encoding="utf-8",
     )
     data = cli.collect_status()
-    assert "campos com tipo inválido" in data["error"]
+    assert "fields with invalid type" in data["error"]
 
     state_path.write_text("{}", encoding="utf-8")
-    manifest_path.write_text("{invalido", encoding="utf-8")
+    manifest_path.write_text("{invalid", encoding="utf-8")
     data = cli.collect_status()
-    assert "JSON inválido" in data["error"]
+    assert "invalid JSON" in data["error"]
     assert data["total_parts"] == 0
     assert cli.cmd_status(args(json=False)) == 1
     err = capsys.readouterr().err
-    assert "erro:" in err
-    assert "JSON inválido" in err
+    assert "error:" in err
+    assert "invalid JSON" in err
 
 
 def test_collect_status_caches_state_and_manifest_by_stamp(tmp_path, monkeypatch):
@@ -492,7 +492,7 @@ def test_cmd_logs_missing(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli.paths, "LOG", str(tmp_path / "definitely-missing-log"))
     monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path / "missing-logs"))
     assert cli.cmd_logs(args(n=5, follow=False)) == 1
-    assert "ausente" in capsys.readouterr().err
+    assert "missing" in capsys.readouterr().err
 
 
 def test_cmd_logs_strips_ansi_and_preserves_file(monkeypatch, capsys, tmp_path):
@@ -739,7 +739,7 @@ class FakeBot:
         return {"ok": True, "result": {"username": "bot", "id": 1}}
 
     def get_chat(self):
-        return {"ok": True, "result": {"is_forum": True, "title": "Destino"}}
+        return {"ok": True, "result": {"is_forum": True, "title": "Destination"}}
 
     def get_member(self, _user_id):
         return {"ok": True, "result": {"status": "creator"}}
@@ -753,7 +753,7 @@ def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
     os.chmod(env_file, 0o600)
     os.chmod(token_file, 0o600)
     for name in ("manifest", "topics", "state", "sigs"):
-        (tmp_path / name).write_text("invalido", encoding="utf-8")
+        (tmp_path / name).write_text("invalid", encoding="utf-8")
 
     monkeypatch.setattr(cli, "HOME", str(tmp_path))
     monkeypatch.setattr(cli.paths, "BASE", str(tmp_path))
@@ -782,8 +782,8 @@ def test_cmd_doctor_reports_invalid_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.Bot, "from_file", staticmethod(lambda *_args: FakeBot()))
     assert cli.cmd_doctor(args()) == 1
     out = capsys.readouterr().out
-    assert "inválido" in out
-    assert "resultado: 4 falha(s)" in out
+    assert "invalid" in out
+    assert "result: 4 failure(s)" in out
 
 
 def test_cmd_tune_shows_defaults(monkeypatch, capsys, tmp_path):
@@ -801,6 +801,28 @@ def test_cmd_tune_shows_defaults(monkeypatch, capsys, tmp_path):
     assert "CLONEGRAM_TDL_THREADS" in out
 
 
+def test_cmd_tune_json_origins(monkeypatch, capsys, tmp_path):
+    env = tmp_path / "env"
+    env.write_text("CLONEGRAM_TDL_THREADS=8\n", encoding="utf-8")
+    monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(env))
+    for name in (
+        "CLONEGRAM_TDL_THREADS",
+        "CLONEGRAM_TDL_POOL",
+        "CLONEGRAM_TDL_DELAY",
+        "CLONEGRAM_TDL_LIMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLONEGRAM_TDL_POOL", "32")
+    assert cli.cmd_tune(args(json=True)) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["origins"] == {
+        "threads": "file",
+        "pool": "environment",
+        "delay": "default",
+        "limit": "default",
+    }
+
+
 def test_cmd_tune_writes_values(monkeypatch, capsys, tmp_path):
     env = tmp_path / "env"
     env.write_text("CLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
@@ -810,13 +832,13 @@ def test_cmd_tune_writes_values(monkeypatch, capsys, tmp_path):
     text = env.read_text(encoding="utf-8")
     assert "CLONEGRAM_TDL_THREADS=8" in text
     assert "CLONEGRAM_SOURCE_ID=1" in text
-    assert "aplicar com" in capsys.readouterr().out
+    assert "apply with" in capsys.readouterr().out
 
 
 def test_cmd_tune_invalid_returns_error(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("CLONEGRAM_ENV_FILE", str(tmp_path / "env"))
     assert cli.cmd_tune(args(threads=99, json=False)) == 1
-    assert "fora de" in capsys.readouterr().err
+    assert "out of range" in capsys.readouterr().err
 
 
 def test_cmd_tune_restart(monkeypatch, tmp_path):
@@ -896,14 +918,14 @@ def test_cmd_status_shows_pending_tune(monkeypatch, capsys):
     assert cli.cmd_status(args(json=False)) == 0
     out = capsys.readouterr().out
     assert "config 16/16/200ms/2" in out
-    assert "pendente de restart" in out
+    assert "pending restart" in out
 
 
 def test_cmd_bootstrap_dry_run_does_not_pause(monkeypatch):
     calls = []
 
     def no_pause(_fn):
-        raise AssertionError("dry-run não deve pausar o worker")
+        raise AssertionError("dry-run must not pause the worker")
 
     monkeypatch.setattr(cli, "_with_pause", no_pause)
     monkeypatch.setattr(cli.bootstrap, "dry_run", lambda **k: calls.append(k) or 0)
@@ -948,7 +970,7 @@ def test_cmd_bootstrap_rejects_size_and_legacy(capsys):
         )
     )
     assert result == 2
-    assert "não ambos" in capsys.readouterr().err
+    assert "not both" in capsys.readouterr().err
 
 
 def test_cmd_service_status(monkeypatch, capsys):
@@ -965,9 +987,9 @@ def test_cmd_service_status(monkeypatch, capsys):
     )
     assert cli.cmd_service(args(action="status", now=False)) == 0
     out = capsys.readouterr().out
-    assert "ativo:    sim" in out
-    assert "boot:     habilitado" in out
-    assert "linger:   sim" in out
+    assert "active:    yes" in out
+    assert "boot:     enabled" in out
+    assert "linger:   yes" in out
 
 
 def test_cmd_service_not_installed(monkeypatch, capsys):
@@ -983,7 +1005,7 @@ def test_cmd_service_not_installed(monkeypatch, capsys):
         },
     )
     assert cli.cmd_service(args(action="status", now=False)) == 1
-    assert "instalada: não" in capsys.readouterr().out
+    assert "installed: no" in capsys.readouterr().out
 
 
 def test_cmd_service_now_only_for_actions(capsys):
@@ -1012,8 +1034,8 @@ def test_cmd_status_metrics_and_boot(monkeypatch, capsys):
     )
     assert cli.cmd_status(args(json=False)) == 0
     out = capsys.readouterr().out
-    assert "taxa:     2.50 MB/s | ETA 19h" in out
-    assert "boot:     habilitado" in out
+    assert "rate:     2.50 MB/s | ETA 19h" in out
+    assert "boot:     enabled" in out
 
 
 def test_collect_status_rate_and_eta(tmp_path, monkeypatch):

@@ -72,7 +72,7 @@ def test_defaults_and_save(tmp_path, monkeypatch):
     assert data["include_raw"] is False
     assert backup.load_settings()["enabled"] is True
     assert oct(path.stat().st_mode & 0o777) == "0o600"
-    path.write_text("{invalido", encoding="utf-8")
+    path.write_text("{invalid", encoding="utf-8")
     assert backup.load_settings() == backup.DEFAULTS
 
 
@@ -116,7 +116,7 @@ def test_dry_run_and_scheduled_disabled(tmp_path, capsys):
     assert "full-raw.json" in capsys.readouterr().out
     assert backup.run(settings, scheduled=True, source=src) == 0
     assert not Path(settings["dir"]).exists()
-    assert "desabilitado" in capsys.readouterr().out
+    assert "automatic backup disabled" in capsys.readouterr().out
     assert backup.run(settings, source=src, now=1_700_000_000) == 0
     assert list(Path(settings["dir"]).glob("clonegram-backup-*.tar.gz"))
 
@@ -282,7 +282,7 @@ def test_verify_ok_and_corrupt(tmp_path, capsys):
     archive = next(Path(settings["dir"]).glob("clonegram-backup-*.tar.gz"))
     archive.write_bytes(b"corrupt")
     assert backup.verify(settings=settings) == 1
-    assert "erro:" in capsys.readouterr().err
+    assert "error:" in capsys.readouterr().err
 
 
 def test_forbidden_inside_parts_cleans_up(tmp_path):
@@ -301,7 +301,7 @@ def test_install_timer_error(tmp_path, monkeypatch, capsys):
     blocker.write_text("x", encoding="utf-8")
     monkeypatch.setattr(backup, "UNIT_DIR", str(blocker))
     assert backup.install_timer() == 1
-    assert "erro:" in capsys.readouterr().err
+    assert "error:" in capsys.readouterr().err
 
 
 def test_setup_rolls_back_enabled_on_timer_failure(tmp_path, monkeypatch):
@@ -394,7 +394,7 @@ def test_verify_reports_missing_manifest_part(tmp_path, capsys):
     assert backup.verify(settings=_settings(tmp_path, dir=str(dest))) == 1
     err = capsys.readouterr().err
     assert "parts2/1/001.json" in err
-    assert "ausente" in err
+    assert "missing part file(s)" in err
 
 
 def test_verify_rejects_state_done_without_manifest_or_divergent(tmp_path, capsys):
@@ -406,7 +406,7 @@ def test_verify_rejects_state_done_without_manifest_or_divergent(tmp_path, capsy
         members={"parts2/2/001.json": b"{}"},
     )
     assert backup.verify(settings=_settings(tmp_path, dir=str(dest))) == 1
-    assert "estado done sem bloco no manifesto" in capsys.readouterr().err
+    assert "done state without block in manifest" in capsys.readouterr().err
 
     dest2 = tmp_path / "out2"
     _write_archive(
@@ -416,7 +416,7 @@ def test_verify_rejects_state_done_without_manifest_or_divergent(tmp_path, capsy
         members={"parts2/1/001.json": b"{}"},
     )
     assert backup.verify(settings=_settings(tmp_path, dir=str(dest2))) == 1
-    assert "estado done divergente do manifesto" in capsys.readouterr().err
+    assert "done state divergent from manifest" in capsys.readouterr().err
 
 
 def test_run_rejects_missing_manifest_part_before_archiving(tmp_path):
@@ -425,7 +425,7 @@ def test_run_rejects_missing_manifest_part_before_archiving(tmp_path):
     settings = _settings(tmp_path)
     with pytest.raises(SystemExit) as exc:
         backup.run(settings, source=src, now=1_700_000_000)
-    assert "ausente" in str(exc.value)
+    assert "missing part file(s)" in str(exc.value)
     dest = Path(settings["dir"])
     assert not dest.exists()
 
@@ -461,7 +461,7 @@ def test_verify_truncated_gzip(tmp_path, capsys):
         f"{digest}  {archive.name}\n", encoding="utf-8"
     )
     assert backup.verify(settings=settings) == 1
-    assert "erro:" in capsys.readouterr().err
+    assert "error:" in capsys.readouterr().err
 
 
 def test_lock_non_contention_error(tmp_path, monkeypatch):
@@ -476,7 +476,7 @@ def test_lock_non_contention_error(tmp_path, monkeypatch):
     monkeypatch.setattr(backup.fcntl, "flock", fail)
     with pytest.raises(SystemExit) as exc:
         backup.run(settings, source=src)
-    assert "lock do backup" in str(exc.value)
+    assert "backup lock" in str(exc.value)
 
 
 def test_backup_unit_text_separates_repo_and_base(monkeypatch):
@@ -485,3 +485,31 @@ def test_backup_unit_text_separates_repo_and_base(monkeypatch):
     text = backup._unit_text(backup.SERVICE_TEMPLATE)
     assert "WorkingDirectory=/repo" in text
     assert "Environment=CLONEGRAM_DIR=/data" in text
+
+
+def test_setup_interactive_prompts_reject_legacy_answers(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    monkeypatch.setattr(backup, "apply_timer", lambda settings=None: 0)
+
+    class FakeStdin:
+        def isatty(self):
+            return True
+
+    prompts = []
+    answers = iter([str(tmp_path / "dest"), "sim", "3", "não"])
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr(backup.sys, "stdin", FakeStdin())
+    monkeypatch.setattr("builtins.input", answer)
+    current = backup.load_settings()
+    assert backup.setup() == 0
+    settings = backup.load_settings()
+    assert settings["dir"] == str(tmp_path / "dest")
+    assert settings["enabled"] is current["enabled"]
+    assert settings["keep"] == 3
+    assert settings["include_raw"] is current["include_raw"]
+    assert any("Enable automatic backup?" in prompt for prompt in prompts)
+    assert any("Include full-raw.json?" in prompt for prompt in prompts)

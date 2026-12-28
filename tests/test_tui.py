@@ -80,26 +80,26 @@ class FakeWin:
 
 
 class StrictWin(FakeWin):
-    """FakeWin que levanta curses.error quando a escrita sai dos limites."""
+    """FakeWin that raises curses.error when writing goes out of bounds."""
 
     def _bounds(self, y, x):
         h, w = self.size
         if y < 0 or x < 0 or y >= h or x >= w:
-            raise curses.error(f"pos {y},{x} fora de {h}x{w}")
+            raise curses.error(f"pos {y},{x} out of {h}x{w}")
 
     def addstr(self, y, x, text, *args):
         self._bounds(y, x)
         h, w = self.size
         limit = (w - x - 1) if y == h - 1 else (w - x)
         if len(text) > limit:
-            raise curses.error(f"addstr estoura {len(text)}>{limit} em {y},{x}")
+            raise curses.error(f"addstr overflows {len(text)}>{limit} at {y},{x}")
         super().addstr(y, x, text, *args)
 
     def addch(self, y, x, ch, *args):
         self._bounds(y, x)
         h, w = self.size
         if y == h - 1 and x == w - 1:
-            raise curses.error("addch no canto inferior direito")
+            raise curses.error("addch in bottom-right corner")
         super().addch(y, x, ch, *args)
 
     def hline(self, y, x, ch, n, *args):
@@ -107,7 +107,7 @@ class StrictWin(FakeWin):
         h, w = self.size
         limit = (w - x - 1) if y == h - 1 else (w - x)
         if n > limit:
-            raise curses.error(f"hline estoura {n}>{limit}")
+            raise curses.error(f"hline overflows {n}>{limit}")
         super().hline(y, x, ch, n)
 
     def vline(self, y, x, ch, n, *args):
@@ -115,12 +115,12 @@ class StrictWin(FakeWin):
         h, w = self.size
         limit = (h - y - 1) if x == w - 1 else (h - y)
         if n > limit:
-            raise curses.error(f"vline estoura {n}>{limit}")
+            raise curses.error(f"vline overflows {n}>{limit}")
         super().vline(y, x, ch, n)
 
 
 class ScreenWin(StrictWin):
-    """StrictWin que registra células e detecta sobrescrita de texto/borda."""
+    """StrictWin that records cells and detects text/border overwrites."""
 
     def __init__(self, keys=None, size=(30, 100), getstr_value=b"42"):
         super().__init__(keys=keys, size=size, getstr_value=getstr_value)
@@ -225,7 +225,7 @@ def _main_status(**overrides):
         "eta": 19.0,
         "boot": "enabled",
         "linger": True,
-        "tail": ["linha 1", "linha 2"],
+        "tail": ["line 1", "line 2"],
     }
     data.update(overrides)
     return data
@@ -252,11 +252,11 @@ def test_version():
 
 def test_get_status_handles_collect_errors(monkeypatch):
     def fail():
-        raise SystemExit("erro: JSON inválido no estado")
+        raise SystemExit("error: invalid JSON in state")
 
     monkeypatch.setattr(tui, "collect_status", fail)
     status = tui.get_status()
-    assert "JSON inválido" in status["error"]
+    assert "invalid JSON" in status["error"]
     assert status["running"] is False
     assert tui.worker_state(status)[0] == "STOPPED"
 
@@ -265,11 +265,11 @@ def test_get_status_exposes_collect_error(monkeypatch):
     monkeypatch.setattr(
         tui,
         "collect_status",
-        lambda: _status(error="estado corrompido", last=""),
+        lambda: _status(error="corrupted state", last=""),
     )
     monkeypatch.setattr(tui, "tail_lines", lambda n=3: [])
     status = tui.get_status()
-    assert status["error"] == "estado corrompido"
+    assert status["error"] == "corrupted state"
 
 
 def test_get_status_exposes_block_progress(monkeypatch):
@@ -382,16 +382,16 @@ def test_draw_dashboard_shows_error(monkeypatch):
     monkeypatch.setattr(tui, "TOTAL_PARTS", 1)
     monkeypatch.setattr(tui, "TOTAL_BYTES", 100)
     win = StrictWin(size=(30, 100))
-    tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 3, 20, 100)
+    tui.draw_dashboard(win, _main_status(error="corrupted state"), "full", 3, 20, 100)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "ERROR: estado corrompido" in text
+    assert "ERROR: corrupted state" in text
 
 
 def test_draw_dashboard_shows_error_on_small_screen():
     win = StrictWin(size=(10, 40))
-    tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 1, 6, 40)
+    tui.draw_dashboard(win, _main_status(error="corrupted state"), "full", 1, 6, 40)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "ERROR: estado corrompido" in text
+    assert "ERROR: corrupted state" in text
 
 
 def test_get_status_exposes_metrics(monkeypatch):
@@ -401,7 +401,7 @@ def test_get_status_exposes_metrics(monkeypatch):
         lambda: _status(
             paused=True,
             tmp="ram",
-            last="linha",
+            last="line",
             worker_state="complete",
         ),
     )
@@ -435,7 +435,7 @@ def test_load_totals(tmp_path, monkeypatch):
 
 def test_load_totals_invalid(tmp_path, monkeypatch):
     path = tmp_path / "manifest.json"
-    path.write_text("invalido", encoding="utf-8")
+    path.write_text("invalid", encoding="utf-8")
     monkeypatch.setattr(tui, "MANIFEST", str(path))
     tui.load_totals()
     assert tui.TOTAL_PARTS == 0
@@ -544,7 +544,7 @@ def test_draw_ui_all_tabs(monkeypatch):
     monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
     for tab in range(len(tui.TABS)):
         win = StrictWin(size=(30, 100))
-        tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["linha"])
+        tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["line"])
 
 
 def test_draw_ui_small(monkeypatch):
@@ -554,7 +554,7 @@ def test_draw_ui_small(monkeypatch):
         for w in (10, 20, 40, 80):
             win = StrictWin(size=(h, w))
             for tab in range(len(tui.TABS)):
-                tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["linha"])
+                tui.draw_ui(win, _main_status(), tab, {}, "full", 0, ["line"])
 
 
 def test_action_window_keeps_selection_visible():
@@ -599,7 +599,7 @@ def test_log_lines_and_draw(tmp_path, monkeypatch):
 
 def test_draw_logs_search_and_footer(monkeypatch):
     win = FakeWin(size=(10, 60))
-    tui.draw_logs(win, ["erro", "ok"], 0, 3, 6, 60, search="erro", current=0)
+    tui.draw_logs(win, ["error", "ok"], 0, 3, 6, 60, search="error", current=0)
     assert win.texts
     win = FakeWin(size=(30, 100))
     tui.draw_ui(
@@ -609,8 +609,8 @@ def test_draw_logs_search_and_footer(monkeypatch):
         {},
         "full",
         0,
-        ["erro", "ok"],
-        search="erro",
+        ["error", "ok"],
+        search="error",
         current_match=0,
     )
     assert any("search:" in str(args) for args in win.texts)
@@ -620,7 +620,7 @@ def test_find_matches():
     lines = ["Error A", "ok", "error b"]
     assert tui.find_matches(lines, "ERROR") == [0, 2]
     assert tui.find_matches(lines, "") == []
-    assert tui.find_matches(lines, "nada") == []
+    assert tui.find_matches(lines, "nothing") == []
 
 
 def test_log_lines_strips_ansi_and_preserves_file(tmp_path, monkeypatch):
@@ -868,18 +868,22 @@ def test_prompt_input_and_confirm(monkeypatch):
     _no_curses(monkeypatch)
     win = FakeWin(getstr_value=b" 42 ")
     assert tui.prompt_input(win, "sid") == "42"
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "s")
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "y")
+    assert tui.confirm(win, "ok?") is True
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "yes")
     assert tui.confirm(win, "ok?") is True
     monkeypatch.setattr(tui, "prompt_input", lambda win, label: "n")
+    assert tui.confirm(win, "ok?") is False
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "no")
     assert tui.confirm(win, "ok?") is False
 
 
 def test_choose_enter_and_cancel():
     options = [("a", "A"), ("b", "B")]
     win = FakeWin([ord("j"), 10])
-    assert tui.choose(win, "escolha", options) == "b"
+    assert tui.choose(win, "choose", options) == "b"
     win = FakeWin([ord("q")])
-    assert tui.choose(win, "escolha", options) is None
+    assert tui.choose(win, "choose", options) is None
 
 
 def test_prompt_input_tiny_returns_empty():
@@ -999,7 +1003,7 @@ def test_set_theme(monkeypatch):
     try:
         assert tui.set_theme("mono") == "mono"
         assert tui.cp(1) == 0
-        assert tui.set_theme("invalido") == "dark"
+        assert tui.set_theme("invalid") == "dark"
         assert pairs
     finally:
         tui.THEME = old
@@ -1224,10 +1228,10 @@ def test_backup_screen_edit_dest_small(monkeypatch):
         lambda values: saved.append(dict(values)) or dict(values),
     )
     monkeypatch.setattr(tui.backup, "apply_timer", lambda settings=None, quiet=False: 0)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "/tmp/novo")
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "/tmp/new")
     win = StrictWin(size=(20, 80), keys=[10, ord("s"), ord("q")])
     tui.backup_screen(win)
-    assert saved and saved[0]["dir"] == "/tmp/novo"
+    assert saved and saved[0]["dir"] == "/tmp/new"
 
 
 def test_backup_screen_invalid_keep_and_timer_failure(monkeypatch):
@@ -1275,10 +1279,10 @@ def test_backup_screen_rolls_back_full_settings(monkeypatch):
         lambda values: saved.append(dict(values)) or dict(values),
     )
     monkeypatch.setattr(tui.backup, "apply_timer", lambda settings=None, quiet=False: 1)
-    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "/tmp/novo")
+    monkeypatch.setattr(tui, "prompt_input", lambda win, label: "/tmp/new")
     win = FakeWin([10, ord("j"), 10, ord("s"), ord("q")])
     tui.backup_screen(win)
-    assert saved[0]["dir"] == "/tmp/novo"
+    assert saved[0]["dir"] == "/tmp/new"
     assert saved[0]["enabled"] is True
     assert saved[-1] == initial
     text = " ".join(str(item) for args in win.texts for item in args)
@@ -1302,7 +1306,7 @@ def test_main_survives_status_errors(monkeypatch):
     def flaky_status():
         calls.append(1)
         if len(calls) == 1:
-            raise RuntimeError("boom no status")
+            raise RuntimeError("boom in status")
         return _main_status()
 
     _init_main(
@@ -1312,7 +1316,7 @@ def test_main_survives_status_errors(monkeypatch):
     )
     tui.main(FakeWin([ord("q")]))
     assert len(calls) == 1
-    assert "boom no status" in seen[0]["error"]
+    assert "boom in status" in seen[0]["error"]
 
 
 class FakePopen:
@@ -1418,9 +1422,9 @@ def test_draw_ui_toast(monkeypatch):
     monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
     monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
     win = StrictWin(size=(30, 100))
-    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [], "salvo")
+    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [], "saved")
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "salvo" in text
+    assert "saved" in text
 
 
 def test_draw_ui_logs_footer(monkeypatch):
@@ -1498,7 +1502,7 @@ def test_draw_ui_size_density_matrix_has_no_overwrites(monkeypatch):
     win = ScreenWin(size=(8, 30))
     tui.draw_ui(
         win,
-        _main_status(error="estado corrompido"),
+        _main_status(error="corrupted state"),
         0,
         {},
         "full",
@@ -1507,7 +1511,7 @@ def test_draw_ui_size_density_matrix_has_no_overwrites(monkeypatch):
     )
     assert not win.overwrites
     win = ScreenWin(size=(8, 30))
-    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [], "salvo")
+    tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [], "saved")
     assert not win.overwrites
 
 
@@ -1670,13 +1674,13 @@ def test_bootstrap_screen_small_error_and_legend(monkeypatch):
     assert "error: boom" in text
     assert not win.overwrites
     monkeypatch.setattr(
-        tui, "_bootstrap_preview", lambda *args: {"error": "erro: boom"}
+        tui, "_bootstrap_preview", lambda *args: {"error": "error: boom"}
     )
     win = ScreenWin(size=(8, 30), keys=[ord("q")])
     tui.bootstrap_screen(win)
     text = "\n".join(win.lines())
     assert "error: boom" in text
-    assert "error: erro:" not in text
+    assert "error: error:" not in text
     win = StrictWin(size=(24, 80), keys=[ord("q")])
     tui.bootstrap_screen(win)
     text = " ".join(str(item) for args in win.texts for item in args)
@@ -1866,7 +1870,7 @@ def test_dashboard_narrow_keeps_percent(monkeypatch):
     monkeypatch.setattr(tui, "TOTAL_PARTS", 100)
     monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
     st = _main_status(
-        part="sid 123456789012345 parte 99",
+        part="sid 123456789012345 part 99",
         tmp="RAM",
         uptime="21h41min",
         done_bytes=100,
@@ -1966,7 +1970,20 @@ def test_confirm_uses_english_suffix(monkeypatch):
     monkeypatch.setattr(tui, "prompt_input", fake_prompt)
     assert tui.confirm(None, "Proceed?") is True
     assert seen == ["Proceed? [y/N]"]
-    for answer, expected in (("s", True), ("sim", True), ("y", True), ("n", False)):
+    for answer, expected in (
+        ("y", True),
+        ("yes", True),
+        ("Y", True),
+        ("YES", True),
+        ("n", False),
+        ("no", False),
+        ("N", False),
+        ("NO", False),
+        ("s", False),
+        ("sim", False),
+        ("não", False),
+        ("nao", False),
+    ):
         monkeypatch.setattr(tui, "prompt_input", lambda win, label, a=answer: a)
         assert tui.confirm(None, "Proceed?") is expected
 

@@ -978,7 +978,7 @@ def prompt_input(win, label):
 
 
 def confirm(win, msg):
-    return prompt_input(win, msg + " [y/N]").lower() in ("s", "sim", "y", "yes")
+    return prompt_input(win, msg + " [y/N]").lower() in ("y", "yes")
 
 
 def choose(win, title, options, density="full"):
@@ -1604,9 +1604,7 @@ def bootstrap_screen(win, density="full"):
                 info.append((f"calculating preview{GLYPHS['ellipsis']}", cp(3)))
             elif preview and preview.get("error"):
                 detail = str(preview["error"]).strip()
-                if detail.lower().startswith("erro:"):
-                    detail = "error:" + detail[5:]
-                elif not detail.lower().startswith("error:"):
+                if not detail.lower().startswith("error:"):
                     detail = f"error: {detail}"
                 info.append((detail, cp(2) | curses.A_BOLD))
             elif preview:

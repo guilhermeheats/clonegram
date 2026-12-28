@@ -78,7 +78,7 @@ def test_auth_paused_rejects_invalid_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "AUTH_PAUSED", str(tmp_path / "auth-paused"))
     (tmp_path / "pause").write_text("", encoding="utf-8")
     (tmp_path / "paused").write_text(str(os.getpid()), encoding="utf-8")
-    for text in ("{invalido", "[]", '{"pid": 1}', '{"pid": 1, "ts": "x"}'):
+    for text in ("{invalid", "[]", '{"pid": 1}', '{"pid": 1, "ts": "x"}'):
         (tmp_path / "auth-paused").write_text(text, encoding="utf-8")
         assert service.auth_paused() == {}
 
@@ -93,7 +93,7 @@ def test_paused_matches_pid(tmp_path, monkeypatch):
     (tmp_path / "paused").write_text("123", encoding="utf-8")
     assert service._paused_matches(123) is True
     assert service._paused_matches(456) is False
-    (tmp_path / "paused").write_text("invalido", encoding="utf-8")
+    (tmp_path / "paused").write_text("invalid", encoding="utf-8")
     assert service._paused_matches(123) is False
 
 
@@ -115,7 +115,7 @@ def test_pid_requires_clonegram_worker_cmdline(tmp_path, monkeypatch):
     ):
         monkeypatch.setattr(service, "_cmdline", lambda value, c=cmdline: c)
         assert service.pid() is None
-    pid_path.write_text("invalido", encoding="utf-8")
+    pid_path.write_text("invalid", encoding="utf-8")
     assert service.pid() is None
 
 
@@ -160,7 +160,7 @@ def test_pause_and_wait_default_uses_pause_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(
         service.time,
         "sleep",
-        lambda _: (_ for _ in ()).throw(AssertionError("não deveria dormir")),
+        lambda _: (_ for _ in ()).throw(AssertionError("should not sleep")),
     )
     with pytest.raises(TimeoutError):
         service.pause_and_wait()
@@ -276,7 +276,7 @@ def test_enable_already_enabled(monkeypatch, capsys):
     )
     assert service.enable(now=True) == 7
     assert calls == []
-    assert "já habilitado" in capsys.readouterr().out
+    assert "already enabled" in capsys.readouterr().out
 
 
 def test_enable_now_and_failure(monkeypatch):
@@ -308,7 +308,7 @@ def test_disable_idempotent_and_now(monkeypatch, capsys):
     )
     assert service.disable() == 0
     assert calls == []
-    assert "já desabilitado" in capsys.readouterr().out
+    assert "already disabled" in capsys.readouterr().out
 
     monkeypatch.setattr(service, "is_enabled", lambda: "enabled")
     assert service.disable(now=True) == 0

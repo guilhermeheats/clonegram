@@ -34,7 +34,7 @@ def read_template(path):
 def escape_value(value, label="value"):
     text = str(value)
     if any(char in text for char in ("\n", "\r", "\0")):
-        raise ValueError(f"{label} contém caractere de controle")
+        raise ValueError(f"{label} contains a control character")
     return text.replace("%", "%%")
 
 
@@ -61,7 +61,7 @@ def render_unit_text(path, repo, base, days=None, python=None):
     text = text.replace("/usr/bin/python3", python_safe)
     if days is not None:
         if "{{DAYS}}" not in text:
-            raise ValueError("template sem {{DAYS}}")
+            raise ValueError("template missing {{DAYS}}")
         text = text.replace("{{DAYS}}", escape_value(days, "days"))
     return text
 
@@ -107,7 +107,7 @@ def remove_units(systemctl, unit_dir, names, timer_unit):
         except FileNotFoundError:
             pass
         except OSError as exc:
-            errors.append(f"remover {name}: {exc}")
+            errors.append(f"remove {name}: {exc}")
     ok, detail = systemctl("daemon-reload")
     if not ok:
         errors.append(f"daemon-reload: {detail}")

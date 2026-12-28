@@ -64,7 +64,7 @@ def _setup(tmp_path, monkeypatch, messages):
 
 def _messages(*sizes):
     sizes = sizes or (3 << 30, 1 << 30)
-    messages = [{"id": 100, "raw": {"Message": "topico"}}]
+    messages = [{"id": 100, "raw": {"Message": "topic"}}]
     for index, size in enumerate(sizes, start=1):
         messages.append(
             {
@@ -193,14 +193,14 @@ def test_export_raw_atomic_preserves_old_on_failure(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(paths, "RAW", str(raw))
 
     def fail(_source, out_path):
-        Path(out_path).write_text("parcial", encoding="utf-8")
-        return SimpleNamespace(returncode=1, stderr="falha")
+        Path(out_path).write_text("partial", encoding="utf-8")
+        return SimpleNamespace(returncode=1, stderr="failure")
 
     monkeypatch.setattr(bootstrap.tdl, "export_chat", fail)
     assert bootstrap._export_raw(999) is False
     assert raw.read_text(encoding="utf-8") == '{"old": true}'
     assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
-    assert "export falhou" in capsys.readouterr().out
+    assert "export failed" in capsys.readouterr().out
 
 
 def test_export_raw_atomic_replaces_on_success(tmp_path, monkeypatch):
@@ -245,7 +245,7 @@ def test_export_raw_rejects_empty_and_invalid_json(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(bootstrap.tdl, "export_chat", empty)
     assert bootstrap._export_raw(999) is False
     assert raw.read_text(encoding="utf-8") == '{"old": true}'
-    assert "export vazio" in capsys.readouterr().out
+    assert "empty export" in capsys.readouterr().out
 
     def invalid(_source, out_path):
         Path(out_path).write_text("{", encoding="utf-8")
@@ -254,7 +254,7 @@ def test_export_raw_rejects_empty_and_invalid_json(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(bootstrap.tdl, "export_chat", invalid)
     assert bootstrap._export_raw(999) is False
     assert raw.read_text(encoding="utf-8") == '{"old": true}'
-    assert "JSON inválido" in capsys.readouterr().out
+    assert "invalid export JSON" in capsys.readouterr().out
 
     for payload in (
         '{"messages": [{"id": 1}',
@@ -269,7 +269,7 @@ def test_export_raw_rejects_empty_and_invalid_json(tmp_path, monkeypatch, capsys
         monkeypatch.setattr(bootstrap.tdl, "export_chat", bad)
         assert bootstrap._export_raw(999) is False
         assert raw.read_text(encoding="utf-8") == '{"old": true}'
-        assert "JSON inválido" in capsys.readouterr().out
+        assert "invalid export JSON" in capsys.readouterr().out
     assert not list(tmp_path.glob(".*full-raw.json.*.tmp"))
 
 
@@ -279,7 +279,7 @@ def test_collect_source_topics_preserves_old_on_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "CHATS", str(chats))
 
     def fail(out_path):
-        Path(out_path).write_text("parcial", encoding="utf-8")
+        Path(out_path).write_text("partial", encoding="utf-8")
         return SimpleNamespace(returncode=1, stderr="")
 
     monkeypatch.setattr(bootstrap.tdl, "chat_ls", fail)
@@ -301,7 +301,7 @@ def test_collect_source_topics_rejects_invalid_and_missing(
 
     monkeypatch.setattr(bootstrap.tdl, "chat_ls", invalid)
     assert bootstrap._collect_source_topics(999) is None
-    assert "chats inválido" in capsys.readouterr().out
+    assert "invalid chats" in capsys.readouterr().out
     assert chats.read_text(encoding="utf-8") == "[]"
 
     for payload in ("null", "{}", "[1]"):
@@ -312,7 +312,7 @@ def test_collect_source_topics_rejects_invalid_and_missing(
 
         monkeypatch.setattr(bootstrap.tdl, "chat_ls", bad_format)
         assert bootstrap._collect_source_topics(999) is None
-        assert "chats inválido" in capsys.readouterr().out
+        assert "invalid chats" in capsys.readouterr().out
         assert chats.read_text(encoding="utf-8") == "[]"
 
     def missing(out_path):
@@ -324,7 +324,7 @@ def test_collect_source_topics_rejects_invalid_and_missing(
 
     monkeypatch.setattr(bootstrap.tdl, "chat_ls", missing)
     assert bootstrap._collect_source_topics(999) is None
-    assert "não encontrada" in capsys.readouterr().out
+    assert "not found" in capsys.readouterr().out
     assert chats.read_text(encoding="utf-8") == "[]"
 
     def no_topics(out_path):
@@ -336,7 +336,7 @@ def test_collect_source_topics_rejects_invalid_and_missing(
 
     monkeypatch.setattr(bootstrap.tdl, "chat_ls", no_topics)
     assert bootstrap._collect_source_topics(999) is None
-    assert "sem tópicos" in capsys.readouterr().out
+    assert "has no topics" in capsys.readouterr().out
     assert chats.read_text(encoding="utf-8") == "[]"
     assert not list(tmp_path.glob(".*chats.json.*.tmp"))
 
@@ -484,7 +484,7 @@ def test_run_generates_signatures_in_single_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(
         bootstrap.signatures,
         "build",
-        lambda *args: (_ for _ in ()).throw(AssertionError("build separado")),
+        lambda *args: (_ for _ in ()).throw(AssertionError("separate build")),
     )
 
     class FakeBot:
@@ -523,7 +523,7 @@ def test_run_builds_missing_signatures_without_rescanning_blocks(tmp_path, monke
     monkeypatch.setattr(
         bootstrap.partition,
         "scan",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("scan inesperado")),
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("unexpected scan")),
     )
 
     class FakeBot:
@@ -564,7 +564,7 @@ def test_run_scans_without_callback_when_signatures_exist(tmp_path, monkeypatch)
     monkeypatch.setattr(
         bootstrap.signatures,
         "build",
-        lambda *args: (_ for _ in ()).throw(AssertionError("build inesperado")),
+        lambda *args: (_ for _ in ()).throw(AssertionError("unexpected build")),
     )
 
     class FakeBot:
@@ -613,7 +613,7 @@ def test_run_force_rewrites_signatures_in_single_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(
         bootstrap.signatures,
         "build",
-        lambda *args: (_ for _ in ()).throw(AssertionError("build separado")),
+        lambda *args: (_ for _ in ()).throw(AssertionError("separate build")),
     )
 
     class FakeBot:
@@ -663,7 +663,7 @@ def test_run_explicit_split_with_missing_sigs_uses_single_scan(tmp_path, monkeyp
     monkeypatch.setattr(
         bootstrap.signatures,
         "build",
-        lambda *args: (_ for _ in ()).throw(AssertionError("build separado")),
+        lambda *args: (_ for _ in ()).throw(AssertionError("separate build")),
     )
 
     class FakeBot:
@@ -718,7 +718,7 @@ def test_content_plan_rejects_invalid_done_payload(tmp_path, monkeypatch):
     (tmp_path / "parts2" / "100" / "001.json").write_text("[]", encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         bootstrap.plan("1GiB", content_aware=True)
-    assert "payload do bloco done" in str(exc.value)
+    assert "done block payload" in str(exc.value)
 
 
 def test_content_run_preserves_done_and_writes_new_parts(tmp_path, monkeypatch):
@@ -761,3 +761,20 @@ def test_content_run_preserves_done_and_writes_new_parts(tmp_path, monkeypatch):
     assert list(state) == ["100:001.json"]
     assert (tmp_path / "parts2" / "100" / "003.json").exists()
     assert calls
+
+
+def test_prompt_split_accepts_only_english(monkeypatch):
+    for answer, expected in (
+        ("", True),
+        ("y", True),
+        ("YeS", True),
+        ("n", False),
+        ("NO", False),
+    ):
+        monkeypatch.setattr("builtins.input", lambda _p, answer=answer: answer)
+        assert bootstrap._prompt_split() is expected
+    for answer in ("s", "sim", "não", "nao", "maybe"):
+        monkeypatch.setattr("builtins.input", lambda _p, answer=answer: answer)
+        with pytest.raises(SystemExit) as exc:
+            bootstrap._prompt_split()
+        assert "invalid answer; use y/yes or n/no" in str(exc.value)

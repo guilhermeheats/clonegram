@@ -7,6 +7,18 @@ Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Translated the project documentation, CLI/core messages, bot alerts, prompts,
+  workflow input description and internal docstrings/comments to English.
+- Prompt answers now accept only `y`/`yes`/`n`/`no` (case-insensitive); legacy
+  `s`/`sim`/`não` aliases and the `erro:` error prefix were removed.
+- Translated machine-readable labels (`missing=`, `extra=`, `pending_blocks=`,
+  `expected=`, `found=`, `intact=`, `deleted=`, `resent=`, `failures=`,
+  `files=`, `summary=`, `removed=`, `freed=`, deep report statuses
+  `ok`/`different`/`error`) and `tune --json` origins
+  (`file`/`environment`/`default`).
+
 ## [2.6.0] - 2026-12-28
 
 ### Added

@@ -22,38 +22,38 @@ def run(sid, assume_yes=False, force=False):
     topics = load_state(paths.TOPICS)
     info = topics.get(str(sid))
     if not info or not info.get("thread_id"):
-        print(f"erro: sid {sid} sem thread no destino")
+        print(f"error: sid {sid} has no thread in destination")
         return 1
 
     title = info.get("title", "")
     thread = info["thread_id"]
-    print(f"tópico: {title}")
-    print(f"sid:    {sid} (thread atual {thread})")
-    print("aviso:  o worker será pausado; o bloco em andamento pode ser refeito")
+    print(f"topic: {title}")
+    print(f"sid:    {sid} (current thread {thread})")
+    print("warning: the worker will be paused; the current block may be redone")
 
     if not assume_yes:
-        answer = input("apagar e recriar o tópico e refazer TODOS os blocos? [s/N] ")
-        if answer.strip().lower() not in ("s", "sim", "y", "yes"):
-            print("cancelado")
+        answer = input("delete and recreate the topic and redo ALL blocks? [y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("canceled")
             return 0
 
     bot = Bot.from_file(_token_file(), config.chat_id())
     deleted = bot.delete_topic(thread)
     if not deleted.get("ok"):
-        print(f"aviso: delete falhou ({deleted.get('description')})")
+        print(f"warning: delete failed ({deleted.get('description')})")
         if not force:
-            print("erro: abortando; use --force para recriar mesmo assim")
+            print("error: aborting; use --force to recreate anyway")
             return 1
 
     created = bot.create_topic(title)
     if not created.get("ok"):
-        print(f"erro: create falhou ({created.get('description')})")
+        print(f"error: create failed ({created.get('description')})")
         if deleted.get("ok"):
             topics.pop(str(sid), None)
             save_state(paths.TOPICS, topics)
             state = load_state(paths.STATE)
             save_state(paths.STATE, remove_sid(state, sid))
-            print("mapping/estado removidos; rode bootstrap para recriar o tópico")
+            print("mapping/state removed; run bootstrap to recreate the topic")
         return 1
 
     new_thread = created["result"]["message_thread_id"]
@@ -70,6 +70,6 @@ def run(sid, assume_yes=False, force=False):
         save_state(paths.TOPICS, old_topics)
         raise
 
-    print(f"tópico novo: {new_thread}")
-    print(f"estado removido: {removed} bloco(s)")
+    print(f"new topic: {new_thread}")
+    print(f"state removed: {removed} block(s)")
     return 0

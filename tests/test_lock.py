@@ -13,7 +13,7 @@ def test_conflict(tmp_path):
         except SystemExit as exc:
             assert exc.code == 75
         else:
-            raise AssertionError("deveria sair com 75")
+            raise AssertionError("should exit with 75")
 
 
 def test_acquire_and_release(tmp_path):

@@ -115,34 +115,38 @@ def _validate_json(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from None
+        raise SystemExit(f"error: invalid JSON in {path}: {exc}") from None
     if not isinstance(data, (dict, list)):
-        raise SystemExit(f"erro: JSON inválido em {path}: tipo inesperado")
+        raise SystemExit(f"error: invalid JSON in {path}: unexpected type")
     return data
 
 
 def _validate_consistency(manifest, state, exists):
     if not isinstance(manifest, list):
-        raise SystemExit("erro: parts2-manifest.json inválido: esperado lista")
+        raise SystemExit("error: invalid parts2-manifest.json: expected list")
     if not isinstance(state, dict):
-        raise SystemExit("erro: forward-state.json inválido: esperado objeto")
+        raise SystemExit("error: invalid forward-state.json: expected object")
     parts = {}
     missing = []
     for entry in manifest:
         if not isinstance(entry, dict):
-            raise SystemExit("erro: parts2-manifest.json inválido: item não é objeto")
+            raise SystemExit(
+                "error: invalid parts2-manifest.json: item is not an object"
+            )
         sid = entry.get("sid")
         name = entry.get("name")
         if sid is None or not isinstance(name, str) or not name:
-            raise SystemExit("erro: parts2-manifest.json inválido: item sem sid/name")
+            raise SystemExit(
+                "error: invalid parts2-manifest.json: item missing sid/name"
+            )
         parts[f"{sid}:{name}"] = entry
         arcname = f"{PARTS_DIR}/{sid}/{name}"
         if not exists(arcname):
             missing.append(arcname)
     if missing:
-        extra = f" (e mais {len(missing) - 5})" if len(missing) > 5 else ""
+        extra = f" (and {len(missing) - 5} more)" if len(missing) > 5 else ""
         raise SystemExit(
-            f"erro: {len(missing)} arquivo(s) de parte ausente(s): "
+            f"error: {len(missing)} missing part file(s): "
             f"{', '.join(missing[:5])}{extra}"
         )
     orphan = []
@@ -156,15 +160,15 @@ def _validate_consistency(manifest, state, exists):
         elif not part_matches(rec, part):
             divergent.append(key)
     if orphan:
-        extra = f" (e mais {len(orphan) - 5})" if len(orphan) > 5 else ""
+        extra = f" (and {len(orphan) - 5} more)" if len(orphan) > 5 else ""
         raise SystemExit(
-            f"erro: estado done sem bloco no manifesto: {len(orphan)}: "
+            f"error: done state without block in manifest: {len(orphan)}: "
             f"{', '.join(sorted(orphan)[:5])}{extra}"
         )
     if divergent:
-        extra = f" (e mais {len(divergent) - 5})" if len(divergent) > 5 else ""
+        extra = f" (and {len(divergent) - 5} more)" if len(divergent) > 5 else ""
         raise SystemExit(
-            f"erro: estado done divergente do manifesto: {len(divergent)}: "
+            f"error: done state divergent from manifest: {len(divergent)}: "
             f"{', '.join(sorted(divergent)[:5])}{extra}"
         )
 
@@ -173,9 +177,9 @@ def _check_source(source, include_raw):
     source = Path(source)
     for name in REQUIRED_FILES:
         if not (source / name).is_file():
-            raise SystemExit(f"erro: arquivo obrigatório ausente: {source / name}")
+            raise SystemExit(f"error: required file missing: {source / name}")
     if not (source / PARTS_DIR).is_dir():
-        raise SystemExit(f"erro: diretório obrigatório ausente: {source / PARTS_DIR}")
+        raise SystemExit(f"error: required directory missing: {source / PARTS_DIR}")
     files = list(REQUIRED_FILES)
     files.extend(name for name in OPTIONAL_FILES if (source / name).is_file())
     if include_raw and (source / RAW_FILE).is_file():
@@ -214,28 +218,28 @@ def _verify_archive(path, files=None):
             for name in ("forward-state.json", "parts2-manifest.json"):
                 member = members.get(name)
                 if member is None or not member.isfile():
-                    raise SystemExit(f"erro: archive sem {name}")
+                    raise SystemExit(f"error: archive missing {name}")
                 content = tar.extractfile(member)
                 if content is None:
-                    raise SystemExit(f"erro: archive sem {name}")
+                    raise SystemExit(f"error: archive missing {name}")
                 try:
                     parsed[name] = json.loads(content.read())
                 except ValueError as exc:
-                    raise SystemExit(f"erro: {name} inválido no archive: {exc}")
+                    raise SystemExit(f"error: invalid {name} in archive: {exc}")
             _validate_consistency(
                 parsed["parts2-manifest.json"],
                 parsed["forward-state.json"],
                 lambda name: name in members and members[name].isfile(),
             )
     except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
-        raise SystemExit(f"erro: archive inválido: {exc}") from None
+        raise SystemExit(f"error: invalid archive: {exc}") from None
     if not any(name.startswith("parts2/") for name in names):
-        raise SystemExit("erro: archive sem parts2")
+        raise SystemExit("error: archive missing parts2")
     bad = [name for name in names if _forbidden(name)]
     if bad:
-        raise SystemExit(f"erro: arquivo proibido no backup: {bad[:3]}")
+        raise SystemExit(f"error: forbidden file in backup: {bad[:3]}")
     if files is not None and RAW_FILE not in names and RAW_FILE in files:
-        raise SystemExit("erro: full-raw ausente no archive")
+        raise SystemExit("error: full-raw missing in archive")
 
 
 def _sha256_file(path):
@@ -252,7 +256,7 @@ def verify(name=None, settings=None):
     if name:
         archives = [dest / name]
         if not ARCHIVE_RE.match(name) or not archives[0].is_file():
-            print(f"erro: backup não encontrado: {name}", file=sys.stderr)
+            print(f"error: backup not found: {name}", file=sys.stderr)
             return 1
     else:
         archives = sorted(
@@ -261,23 +265,23 @@ def verify(name=None, settings=None):
             if ARCHIVE_RE.match(path.name)
         )
         if not archives:
-            print("nenhum backup")
+            print("no backups")
             return 0
     failed = 0
     for path in archives:
         try:
             sha_file = Path(str(path) + ".sha256")
             if not sha_file.is_file():
-                raise SystemExit("arquivo .sha256 ausente")
+                raise SystemExit("missing .sha256 file")
             expected = sha_file.read_text(encoding="utf-8").split()[0]
             actual = _sha256_file(path)
             if expected != actual:
-                raise SystemExit("sha256 não confere")
+                raise SystemExit("sha256 mismatch")
             _verify_archive(path)
             print(f"ok: {path.name}")
         except (SystemExit, OSError, ValueError, IndexError) as exc:
             failed += 1
-            print(f"erro: {path.name}: {exc}", file=sys.stderr)
+            print(f"error: {path.name}: {exc}", file=sys.stderr)
     return 0 if failed == 0 else 1
 
 
@@ -304,17 +308,17 @@ def _lock(dest):
     try:
         fh = open(path, "a", encoding="utf-8")
     except OSError as exc:
-        raise SystemExit(f"erro: não foi possível abrir lock: {exc}") from None
+        raise SystemExit(f"error: could not open lock: {exc}") from None
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         fh.close()
-        raise SystemExit("erro: outro backup em execução") from None
+        raise SystemExit("error: another backup is running") from None
     except OSError as exc:
         fh.close()
         if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
-            raise SystemExit("erro: outro backup em execução") from None
-        raise SystemExit(f"erro: lock do backup: {exc}") from None
+            raise SystemExit("error: another backup is running") from None
+        raise SystemExit(f"error: backup lock: {exc}") from None
     try:
         yield
     finally:
@@ -389,32 +393,32 @@ def _create_backup(dest, source, files, keep, now=None):
 def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
     settings = _normalize(settings or load_settings())
     if scheduled and not settings["enabled"]:
-        print("backup automático desabilitado")
+        print("automatic backup disabled")
         return 0
     source = Path(source or paths.BASE).resolve()
     files = _check_source(source, settings["include_raw"])
     dest = Path(settings["dir"]).resolve()
     if dest == source or source in dest.parents:
-        raise SystemExit("erro: destino não pode ficar dentro da origem")
+        raise SystemExit("error: destination cannot be inside source")
     if dry_run:
-        print(f"destino: {dest}")
-        print(f"manter: {settings['keep']} backups")
-        print("arquivos:")
+        print(f"destination: {dest}")
+        print(f"keep: {settings['keep']} backups")
+        print("files:")
         for path, arcname in _archive_paths(source, files):
             print(f"  {arcname}")
-        print("excluídos: segredos/config, logs, tmp, .git")
+        print("excluded: secrets/config, logs, tmp, .git")
         return 0
 
     if dest.exists():
         if not dest.is_dir():
-            print(f"erro: destino não é diretório: {dest}", file=sys.stderr)
+            print(f"error: destination is not a directory: {dest}", file=sys.stderr)
             return 1
     else:
         try:
             dest.mkdir(parents=True, exist_ok=True)
             os.chmod(dest, 0o700)
         except OSError as exc:
-            print(f"erro: destino inválido: {exc}", file=sys.stderr)
+            print(f"error: invalid destination: {exc}", file=sys.stderr)
             return 1
     try:
         with _lock(dest):
@@ -424,13 +428,13 @@ def run(settings=None, dry_run=False, source=None, scheduled=False, now=None):
     except SystemExit:
         raise
     except Exception as exc:
-        print(f"erro: backup falhou: {exc}", file=sys.stderr)
+        print(f"error: backup failed: {exc}", file=sys.stderr)
         return 1
     print(f"backup: {final}")
     print(f"sha256: {digest}")
-    print(f"tamanho: {final.stat().st_size / 1024**2:.1f} MiB")
+    print(f"size: {final.stat().st_size / 1024**2:.1f} MiB")
     if removed:
-        print("removidos: " + ", ".join(removed))
+        print("removed: " + ", ".join(removed))
     return 0
 
 
@@ -491,17 +495,17 @@ def status():
     settings = load_settings()
     items = list_backups(settings)
     last = items[0] if items else None
-    print(f"dir:       {settings['dir']}")
-    print(f"automático: {'sim' if settings['enabled'] else 'não'}")
-    print(f"retenção:  {settings['keep']} backups")
-    print(f"full-raw:  {'sim' if settings['include_raw'] else 'não'}")
-    print(f"timer:     {timer_state()}")
+    print(f"dir:        {settings['dir']}")
+    print(f"automatic:  {'yes' if settings['enabled'] else 'no'}")
+    print(f"retention:  {settings['keep']} backups")
+    print(f"full-raw:   {'yes' if settings['include_raw'] else 'no'}")
+    print(f"timer:      {timer_state()}")
     if last:
         stamp = datetime.fromtimestamp(last["mtime"]).strftime("%Y-%m-%d %H:%M")
-        print(f"último:    {last['name']} ({last['size'] / 1024**2:.1f} MiB, {stamp})")
+        print(f"last:       {last['name']} ({last['size'] / 1024**2:.1f} MiB, {stamp})")
     else:
-        print("último:    nenhum")
-    print(f"backups:   {len(items)}")
+        print("last:       none")
+    print(f"backups:    {len(items)}")
     return 0
 
 
@@ -521,13 +525,13 @@ def install_timer(quiet=False):
             paths.BASE,
         )
     except (OSError, ValueError) as exc:
-        _say(f"erro: instalar unit: {exc}", quiet, err=True)
+        _say(f"error: install unit: {exc}", quiet, err=True)
         return 1
     ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-backup.timer")
     if not ok:
-        _say(f"erro: {detail}", quiet, err=True)
+        _say(f"error: {detail}", quiet, err=True)
         return 1
-    _say("timer de backup instalado e habilitado", quiet)
+    _say("backup timer installed and enabled", quiet)
     return 0
 
 
@@ -540,9 +544,9 @@ def uninstall_timer(quiet=False):
     )
     if errors:
         for error in errors:
-            _say(f"erro: {error}", quiet, err=True)
+            _say(f"error: {error}", quiet, err=True)
         return 1
-    _say("timer de backup removido", quiet)
+    _say("backup timer removed", quiet)
     return 0
 
 
@@ -580,17 +584,17 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
     interactive = sys.stdin.isatty() and not assume_yes
     if dir is None:
         if interactive:
-            raw = input(f"Destino do backup [{current['dir']}]: ").strip()
+            raw = input(f"Backup destination [{current['dir']}]: ").strip()
             dir = raw or current["dir"]
         else:
             dir = current["dir"]
     if enabled is None:
         if interactive:
-            default = "s" if current["enabled"] else "N"
-            raw = input(f"Ativar backup automático? [{default}] ").strip().lower()
-            if raw in ("s", "sim", "y", "yes"):
+            default = "Y" if current["enabled"] else "N"
+            raw = input(f"Enable automatic backup? [{default}] ").strip().lower()
+            if raw in ("y", "yes"):
                 enabled = True
-            elif raw in ("n", "nao", "não", "no"):
+            elif raw in ("n", "no"):
                 enabled = False
             else:
                 enabled = current["enabled"]
@@ -598,17 +602,17 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
             enabled = current["enabled"]
     if keep is None:
         if interactive:
-            raw = input(f"Manter quantos backups? [{current['keep']}]: ").strip()
+            raw = input(f"How many backups to keep? [{current['keep']}]: ").strip()
             keep = _int(raw, current["keep"]) if raw else current["keep"]
         else:
             keep = current["keep"]
     if include_raw is None:
         if interactive:
-            default = "S" if current["include_raw"] else "n"
-            raw = input(f"Incluir full-raw.json? [{default}] ").strip().lower()
-            if raw in ("s", "sim", "y", "yes"):
+            default = "Y" if current["include_raw"] else "n"
+            raw = input(f"Include full-raw.json? [{default}] ").strip().lower()
+            if raw in ("y", "yes"):
                 include_raw = True
-            elif raw in ("n", "nao", "não", "no"):
+            elif raw in ("n", "no"):
                 include_raw = False
             else:
                 include_raw = current["include_raw"]
@@ -623,10 +627,10 @@ def setup(dir=None, enabled=None, keep=None, include_raw=None, assume_yes=False)
         }
     )
     print(
-        f"backup: dir={settings['dir']} automático="
-        f"{'sim' if settings['enabled'] else 'não'} "
+        f"backup: dir={settings['dir']} automatic="
+        f"{'yes' if settings['enabled'] else 'no'} "
         f"keep={settings['keep']} full-raw="
-        f"{'sim' if settings['include_raw'] else 'não'}"
+        f"{'yes' if settings['include_raw'] else 'no'}"
     )
     return rc
 
@@ -635,5 +639,5 @@ def set_enabled(value):
     _, rc = save_with_timer({"enabled": bool(value)})
     if rc != 0:
         return rc
-    print(f"backup automático: {'habilitado' if value else 'desabilitado'}")
+    print(f"automatic backup: {'enabled' if value else 'disabled'}")
     return 0
