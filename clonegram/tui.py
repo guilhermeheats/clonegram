@@ -44,34 +44,55 @@ PAUSING_COMMANDS = {
 TABS = [
     ("Dashboard", "dashboard"),
     ("Worker", "worker"),
-    ("Sistema", "system"),
-    ("Ajustes", "settings"),
-    ("Manutenção", "maintenance"),
+    ("System", "system"),
+    ("Settings", "settings"),
+    ("Maintenance", "maintenance"),
     ("Logs", "logs"),
 ]
 
 TAB_ACTIONS = {
     "worker": [
-        ("Iniciar worker", "start"),
-        ("Parar worker", "stop"),
-        ("Pausar worker", "pause"),
-        ("Retomar worker", "resume"),
+        ("Start worker", "start"),
+        ("Stop worker", "stop"),
+        ("Pause worker", "pause"),
+        ("Resume worker", "resume"),
     ],
     "system": [
         ("Deploy (runtime/temp)", "deploy"),
     ],
     "settings": [
         ("Performance (upload)", "perf"),
-        ("Bootstrap / blocos", "bootstrap"),
+        ("Bootstrap / blocks", "bootstrap"),
         ("Backup", "backup"),
     ],
     "maintenance": [
-        ("Verificar tópico", "verify"),
-        ("Reparar tópico", "repair"),
+        ("Verify topic", "verify"),
+        ("Repair topic", "repair"),
         ("Deep-verify (SHA-256)", "deep"),
-        ("Resetar tópico", "reset"),
+        ("Reset topic", "reset"),
     ],
 }
+
+BOOT_LABELS_EN = {
+    "enabled": "enabled",
+    "enabled-runtime": "enabled (runtime)",
+    "disabled": "disabled",
+    "masked": "masked",
+    "masked-runtime": "masked (runtime)",
+    "static": "static",
+    "not-found": "not found",
+    "unknown": "?",
+}
+
+DEPLOY_MODE_LABELS_EN = {
+    "auto": "hybrid (RAM when it fits, else disk)",
+    "tmpfs": "tmpfs (RAM, fails if it doesn't fit)",
+    "disk": "disk",
+}
+
+
+def boot_label_en(state):
+    return BOOT_LABELS_EN.get(state, state)
 
 
 def detect_glyphs():
@@ -179,14 +200,14 @@ def get_status():
         st = collect_status()
     except (SystemExit, Exception) as exc:
         return _error_status(str(exc) or exc.__class__.__name__)
-    part = f"sid {st['sid']} parte {st['part']}" if st["sid"] else ""
+    part = f"sid {st['sid']} part {st['part']}" if st["sid"] else ""
     return {
         "running": st["running"],
         "paused": st.get("paused", False),
         "pid": st["pid"],
         "uptime": st["uptime"],
         "part": part,
-        "tmp": {"ram": "RAM", "disk": "disco"}.get(st["tmp"], st["tmp"]),
+        "tmp": {"ram": "RAM", "disk": "disk"}.get(st["tmp"], st["tmp"]),
         "block_percent": st.get("block_percent"),
         "block_overall_percent": st.get("block_overall_percent"),
         "block_items_done": st.get("block_items_done"),
@@ -392,14 +413,40 @@ def draw_tabs(win, active, y, w):
 def worker_state(st):
     state = st.get("worker_state", "")
     if not st["running"] and state == "complete":
-        return "CONCLUÍDO", cp(1) | curses.A_BOLD, GLYPHS["stop"]
+        return "COMPLETE", cp(1) | curses.A_BOLD, GLYPHS["stop"]
     if not st["running"] and state == "failed_exhausted":
-        return "BLOQUEADO", cp(2) | curses.A_BOLD, GLYPHS["pause"]
+        return "BLOCKED", cp(2) | curses.A_BOLD, GLYPHS["pause"]
     if st["running"] and st.get("paused"):
-        return "PAUSADO", cp(3) | curses.A_BOLD, GLYPHS["pause"]
+        return "PAUSED", cp(3) | curses.A_BOLD, GLYPHS["pause"]
     if st["running"]:
-        return "RODANDO", cp(1) | curses.A_BOLD, GLYPHS["run"]
-    return "PARADO", cp(2) | curses.A_BOLD, GLYPHS["stop"]
+        return "RUNNING", cp(1) | curses.A_BOLD, GLYPHS["run"]
+    return "STOPPED", cp(2) | curses.A_BOLD, GLYPHS["stop"]
+
+
+def is_essential(density):
+    return density == "essential"
+
+
+def log_page_height(content_h, density):
+    if is_essential(density):
+        return max(1, content_h)
+    return max(1, content_h - 2)
+
+
+def action_list_layout(y, content_h, density):
+    if is_essential(density):
+        return y, max(0, content_h), 2
+    return y + 1, max(0, content_h - 2), 3
+
+
+def system_actions_layout(y, content_h, density):
+    if is_essential(density):
+        if content_h > 3:
+            return y + 3, content_h - 3
+        return None, 0
+    if content_h > 8:
+        return y + 8, content_h - 9
+    return None, 0
 
 
 def format_eta(hours):
@@ -412,9 +459,11 @@ def format_eta(hours):
 
 def draw_dashboard(win, st, density, y, h, w):
     status, attr, glyph = worker_state(st)
-    uptime = f" há {st['uptime']}" if st.get("uptime") else ""
+    uptime = f" for {st['uptime']}" if st.get("uptime") else ""
     error = st.get("error", "")
     limit = y + h - (1 if error else 0)
+    essential = is_essential(density)
+    sep = GLYPHS["sep"]
 
     def put(row, text, row_attr=0):
         if row < limit:
@@ -442,38 +491,42 @@ def draw_dashboard(win, st, density, y, h, w):
         pct_on_part = True
 
     part = st["part"] or "-"
-    tmp = f" {GLYPHS['sep']} {st['tmp']}" if st["tmp"] else ""
+    tmp = f" {sep} {st['tmp']}" if st["tmp"] else ""
     if pct_on_part:
-        part_line = f"Parte   {pct_text}  {part}{tmp}"
+        part_line = f"Part    {pct_text}  {part}{tmp}"
     else:
-        part_line = f"Parte   {part}{tmp}"
+        part_line = f"Part    {part}{tmp}"
     put(y + 1, part_line)
 
     row = y + 2
     block_pct = st.get("block_percent")
-    min_height = 4 if density != "full" else 5 + (1 if w < 60 else 0)
+    min_height = 4 if essential else 5 + (1 if w < 60 else 0)
     if block_pct is not None and h >= min_height:
         bar_width = max(8, min(20, w - 34))
         overall = st.get("block_overall_percent")
         shown_pct = overall if overall is not None else block_pct
-        line = f"Bloco   {progress.bar(shown_pct, bar_width)} {shown_pct:5.1f}%"
-        sep = GLYPHS["sep"]
-        if st.get("block_current_item") and st.get("block_items_total"):
-            line += f" {sep} item {st['block_current_item']}/{st['block_items_total']}"
-        if st.get("block_eta"):
-            line += f" {sep} ~{st['block_eta']}"
-        if st.get("block_speed"):
-            line += f" {sep} {st['block_speed']}"
-        extra_block = [
-            value for value in (st.get("block_bytes"), st.get("block_elapsed")) if value
-        ]
-        if extra_block:
-            line += f" {sep} " + " / ".join(extra_block)
+        line = f"Block   {progress.bar(shown_pct, bar_width)} {shown_pct:5.1f}%"
+        if not essential:
+            if st.get("block_current_item") and st.get("block_items_total"):
+                line += (
+                    f" {sep} item {st['block_current_item']}/{st['block_items_total']}"
+                )
+            if st.get("block_eta"):
+                line += f" {sep} ~{st['block_eta']}"
+            if st.get("block_speed"):
+                line += f" {sep} {st['block_speed']}"
+            extra_block = [
+                value
+                for value in (st.get("block_bytes"), st.get("block_elapsed"))
+                if value
+            ]
+            if extra_block:
+                line += f" {sep} " + " / ".join(extra_block)
         put(row, line, cp(4))
         row += 1
 
-    if density == "full":
-        put(row, f"Taxa    {st['rate']:.2f} MB/s (últimos 10)")
+    if not essential:
+        put(row, f"Rate    {st['rate']:.2f} MB/s (last 10)")
         eta = f"ETA     {format_eta(st['eta'])}"
         offset = 0
         if w >= 60:
@@ -482,43 +535,46 @@ def draw_dashboard(win, st, density, y, h, w):
         else:
             put(row + 1, eta)
             offset = 1
-        boot = service.boot_label(st.get("boot", "unknown"))
+        boot = boot_label_en(st.get("boot", "unknown"))
         linger = (
             "ON" if st.get("linger") else "OFF" if st.get("linger") is False else "?"
         )
-        sep = GLYPHS["sep"]
         line = (
-            f"Falhas  {st['failed']} {sep} Upload {st['tune'] or '-'} {sep} "
+            f"Failures  {st['failed']} {sep} Upload {st['tune'] or '-'} {sep} "
             f"Boot {boot} {sep} Linger {linger}"
         )
         put(row + 1 + offset, line, cp(2) if st["failed"] else 0)
         tail_y = row + 3 + offset
+        if h > tail_y - y + 1:
+            if tail_y - 1 < limit:
+                safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
+            room = max(0, h - (tail_y - y) - 1 - (1 if error else 0))
+            for i, line in enumerate(st["tail"][:room]):
+                if tail_y + i < limit:
+                    safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
     else:
-        put(row, f"Falhas  {st['failed']}", cp(2) if st["failed"] else 0)
-        tail_y = row + 2
+        put(row, f"Failures  {st['failed']}", cp(2) if st["failed"] else 0)
 
-    if h > tail_y - y + 1:
-        if tail_y - 1 < limit:
-            safe_hline(win, tail_y - 1, 1, curses.ACS_HLINE, w - 2)
-        room = max(0, h - (tail_y - y) - 1 - (1 if error else 0))
-        for i, line in enumerate(st["tail"][:room]):
-            if tail_y + i < limit:
-                safe_addstr(win, tail_y + i, 2, line, curses.A_DIM)
     if error and h > 0:
-        safe_addstr(win, y + h - 1, 2, f"ERRO: {error}", cp(2) | curses.A_BOLD)
+        safe_addstr(win, y + h - 1, 2, f"ERROR: {error}", cp(2) | curses.A_BOLD)
 
 
-def draw_actions(win, title, actions, sel, y, h, w):
-    if h < 3:
+def draw_actions(win, title, actions, sel, y, h, w, density="full"):
+    top, visible_h, text_x = action_list_layout(y, h, density)
+    if not is_essential(density):
+        if h < 3:
+            return
+        box(win, y, 1, h, w - 2, title)
+    elif visible_h <= 0:
         return
-    box(win, y, 1, h, w - 2, title)
-    start, visible = action_window(sel, h - 2, len(actions))
+    start, visible = action_window(sel, visible_h, len(actions))
+    max_len = max(0, w - (4 if is_essential(density) else 5))
     for i in range(visible):
         idx = start + i
         label = actions[idx][0]
         text = f" {GLYPHS['arrow']} {label} " if idx == sel else f"   {label} "
         attr = curses.A_REVERSE if idx == sel else 0
-        safe_addstr(win, y + 1 + i, 3, text[: max(0, w - 5)], attr)
+        safe_addstr(win, top + i, text_x, text[:max_len], attr)
 
 
 def system_state(st):
@@ -531,11 +587,25 @@ def system_state(st):
     }
 
 
-def draw_system(win, st, actions, sel, y, h, w):
+def draw_system(win, st, actions, sel, y, h, w, density="full"):
+    if is_essential(density):
+        if h < 1:
+            return
+        for i, (label, value) in enumerate(service_lines(system_state(st))):
+            if i >= h:
+                break
+            text = f"{label:<9} {value}"
+            safe_addstr(win, y + i, 2, text[: max(0, w - 4)])
+        top, visible_h = system_actions_layout(y, h, density)
+        if top is not None and visible_h > 0:
+            draw_actions(
+                win, "Actions", actions, sel, top, visible_h, w, density=density
+            )
+        return
     if h < 4:
         return
     box_h = min(7, h)
-    box(win, y, 1, box_h, w - 2, "Sistema")
+    box(win, y, 1, box_h, w - 2, "System")
     for i, (label, value) in enumerate(service_lines(system_state(st))):
         if y + 1 + i >= y + box_h - 1:
             break
@@ -544,15 +614,14 @@ def draw_system(win, st, actions, sel, y, h, w):
     hint_y = min(y + 5, y + box_h - 2)
     if hint_y > y + 3:
         hint = (
-            f"s iniciar/parar {GLYPHS['sep']} b boot on/off "
-            f"{GLYPHS['sep']} Enter deploy"
+            f"s start/stop {GLYPHS['sep']} b boot on/off {GLYPHS['sep']} Enter deploy"
         )
         safe_addstr(win, hint_y, 3, hint[: max(0, w - 5)], curses.A_DIM)
     if h > 8:
-        draw_actions(win, "Ações", actions, sel, y + 7, h - 7, w)
+        draw_actions(win, "Actions", actions, sel, y + 7, h - 7, w, density=density)
 
 
-def mouse_target(tab, sels, win, my, mx):
+def mouse_target(tab, sels, win, my, mx, density="full"):
     h, w = screen_size(win)
     spec = tab_layout(h)
     if spec["tabs"] and my == spec["tabs"]:
@@ -566,11 +635,11 @@ def mouse_target(tab, sels, win, my, mx):
         return None
     actions = TAB_ACTIONS[tab_key]
     if tab_key == "system":
-        top = y + 8
-        visible_h = content_h - 9
+        top, visible_h = system_actions_layout(y, content_h, density)
+        if top is None:
+            return None
     else:
-        top = y + 1
-        visible_h = content_h - 2
+        top, visible_h, _text_x = action_list_layout(y, content_h, density)
     if visible_h <= 0:
         return None
     start, visible = action_window(sels.get(tab_key, 0), visible_h, len(actions))
@@ -630,14 +699,30 @@ def find_matches(lines, term):
     return [i for i, line in enumerate(lines) if term in line.lower()]
 
 
-def draw_logs(win, lines, top, y, h, w, search="", current=None, empty_message=""):
-    if h < 3:
-        return
-    box(win, y, 1, h, w - 2, "Log")
+def draw_logs(
+    win, lines, top, y, h, w, search="", current=None, empty_message="", density="full"
+):
+    essential = is_essential(density)
+    if essential:
+        if h < 1:
+            return
+        lines_y = y
+        visible = max(0, h)
+        marker_x = 1
+        line_x = 2
+        max_text = max(0, w - 4)
+    else:
+        if h < 3:
+            return
+        box(win, y, 1, h, w - 2, "Log")
+        lines_y = y + 1
+        visible = max(0, h - 2)
+        marker_x = 2
+        line_x = 3
+        max_text = max(0, w - 5)
     if not lines:
-        safe_addstr(win, y + 1, 3, empty_message or "no log lines", cp(3))
+        safe_addstr(win, lines_y, line_x, empty_message or "no log lines", cp(3))
         return
-    visible = max(0, h - 2)
     top = clamp_log_top(top, len(lines), visible)
     needle = (search or "").casefold()
     for i, line in enumerate(lines[top : top + visible]):
@@ -646,8 +731,8 @@ def draw_logs(win, lines, top, y, h, w, search="", current=None, empty_message="
         if needle and needle in line.casefold():
             attr = curses.A_REVERSE if i + top == current else cp(3) | curses.A_BOLD
         marker = {"error": "!", "warn": "~"}.get(line_severity, " ")
-        safe_addstr(win, y + 1 + i, 2, marker, attr)
-        safe_addstr(win, y + 1 + i, 3, line[: max(0, w - 5)], attr)
+        safe_addstr(win, lines_y + i, marker_x, marker, attr)
+        safe_addstr(win, lines_y + i, line_x, line[:max_text], attr)
 
 
 HELP_TAB_LINES = {
@@ -666,6 +751,7 @@ HELP_TAB_LINES = {
 
 def help_lines(tab_key):
     return list(HELP_TAB_LINES.get(tab_key, [])) + [
+        "d density switch (full/essential)",
         "Tab/Shift+Tab/1..6 switch tabs",
         "q quit   ? close help",
     ]
@@ -703,15 +789,17 @@ def help_overlay(win, tab_key):
 def footer(tab_key, density):
     if tab_key == "dashboard":
         return (
-            f" d densidade ({density})  t tema ({THEME})  l logs  r reload  "
-            "? help  q sair "
+            f" d density ({density})  t theme ({THEME})  l logs  r reload  "
+            "? help  q quit "
         )
     if tab_key == "system":
         return (
             f" {GLYPHS['updown']} select  Enter deploy  s start/stop  "
-            "b boot  ? help  q sair "
+            "b boot  d density  ? help  q quit "
         )
-    return f" {GLYPHS['updown']} navegar  Enter executar  Tab abas  ? help  q sair "
+    return (
+        f" {GLYPHS['updown']} select  Enter run  d density  Tab tabs  ? help  q quit "
+    )
 
 
 def draw_ui(
@@ -735,14 +823,18 @@ def draw_ui(
         return
     status, _, _ = worker_state(st)
     linger = "on" if st.get("linger") else "off" if st.get("linger") is False else "?"
-    header(
-        win,
-        f"CloneGram v{VERSION}  {GLYPHS['sep']}  {status.lower()}  {GLYPHS['sep']}  "
-        f"boot {service.boot_label(st.get('boot', 'unknown'))}  "
-        f"{GLYPHS['sep']}  linger {linger}",
-    )
+    sep = GLYPHS["sep"]
+    if is_essential(density):
+        header(win, f"CloneGram v{VERSION}  {sep}  {status.lower()}")
+    else:
+        boot = boot_label_en(st.get("boot", "unknown"))
+        header(
+            win,
+            f"CloneGram v{VERSION}  {sep}  {status.lower()}  {sep}  "
+            f"boot {boot}  {sep}  linger {linger}",
+        )
     if h < 3:
-        safe_addstr(win, h - 1, 0, " q sair ", curses.A_REVERSE)
+        safe_addstr(win, h - 1, 0, " q quit ", curses.A_REVERSE)
         win.refresh()
         return
 
@@ -754,7 +846,7 @@ def draw_ui(
     if tab_key == "dashboard":
         draw_dashboard(win, st, density, y, content_h, w)
     elif tab_key == "logs":
-        page = max(1, content_h - 2)
+        page = log_page_height(content_h, density)
         log_top = clamp_log_top(log_top, len(lines), page)
         draw_logs(
             win,
@@ -766,10 +858,18 @@ def draw_ui(
             search=search,
             current=current_match,
             empty_message=empty_message,
+            density=density,
         )
     elif tab_key == "system":
         draw_system(
-            win, st, TAB_ACTIONS["system"], sels.get("system", 0), y, content_h, w
+            win,
+            st,
+            TAB_ACTIONS["system"],
+            sels.get("system", 0),
+            y,
+            content_h,
+            w,
+            density=density,
         )
     else:
         draw_actions(
@@ -780,6 +880,7 @@ def draw_ui(
             y,
             content_h,
             w,
+            density=density,
         )
 
     if toast:
@@ -787,7 +888,7 @@ def draw_ui(
         attr = cp(3) | curses.A_REVERSE
     elif tab_key == "logs":
         compact = w < 45
-        page = max(1, content_h - 2)
+        page = log_page_height(content_h, density)
         log_top = clamp_log_top(log_top, len(lines), page)
         start = min(log_top + 1, len(lines)) if lines else 0
         end = min(log_top + page, len(lines))
@@ -806,29 +907,28 @@ def draw_ui(
                     pos = search_matches.index(current_match) + 1
                 except ValueError:
                     pos = 0
-            sep = GLYPHS["sep"]
             if compact:
                 text = f" /{search} ? help q "
             else:
                 text = (
-                    f" busca: {search} ({pos}/{total}){suffix} {sep} n/N {sep} "
-                    f"Esc limpa {sep} ? help {sep} q sair "
+                    f" search: {search} ({pos}/{total}){suffix} {sep} n/N {sep} "
+                    f"Esc clear {sep} d density {sep} ? help {sep} q quit "
                 )
         else:
-            sep = GLYPHS["sep"]
             if compact:
                 text = f" {start}-{end}/{len(lines)}{suffix} ? help q "
             else:
                 text = (
                     f" {start}-{end}/{len(lines)}{suffix} {sep} "
-                    f"{GLYPHS['updown']} rolar {sep} g/G {sep} / busca {sep} "
-                    f"e/w filtro {sep} f follow {sep} r {sep} ? help {sep} q sair "
+                    f"{GLYPHS['updown']} scroll {sep} g/G {sep} / search {sep} "
+                    f"e/w filter {sep} f follow {sep} r {sep} d density {sep} "
+                    "? help {sep} q quit "
                 )
         attr = curses.A_REVERSE
     else:
         text = footer(tab_key, density)
         if w < 45:
-            text = " ? help  q sair "
+            text = " ? help  q quit "
         attr = curses.A_REVERSE
     safe_addstr(win, h - 1, 0, text, attr)
     win.refresh()
@@ -878,10 +978,10 @@ def prompt_input(win, label):
 
 
 def confirm(win, msg):
-    return prompt_input(win, msg + " [s/N]").lower() in ("s", "sim", "y", "yes")
+    return prompt_input(win, msg + " [y/N]").lower() in ("s", "sim", "y", "yes")
 
 
-def choose(win, title, options):
+def choose(win, title, options, density="full"):
     sel = 0
     win.timeout(-1)
     try:
@@ -889,12 +989,13 @@ def choose(win, title, options):
             win.erase()
             screen_header(win, title)
             h, w = screen_size(win)
-            visible = max(0, h - 3)
+            top = 1 if is_essential(density) else 2
+            visible = max(0, h - 1 - top)
             start, shown = action_window(sel, visible, len(options))
             for i in range(shown):
                 idx = start + i
                 label = options[idx][1]
-                y = 2 + i
+                y = top + i
                 text = f" {label} "[: max(0, w - 2)].ljust(max(0, w - 2))
                 attr = curses.A_REVERSE if idx == sel else 0
                 safe_addstr(win, y, 0, text, attr)
@@ -902,7 +1003,7 @@ def choose(win, title, options):
                 win,
                 h - 1,
                 0,
-                f" {GLYPHS['updown']} Enter   q cancela ",
+                f" {GLYPHS['updown']} Enter   q cancel ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -919,10 +1020,13 @@ def choose(win, title, options):
         win.timeout(1000)
 
 
-def action_layout(h):
+def action_layout(h, density="full"):
     footer_y = max(0, h - 1)
     status_y = h - 2 if h >= 3 else None
-    start = 2 if h >= 4 else 1
+    if is_essential(density):
+        start = 1 if h >= 3 else 0
+    else:
+        start = 2 if h >= 4 else 1
     if status_y is None or status_y <= start:
         maxl = 0
     else:
@@ -930,7 +1034,7 @@ def action_layout(h):
     return start, maxl, status_y, footer_y
 
 
-def run_action(win, title, argv):
+def run_action(win, title, argv, density="full"):
     was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     win.timeout(200)
     try:
@@ -946,13 +1050,13 @@ def run_action(win, title, argv):
         win.erase()
         screen_header(win, title)
         h, w = screen_size(win)
-        start, maxl, status_y, footer_y = action_layout(h)
-        error_text = f"erro ao executar: {e}"
+        start, maxl, status_y, footer_y = action_layout(h, density)
+        error_text = f"error: failed to run: {e}"
         if maxl:
             safe_addstr(win, start, 1, error_text)
         elif status_y is not None:
             safe_addstr(win, status_y, 1, error_text)
-        safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
+        safe_addstr(win, footer_y, 0, " enter to return ", curses.A_REVERSE)
         win.timeout(-1)
         win.getch()
         win.timeout(1000)
@@ -992,7 +1096,7 @@ def run_action(win, title, argv):
         win.erase()
         screen_header(win, title)
         h, w = screen_size(win)
-        start, maxl, status_y, footer_y = action_layout(h)
+        start, maxl, status_y, footer_y = action_layout(h, density)
         for i, line in enumerate(list(lines)[-maxl:] if maxl else []):
             safe_addstr(win, start + i, 1, line)
         if status_y is not None:
@@ -1000,13 +1104,13 @@ def run_action(win, title, argv):
                 win,
                 status_y,
                 1,
-                f"tempo: {int(time.time() - started)}s   (Ctrl+C cancela)",
+                f"time: {int(time.time() - started)}s   (Ctrl+C cancels)",
             )
         safe_addstr(
             win,
             footer_y,
             0,
-            " executando... " if proc.poll() is None else " enter para voltar ",
+            " running... " if proc.poll() is None else " enter to return ",
             curses.A_REVERSE,
         )
         win.refresh()
@@ -1045,14 +1149,14 @@ def run_action(win, title, argv):
     win.erase()
     screen_header(win, title)
     h, w = screen_size(win)
-    start, maxl, status_y, footer_y = action_layout(h)
+    start, maxl, status_y, footer_y = action_layout(h, density)
     for i, line in enumerate(list(lines)[-maxl:] if maxl else []):
         safe_addstr(win, start + i, 1, line)
     exit_code = proc.returncode if proc.returncode is not None else "?"
-    msg = "cancelado" if canceled else f"concluído (exit {exit_code})"
+    msg = "canceled" if canceled else f"done (exit {exit_code})"
     if status_y is not None:
         safe_addstr(win, status_y, 1, msg)
-    safe_addstr(win, footer_y, 0, " enter para voltar ", curses.A_REVERSE)
+    safe_addstr(win, footer_y, 0, " enter to return ", curses.A_REVERSE)
     win.refresh()
     win.getch()
     win.timeout(1000)
@@ -1063,82 +1167,84 @@ def current_log():
     return logview.find_log(LOG, paths.LOG_DIR)
 
 
-def run_deploy(win):
-    runtime = choose(win, "Runtime", deploy.RUNTIMES)
+def run_deploy(win, density="full"):
+    runtime = choose(win, "Runtime", deploy.RUNTIMES, density=density)
     if not runtime:
         return None
-    mode = choose(win, "Modo de temp", deploy.MODES)
+    modes = [
+        (key, DEPLOY_MODE_LABELS_EN.get(key, label)) for key, label in deploy.MODES
+    ]
+    mode = choose(win, "Temp mode", modes, density=density)
     if not mode:
         return None
     if not confirm(
         win,
-        f"Deploy {runtime} / {mode}? O worker do host pode ser parado.",
+        f"Deploy {runtime} / {mode}? The host worker may be stopped.",
     ):
         return None
     rc = run_action(
         win,
         f"deploy {runtime}",
         ["deploy", "--runtime", runtime, "--tmp-mode", mode, "--yes"],
+        density=density,
     )
-    return f"deploy {runtime}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+    return f"deploy {runtime}: {'ok' if rc == 0 else f'failed ({rc})'}"
 
 
-def run_maintenance(win, key):
-    sid = prompt_input(win, "sid do tópico:")
+def run_maintenance(win, key, density="full"):
+    sid = prompt_input(win, "topic sid:")
     if not (sid.isascii() and sid.isdigit()):
         return "error: sid must be numeric"
     if key == "verify":
-        rc = run_action(win, f"verificar {sid}", ["verify-topic", sid])
-        return f"verificar {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+        rc = run_action(win, f"verify {sid}", ["verify-topic", sid], density=density)
+        return f"verify {sid}: {'ok' if rc == 0 else f'failed ({rc})'}"
     if key == "repair":
-        if not confirm(win, f"reenviar faltantes do sid {sid}?"):
+        if not confirm(win, f"resend missing messages for sid {sid}?"):
             return None
         force = confirm(
             win,
-            "apagar também extras? isso pode apagar mensagens de usuários",
+            "also delete extras? this may delete user messages",
         )
         argv = ["repair-topic", sid, "-y"]
         if force:
             argv.append("--force-extras")
-        rc = run_action(win, f"reparar {sid}", argv)
-        return f"reparar {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+        rc = run_action(win, f"repair {sid}", argv, density=density)
+        return f"repair {sid}: {'ok' if rc == 0 else f'failed ({rc})'}"
     if key == "deep":
-        if not confirm(win, f"deep-verify {sid} (5 arquivos até 200 MB)?"):
+        if not confirm(win, f"deep-verify {sid} (5 files up to 200 MB)?"):
             return None
-        rc = run_action(win, f"deep-verify {sid}", ["deep-verify", sid, "-y"])
-        return f"deep-verify {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+        rc = run_action(
+            win, f"deep-verify {sid}", ["deep-verify", sid, "-y"], density=density
+        )
+        return f"deep-verify {sid}: {'ok' if rc == 0 else f'failed ({rc})'}"
     if key == "reset":
-        if not confirm(win, f"APAGAR e recriar o tópico {sid}?"):
+        if not confirm(win, f"DELETE and recreate topic {sid}?"):
             return None
-        rc = run_action(win, f"reset {sid}", ["reset-topic", sid, "-y"])
-        return f"reset {sid}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+        rc = run_action(
+            win, f"reset {sid}", ["reset-topic", sid, "-y"], density=density
+        )
+        return f"reset {sid}: {'ok' if rc == 0 else f'failed ({rc})'}"
     return None
 
 
-def dispatch_action(win, tab_key, key):
+def dispatch_action(win, tab_key, key, density="full"):
     if tab_key == "worker":
-        labels = {
-            "start": "iniciar",
-            "stop": "parar",
-            "pause": "pausar",
-            "resume": "retomar",
-        }
-        if key == "stop" and not confirm(win, "Parar o worker agora?"):
+        if key == "stop" and not confirm(win, "Stop the worker now?"):
             return None
-        rc = run_action(win, labels[key], [key])
-        return f"{labels[key]}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+        rc = run_action(win, key, [key], density=density)
+        return f"{key}: {'ok' if rc == 0 else f'failed ({rc})'}"
     if tab_key == "settings":
         if key == "perf":
-            perf_screen(win)
+            perf_screen(win, density=density)
         elif key == "bootstrap":
-            bootstrap_screen(win)
+            bootstrap_screen(win, density=density)
         elif key == "backup":
-            backup_screen(win)
+            backup_screen(win, density=density)
         return None
     if tab_key == "maintenance":
-        return run_maintenance(win, key)
+        return run_maintenance(win, key, density=density)
     if tab_key == "system" and key == "deploy":
-        return run_deploy(win)
+        return run_deploy(win, density=density)
     return None
 
 
@@ -1151,11 +1257,12 @@ def perf_rows(values):
     return rows
 
 
-def perf_screen(win):
+def perf_screen(win, density="full"):
     values, _ = tuning.effective({**tuning.file_values(), **os.environ})
     keys = [key for key, _, _ in perf_rows(values)]
     sel = 0
     message = ""
+    essential = is_essential(density)
     win.timeout(-1)
     try:
         while True:
@@ -1163,11 +1270,14 @@ def perf_screen(win):
             win.erase()
             h, w = screen_size(win)
             footer_y = h - 1
-            screen_header(win, "Performance do upload (tdl)")
-            config_y = 2 if h >= 6 else 1
-            safe_addstr(win, config_y, 2, f"config: {tuning.label(values)}")
+            screen_header(win, "Upload performance (tdl)")
+            if essential:
+                rows_start = 1
+            else:
+                config_y = 2 if h >= 6 else 1
+                safe_addstr(win, config_y, 2, f"config: {tuning.label(values)}")
+                rows_start = config_y + (2 if h >= 9 else 1)
             message_y = h - 2 if message and h >= 4 else None
-            rows_start = config_y + (2 if h >= 9 else 1)
             rows_limit = message_y if message_y is not None else footer_y
             visible = max(0, min(len(rows), rows_limit - rows_start))
             start = 0
@@ -1185,8 +1295,8 @@ def perf_screen(win):
                 win,
                 footer_y,
                 0,
-                f" {GLYPHS['updown']} escolhe   Enter edita   "
-                "s salva/restart   r defaults   q volta ",
+                f" {GLYPHS['updown']} choose   Enter edit   "
+                "s save/restart   r defaults   q back ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1206,14 +1316,14 @@ def perf_screen(win):
                 if raw:
                     try:
                         values = tuning.validate({**values, key: raw})
-                        message = "alterado; pressione s para salvar"
+                        message = "changed; press s to save"
                     except tuning.TuningError as exc:
-                        message = f"erro: {exc}"
+                        message = f"error: {exc}"
             elif ch == ord("s"):
                 try:
                     values = tuning.validate(values)
                 except tuning.TuningError as exc:
-                    message = f"erro: {exc}"
+                    message = f"error: {exc}"
                     continue
                 try:
                     tuning.write_file(values)
@@ -1222,32 +1332,33 @@ def perf_screen(win):
                     continue
                 result = service.request_restart()
                 if result is None:
-                    message = "salvo; reinicie o worker manualmente"
+                    message = "saved; restart the worker manually"
                 elif result:
-                    message = "salvo; restart agendado (aplica após o bloco atual)"
+                    message = "saved; restart scheduled (applies after current block)"
                 else:
-                    message = "salvo; falha ao agendar o restart"
+                    message = "saved; failed to schedule restart"
             elif ch == ord("r"):
                 values = dict(tuning.DEFAULTS)
-                message = "defaults carregados; s para salvar"
+                message = "defaults loaded; s to save"
     finally:
         win.timeout(1000)
 
 
 def backup_rows(settings):
     return [
-        ("Destino", settings["dir"]),
-        ("Automático", "Sim" if settings["enabled"] else "Não"),
-        ("Retenção", str(settings["keep"])),
-        ("Full-raw", "Sim" if settings["include_raw"] else "Não"),
+        ("Target", settings["dir"]),
+        ("Automatic", "Yes" if settings["enabled"] else "No"),
+        ("Retention", str(settings["keep"])),
+        ("Full-raw", "Yes" if settings["include_raw"] else "No"),
     ]
 
 
-def backup_screen(win):
+def backup_screen(win, density="full"):
     settings = backup.load_settings()
     sel = 0
     message = ""
     timer = backup.timer_state()
+    essential = is_essential(density)
     win.timeout(-1)
     try:
         while True:
@@ -1258,14 +1369,14 @@ def backup_screen(win):
             footer_y = h - 1
             screen_header(win, "Backup")
             rows = backup_rows(settings)
-            rows_y = 2
+            rows_y = 1 if essential else 2
             message_y = h - 2 if message and h >= 3 else None
             content_limit = message_y if message_y is not None else footer_y
             visible_rows = max(0, min(len(rows), content_limit - rows_y))
             for i in range(visible_rows):
                 label, value = rows[i]
                 attr = curses.A_REVERSE if i == sel else 0
-                safe_addstr(win, rows_y + i, 2, f" {label:<9} {value:<50} ", attr)
+                safe_addstr(win, rows_y + i, 2, f" {label:<10} {value:<50} ", attr)
             details_y = rows_y + len(rows)
             if details_y < content_limit:
                 if last:
@@ -1273,13 +1384,13 @@ def backup_screen(win):
                         "%Y-%m-%d %H:%M", time.localtime(last["mtime"])
                     )
                     text = (
-                        f"último: {last['name']} "
+                        f"last: {last['name']} "
                         f"({last['size'] / 1024**2:.1f} MiB, {stamp})"
                     )
                 else:
-                    text = "último: nenhum"
+                    text = "last: none"
                 safe_addstr(win, details_y, 2, text, curses.A_DIM)
-            if details_y + 1 < content_limit:
+            if not essential and details_y + 1 < content_limit:
                 safe_addstr(win, details_y + 1, 2, f"timer: {timer}", curses.A_DIM)
             if message_y is not None:
                 safe_addstr(win, message_y, 2, message, cp(3))
@@ -1287,8 +1398,7 @@ def backup_screen(win):
                 win,
                 footer_y,
                 0,
-                f" {GLYPHS['updown']} escolhe   Enter edita   "
-                "s salva   r executa   q volta ",
+                f" {GLYPHS['updown']} choose   Enter edit   s save   r run   q back ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1304,13 +1414,13 @@ def backup_screen(win):
                 sel = (sel + 1) % 4
             elif ch in (curses.KEY_ENTER, 10, 13):
                 if sel == 0:
-                    raw = prompt_input(win, "Destino do backup:")
+                    raw = prompt_input(win, "Backup target:")
                     if raw:
                         settings["dir"] = os.path.expanduser(raw)
                 elif sel == 1:
                     settings["enabled"] = not settings["enabled"]
                 elif sel == 2:
-                    raw = prompt_input(win, "Manter quantos backups:")
+                    raw = prompt_input(win, "How many backups to keep:")
                     if raw:
                         try:
                             value = int(raw)
@@ -1319,25 +1429,23 @@ def backup_screen(win):
                         if value >= 1:
                             settings["keep"] = value
                         else:
-                            message = "erro: retenção deve ser >= 1"
+                            message = "error: retention must be >= 1"
                 elif sel == 3:
                     settings["include_raw"] = not settings["include_raw"]
             elif ch == ord("s"):
                 try:
                     settings, rc = backup.save_with_timer(settings, quiet=True)
                 except OSError as exc:
-                    message = f"erro ao salvar: {exc}"
+                    message = f"error saving: {exc}"
                     continue
                 if rc != 0:
-                    message = (
-                        f"timer falhou ({rc}); configurações anteriores restauradas"
-                    )
+                    message = f"timer failed ({rc}); previous settings restored"
                 else:
-                    message = "salvo; timer aplicado"
+                    message = "saved; timer applied"
                 timer = backup.timer_state()
             elif ch == ord("r"):
-                rc = run_action(win, "backup", ["backup", "run"])
-                message = f"backup: {'ok' if rc == 0 else f'falhou ({rc})'}"
+                rc = run_action(win, "backup", ["backup", "run"], density=density)
+                message = f"backup: {'ok' if rc == 0 else f'failed ({rc})'}"
     finally:
         win.timeout(1000)
 
@@ -1373,33 +1481,33 @@ def _bootstrap_preview(target, split, content_aware=True):
     try:
         return json.loads(proc.stdout)
     except ValueError as exc:
-        return {"error": f"json inválido: {exc}"}
+        return {"error": f"invalid json: {exc}"}
 
 
 def bootstrap_rows(split, size_num, unit, content_aware=True):
     return [
-        ("Dividir", "Sim" if split else "Não"),
-        ("Tamanho", f"{size_num} {unit}" if split else "-"),
-        ("Unidade", unit if split else "-"),
-        ("Preservar", "Sim" if (split and content_aware) else "Não"),
+        ("Split", "Yes" if split else "No"),
+        ("Size", f"{size_num} {unit}" if split else "-"),
+        ("Unit", unit if split else "-"),
+        ("Preserve", "Yes" if (split and content_aware) else "No"),
     ]
 
 
-def _bootstrap_apply(win, target, split, preview, content_aware=True):
+def _bootstrap_apply(win, target, split, preview, content_aware=True, density="full"):
     if preview.get("error"):
         return
     if split:
-        detail = f"Aplicar bootstrap {target}? Reescreve o manifesto."
+        detail = f"Apply bootstrap {target}? This rewrites the manifest."
     else:
-        detail = "Aplicar bootstrap SEM dividir? Reescreve o manifesto."
+        detail = "Apply bootstrap WITHOUT splitting? This rewrites the manifest."
     if content_aware and split:
         detail += (
-            f"\n{preview.get('done_preserved', 0)} bloco(s) done serão preservados."
+            f"\n{preview.get('done_preserved', 0)} done block(s) will be preserved."
         )
     if preview.get("done_affected"):
-        detail += f"\n{preview['done_affected']} bloco(s) done serão refeitos."
+        detail += f"\n{preview['done_affected']} done block(s) will be redone."
     if preview.get("needs_yes"):
-        detail += "\nIsso exige -y."
+        detail += "\nThis requires -y."
     if not confirm(win, detail):
         return
     argv = ["bootstrap", "--split" if split else "--no-split"]
@@ -1409,7 +1517,7 @@ def _bootstrap_apply(win, target, split, preview, content_aware=True):
             argv.append("--content-aware")
     if preview.get("needs_yes"):
         argv.append("-y")
-    run_action(win, "bootstrap", argv)
+    run_action(win, "bootstrap", argv, density=density)
 
 
 def _preview_results(results, request_id):
@@ -1426,7 +1534,7 @@ def _preview_results(results, request_id):
     return latest, arrived
 
 
-def bootstrap_screen(win):
+def bootstrap_screen(win, density="full"):
     split = True
     size_num = "2"
     unit = "GiB"
@@ -1436,6 +1544,7 @@ def bootstrap_screen(win):
     computing = False
     request_id = 0
     results = queue.Queue()
+    essential = is_essential(density)
 
     def start_preview():
         nonlocal computing, request_id
@@ -1464,10 +1573,10 @@ def bootstrap_screen(win):
             win.erase()
             h, w = screen_size(win)
             footer_y = h - 1
-            screen_header(win, "Bootstrap / blocos")
-            rows_y = 2
+            screen_header(win, "Bootstrap / blocks")
+            rows_y = 1 if essential else 2
             rows = bootstrap_rows(split, size_num, unit, content_aware)
-            rows_visible = min(len(rows), max(0, h - 4))
+            rows_visible = min(len(rows), max(0, h - rows_y - 2))
             start, shown = action_window(sel, rows_visible, len(rows))
             for i in range(shown):
                 idx = start + i
@@ -1478,51 +1587,52 @@ def bootstrap_screen(win):
             info_y = rows_y + rows_visible
             info = []
             if computing:
-                info.append((f"calculando prévia{GLYPHS['ellipsis']}", cp(3)))
+                info.append((f"calculating preview{GLYPHS['ellipsis']}", cp(3)))
             elif preview and preview.get("error"):
                 info.append((f"error: {preview['error']}", cp(2) | curses.A_BOLD))
             elif preview:
                 info.append(
                     (
-                        f"Prévia: {preview.get('size_human', '?')} | "
-                        f"{preview.get('blocks', 0)} blocos em "
-                        f"{preview.get('topics', 0)} tópicos",
+                        f"Preview: {preview.get('size_human', '?')} | "
+                        f"{preview.get('blocks', 0)} blocks in "
+                        f"{preview.get('topics', 0)} topics",
                         0,
                     )
                 )
-                info.append(
-                    (
-                        f"min {sizes.format_size(preview.get('min', 0))} | "
-                        f"mediana {sizes.format_size(preview.get('median', 0))} | "
-                        f"max {sizes.format_size(preview.get('max', 0))}",
-                        0,
+                if not essential:
+                    info.append(
+                        (
+                            f"min {sizes.format_size(preview.get('min', 0))} | "
+                            f"median {sizes.format_size(preview.get('median', 0))} | "
+                            f"max {sizes.format_size(preview.get('max', 0))}",
+                            0,
+                        )
                     )
-                )
                 if preview.get("over_4gib"):
                     info.append(
                         (
-                            f"{preview['over_4gib']} bloco(s) >4GiB (álbum)",
+                            f"{preview['over_4gib']} block(s) >4GiB (album)",
                             cp(3),
                         )
                     )
                 if preview.get("content_aware"):
                     info.append(
                         (
-                            f"impacto: {preview.get('done_preserved', 0)} done "
-                            f"preservados; {preview.get('new_blocks', 0)} novos",
+                            f"impact: {preview.get('done_preserved', 0)} done "
+                            f"preserved; {preview.get('new_blocks', 0)} new",
                             cp(3),
                         )
                     )
                 elif preview.get("done_affected"):
                     info.append(
                         (
-                            f"impacto: {preview['done_affected']} done em "
-                            f"{preview.get('changed_sids', 0)} tópico(s)",
+                            f"impact: {preview['done_affected']} done in "
+                            f"{preview.get('changed_sids', 0)} topic(s)",
                             cp(2),
                         )
                     )
                 else:
-                    info.append(("impacto: nenhum bloco done afetado", curses.A_DIM))
+                    info.append(("impact: no done blocks affected", curses.A_DIM))
 
             max_lines = max(0, footer_y - info_y)
             for i, (line, attr) in enumerate(info[:max_lines]):
@@ -1532,8 +1642,8 @@ def bootstrap_screen(win):
                 win,
                 footer_y,
                 0,
-                f" {GLYPHS['updown']} escolhe   Enter edita   p prévia   "
-                "u unidade   s aplica   q volta ",
+                f" {GLYPHS['updown']} choose   Enter edit   p preview   "
+                "u unit   s apply   q back ",
                 curses.A_REVERSE,
             )
             win.refresh()
@@ -1552,7 +1662,7 @@ def bootstrap_screen(win):
                     split = not split
                     start_preview()
                 elif sel == 1 and split:
-                    raw = prompt_input(win, f"Tamanho ({unit}):")
+                    raw = prompt_input(win, f"Size ({unit}):")
                     if raw:
                         try:
                             sizes.parse_size(f"{raw}{unit}")
@@ -1578,6 +1688,7 @@ def bootstrap_screen(win):
                     split,
                     preview,
                     content_aware=content_aware,
+                    density=density,
                 )
     finally:
         win.timeout(1000)
@@ -1586,15 +1697,15 @@ def bootstrap_screen(win):
 def service_lines(state):
     if not state.get("installed"):
         return [
-            ("Ativo", "?"),
-            ("No boot", service.boot_label(state.get("enabled", "unknown")).upper()),
+            ("Active", "?"),
+            ("Boot", boot_label_en(state.get("enabled", "unknown")).upper()),
             ("Linger", "?"),
         ]
-    active = "RODANDO" if state.get("active") else "PARADO"
-    boot = service.boot_label(state.get("enabled", "unknown")).upper()
+    active = "RUNNING" if state.get("active") else "STOPPED"
+    boot = boot_label_en(state.get("enabled", "unknown")).upper()
     linger = state.get("linger")
     linger_text = "ON" if linger else "OFF" if linger is False else "?"
-    return [("Ativo", active), ("No boot", boot), ("Linger", linger_text)]
+    return [("Active", active), ("Boot", boot), ("Linger", linger_text)]
 
 
 def main(win):
@@ -1643,7 +1754,7 @@ def main(win):
         if not matches:
             return
         h, _ = screen_size(win)
-        page = max(1, tab_layout(h)["content"][1] - 2)
+        page = log_page_height(tab_layout(h)["content"][1], density)
         index = matches[match_idx]
         if index < log_top:
             log_top = index
@@ -1672,7 +1783,7 @@ def main(win):
         if TABS[tab][1] == "logs":
             load_log_view()
             h, _ = screen_size(win)
-            page = max(1, tab_layout(h)["content"][1] - 2)
+            page = log_page_height(tab_layout(h)["content"][1], density)
             if follow:
                 log_top = max(0, len(lines) - page)
             elif matches:
@@ -1686,7 +1797,7 @@ def main(win):
         tab_key = TABS[tab][1]
         if tab_key == "logs":
             h, _ = screen_size(win)
-            page = max(1, tab_layout(h)["content"][1] - 2)
+            page = log_page_height(tab_layout(h)["content"][1], density)
             if follow:
                 at_bottom = log_top >= max(0, len(lines) - page)
                 load_log_view()
@@ -1733,7 +1844,7 @@ def main(win):
             except curses.error:
                 continue
             h, _ = screen_size(win)
-            page = max(1, tab_layout(h)["content"][1] - 2)
+            page = log_page_height(tab_layout(h)["content"][1], density)
             if bstate & getattr(curses, "BUTTON4_PRESSED", 0):
                 if tab_key == "logs":
                     log_top = max(0, log_top - 3)
@@ -1744,7 +1855,7 @@ def main(win):
                 getattr(curses, "BUTTON1_CLICKED", 0)
                 | getattr(curses, "BUTTON1_PRESSED", 0)
             ):
-                target = mouse_target(tab, sels, win, my, mx)
+                target = mouse_target(tab, sels, win, my, mx, density=density)
                 if target:
                     if target[0] == "tab":
                         select_tab(target[1])
@@ -1755,7 +1866,7 @@ def main(win):
             search = ""
             matches = []
             match_idx = 0
-            show_toast("busca limpa")
+            show_toast("search cleared")
             continue
         if ch in (ord("q"), 27):
             break
@@ -1778,17 +1889,18 @@ def main(win):
         if ch == ord("?"):
             help_overlay(win, tab_key)
             continue
+        if ch == ord("d"):
+            density = tui_config.toggle_density(density)
+            try:
+                tui_config.save_density(density)
+            except OSError:
+                show_toast("error: could not save preference")
+            else:
+                show_toast(f"density: {density}")
+            continue
 
         if tab_key == "dashboard":
-            if ch == ord("d"):
-                density = tui_config.toggle_density(density)
-                try:
-                    tui_config.save_density(density)
-                except OSError:
-                    show_toast("error: could not save preference")
-                else:
-                    show_toast(f"densidade: {density}")
-            elif ch == ord("l"):
+            if ch == ord("l"):
                 select_tab(5)
             elif ch == ord("t"):
                 theme = tui_config.toggle_theme(THEME)
@@ -1797,24 +1909,24 @@ def main(win):
                 except OSError:
                     show_toast("error: could not save preference")
                 else:
-                    show_toast(f"tema: {theme}")
+                    show_toast(f"theme: {theme}")
                 set_theme(theme)
             elif ch == ord("r"):
                 load_totals()
         elif tab_key == "logs":
             h, _ = screen_size(win)
-            page = max(1, tab_layout(h)["content"][1] - 2)
+            page = log_page_height(tab_layout(h)["content"][1], density)
             if ch == ord("/"):
-                term = prompt_input(win, "Buscar:")
+                term = prompt_input(win, "Search:")
                 if term.strip():
                     search = term.strip()
                     refresh_search()
                     match_idx = 0
                     if matches:
                         reveal_match()
-                        show_toast(f"{len(matches)} ocorrência(s)")
+                        show_toast(f"{len(matches)} match(es)")
                     else:
-                        show_toast("sem ocorrências")
+                        show_toast("no matches")
                 continue
             if ch in (curses.KEY_UP, ord("k")):
                 log_top = max(0, log_top - 1)
@@ -1856,24 +1968,29 @@ def main(win):
                     reveal_match()
                 else:
                     log_top = max(0, len(lines) - page)
-                show_toast("log atualizado")
+                show_toast("log refreshed")
         elif tab_key == "system":
             if ch == ord("s"):
                 if st["running"]:
-                    if confirm(win, "Parar o worker agora?"):
-                        rc = run_action(win, "parar", ["stop"])
-                        show_toast(f"parar: {'ok' if rc == 0 else f'falhou ({rc})'}")
+                    if confirm(win, "Stop the worker now?"):
+                        rc = run_action(win, "stop", ["stop"], density=density)
+                        show_toast(f"stop: {'ok' if rc == 0 else f'failed ({rc})'}")
                 else:
-                    rc = run_action(win, "iniciar", ["start"])
-                    show_toast(f"iniciar: {'ok' if rc == 0 else f'falhou ({rc})'}")
+                    rc = run_action(win, "start", ["start"], density=density)
+                    show_toast(f"start: {'ok' if rc == 0 else f'failed ({rc})'}")
             elif ch == ord("b"):
                 action = (
                     "off" if str(st.get("boot", "")).startswith("enabled") else "on"
                 )
-                if confirm(win, f"Serviço no boot: {action}?"):
-                    rc = run_action(win, f"service {action}", ["service", action])
+                if confirm(win, f"Service at boot: {action}?"):
+                    rc = run_action(
+                        win,
+                        f"service {action}",
+                        ["service", action],
+                        density=density,
+                    )
                     show_toast(
-                        f"service {action}: {'ok' if rc == 0 else f'falhou ({rc})'}"
+                        f"service {action}: {'ok' if rc == 0 else f'failed ({rc})'}"
                     )
             else:
                 actions = TAB_ACTIONS["system"]
@@ -1883,7 +2000,9 @@ def main(win):
                 elif ch in (curses.KEY_DOWN, ord("j")):
                     sel = (sel + 1) % len(actions)
                 elif ch in (curses.KEY_ENTER, 10, 13):
-                    message = dispatch_action(win, "system", actions[sel][1])
+                    message = dispatch_action(
+                        win, "system", actions[sel][1], density=density
+                    )
                     if message:
                         show_toast(message)
                 sels["system"] = sel
@@ -1895,7 +2014,9 @@ def main(win):
             elif ch in (curses.KEY_DOWN, ord("j")):
                 sel = (sel + 1) % len(actions)
             elif ch in (curses.KEY_ENTER, 10, 13):
-                message = dispatch_action(win, tab_key, actions[sel][1])
+                message = dispatch_action(
+                    win, tab_key, actions[sel][1], density=density
+                )
                 if message:
                     show_toast(message)
             sels[tab_key] = sel
@@ -1908,7 +2029,7 @@ def run():
     except KeyboardInterrupt:
         return 0
     except curses.error as e:
-        print("erro: terminal incompatível com curses:", e)
+        print("error: terminal does not support curses:", e)
         return 1
     return 0
 

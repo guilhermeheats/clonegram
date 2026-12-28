@@ -131,13 +131,16 @@ man ./docs/clonegram.1
 
 ### TUI
 
-A TUI tem seis abas: Dashboard, Worker, Sistema, Ajustes, Manutenção e Logs.
-`Tab`/`Shift+Tab` ou `1..6` alternam; `q` sai e `?` abre a ajuda contextual da
-aba ativa (fechada com `?`, `Esc` ou `q`). No Dashboard, `d` alterna a
-densidade (`full`/`essential`) e `t`
-alterna o tema (`dark`/`light`/`mono`); ambos ficam em
-`~/.config/clonegram/tui.json` (defaults via `CLONEGRAM_TUI_DENSITY` e
-`CLONEGRAM_TUI_THEME`). `l` abre o log.
+A TUI tem seis abas: Dashboard, Worker, System, Settings, Maintenance e Logs.
+A interface da TUI (abas, ações, prompts, footers, toasts e help) está em
+inglês. `Tab`/`Shift+Tab` ou `1..6` alternam; `q` sai e `?` abre a ajuda
+contextual da aba ativa (fechada com `?`, `Esc` ou `q`). `d` alterna a
+densidade em qualquer aba principal: `full` mostra diagnóstico completo,
+molduras e tail; `essential` remove molduras/diagnósticos secundários e libera
+mais linhas úteis em ações, System, Logs e modais. `t` (no Dashboard) alterna o
+tema (`dark`/`light`/`mono`); densidade e tema ficam em
+`~/.config/clonegram/tui.json` (defaults via `CLONEGRAM_TUI_DENSITY`,
+`CLONEGRAM_TUI_THEME` e arquivo via `CLONEGRAM_TUI_FILE`). `l` abre o log.
 
 Nos Logs, `/` busca (case-insensitive), `n`/`N` vão para a próxima/anterior e
 `Esc` limpa a busca; `e`/`w` filtram erros/avisos, `f` ativa o follow, `r`
