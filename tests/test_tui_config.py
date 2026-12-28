@@ -68,6 +68,16 @@ def test_save_theme_preserves_density(tmp_path, monkeypatch):
     assert data == {"density": "essential", "theme": "light"}
 
 
+def test_save_density_preserves_theme(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLONEGRAM_TUI_DENSITY", raising=False)
+    monkeypatch.delenv("CLONEGRAM_TUI_THEME", raising=False)
+    path = tmp_path / "tui.json"
+    tui_config.save_theme("mono", str(path))
+    assert tui_config.save_density("full", str(path)) == "full"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data == {"density": "full", "theme": "mono"}
+
+
 def test_toggle_theme_cycle():
     assert tui_config.toggle_theme("dark") == "light"
     assert tui_config.toggle_theme("light") == "mono"

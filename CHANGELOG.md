@@ -20,6 +20,14 @@ Versioning.
 - TUI contextual help (`?`, closed with `?`/`Esc`/`q`) with per-tab key
   reference, severity gutter markers (`!`/`~`) for Logs, ASCII fallbacks for
   separators/dash/ellipsis, and block bytes/elapsed in the Dashboard.
+- Real TUI density levels: `full` keeps complete diagnostics/frames/tail,
+  while `essential` is borderless and compact across the header, Dashboard,
+  action tabs, System, Logs and modals; `d` toggles it from any main tab.
+
+### Changed
+
+- TUI tabs, actions, prompts, footers, toasts, help and status labels are now
+  in English (shared CLI/core messages remain unchanged until i18n-en).
 
 ### Fixed
 

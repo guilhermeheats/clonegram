@@ -215,8 +215,8 @@ def _main_status(**overrides):
         "paused": False,
         "pid": 1,
         "uptime": "1h",
-        "part": "sid 1 parte 1",
-        "tmp": "disco",
+        "part": "sid 1 part 1",
+        "tmp": "disk",
         "done": 10,
         "done_bytes": 100,
         "failed": 0,
@@ -240,6 +240,7 @@ def _init_main(monkeypatch, **kwargs):
     if hasattr(tui.curses, "mousemask"):
         monkeypatch.setattr(tui.curses, "mousemask", lambda _mask: None)
     monkeypatch.setattr(tui.tui_config, "load_theme", lambda: "dark")
+    monkeypatch.setattr(tui.tui_config, "load_density", lambda: "full")
     for key, value in kwargs.items():
         monkeypatch.setattr(tui, key, value)
 
@@ -257,7 +258,7 @@ def test_get_status_handles_collect_errors(monkeypatch):
     status = tui.get_status()
     assert "JSON inválido" in status["error"]
     assert status["running"] is False
-    assert tui.worker_state(status)[0] == "PARADO"
+    assert tui.worker_state(status)[0] == "STOPPED"
 
 
 def test_get_status_exposes_collect_error(monkeypatch):
@@ -323,7 +324,7 @@ def test_draw_dashboard_shows_block_progress(monkeypatch):
         100,
     )
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Bloco" in text
+    assert "Block" in text
     assert "21.4%" in text
     assert "item 2/7" in text
     assert "~3m48s" in text
@@ -343,7 +344,7 @@ def test_draw_dashboard_block_progress_small_screen():
         40,
     )
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Bloco" in text
+    assert "Block" in text
     assert "80.0%" in text
 
     short = StrictWin(size=(9, 40))
@@ -356,7 +357,7 @@ def test_draw_dashboard_block_progress_small_screen():
         40,
     )
     text = " ".join(str(item) for args in short.texts for item in args)
-    assert "Bloco" not in text
+    assert "Block" not in text
 
 
 def test_draw_ui_small_with_block_progress():
@@ -383,14 +384,14 @@ def test_draw_dashboard_shows_error(monkeypatch):
     win = StrictWin(size=(30, 100))
     tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 3, 20, 100)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "ERRO: estado corrompido" in text
+    assert "ERROR: estado corrompido" in text
 
 
 def test_draw_dashboard_shows_error_on_small_screen():
     win = StrictWin(size=(10, 40))
     tui.draw_dashboard(win, _main_status(error="estado corrompido"), "full", 1, 6, 40)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "ERRO: estado corrompido" in text
+    assert "ERROR: estado corrompido" in text
 
 
 def test_get_status_exposes_metrics(monkeypatch):
@@ -465,14 +466,14 @@ def test_format_eta():
 
 
 def test_worker_state():
-    assert tui.worker_state({"running": True, "paused": False})[0] == "RODANDO"
-    assert tui.worker_state({"running": True, "paused": True})[0] == "PAUSADO"
-    assert tui.worker_state({"running": False, "paused": False})[0] == "PARADO"
+    assert tui.worker_state({"running": True, "paused": False})[0] == "RUNNING"
+    assert tui.worker_state({"running": True, "paused": True})[0] == "PAUSED"
+    assert tui.worker_state({"running": False, "paused": False})[0] == "STOPPED"
     assert (
         tui.worker_state(
             {"running": False, "paused": False, "worker_state": "complete"}
         )[0]
-        == "CONCLUÍDO"
+        == "COMPLETE"
     )
     assert (
         tui.worker_state(
@@ -482,7 +483,7 @@ def test_worker_state():
                 "worker_state": "failed_exhausted",
             }
         )[0]
-        == "BLOQUEADO"
+        == "BLOCKED"
     )
 
 
@@ -495,7 +496,7 @@ def test_get_status_ignores_empty_worker_state(monkeypatch):
     monkeypatch.setattr(tui, "tail_lines", lambda n=3: [])
     state = tui.get_status()
     assert state["worker_state"] == ""
-    assert tui.worker_state(state)[0] == "PARADO"
+    assert tui.worker_state(state)[0] == "STOPPED"
 
 
 def test_tab_layout_invariants():
@@ -513,7 +514,7 @@ def test_draw_tabs_compact(monkeypatch):
     win = StrictWin(size=(10, 30))
     tui.draw_tabs(win, 2, 1, 30)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Sistema" in text
+    assert "System" in text
 
 
 def test_draw_ui_dashboard_full(monkeypatch):
@@ -523,7 +524,7 @@ def test_draw_ui_dashboard_full(monkeypatch):
     tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [])
     text = " ".join(str(item) for args in win.texts for item in args)
     assert f"CloneGram v{__version__}" in text
-    assert "Taxa" in text
+    assert "Rate" in text
     assert "ETA" in text
     assert "Boot" in text
 
@@ -534,8 +535,8 @@ def test_draw_ui_dashboard_essential(monkeypatch):
     win = StrictWin(size=(30, 100))
     tui.draw_ui(win, _main_status(), 0, {}, "essential", 0, [])
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Taxa" not in text
-    assert "Falhas" in text
+    assert "Rate" not in text
+    assert "Failures" in text
 
 
 def test_draw_ui_all_tabs(monkeypatch):
@@ -568,13 +569,13 @@ def test_system_state_and_lines():
     state = tui.system_state({"running": True, "boot": "enabled", "linger": True})
     assert state["installed"] is True
     assert tui.service_lines(state) == [
-        ("Ativo", "RODANDO"),
-        ("No boot", "HABILITADO"),
+        ("Active", "RUNNING"),
+        ("Boot", "ENABLED"),
         ("Linger", "ON"),
     ]
     missing = tui.system_state({"running": False, "boot": "not-found", "linger": None})
     assert missing["installed"] is False
-    assert tui.service_lines(missing)[0] == ("Ativo", "?")
+    assert tui.service_lines(missing)[0] == ("Active", "?")
 
 
 def test_draw_system(monkeypatch):
@@ -582,8 +583,8 @@ def test_draw_system(monkeypatch):
     st = _main_status()
     tui.draw_system(win, st, tui.TAB_ACTIONS["system"], 0, 3, 26, 100)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "Ativo" in text
-    assert "No boot" in text
+    assert "Active" in text
+    assert "Boot" in text
     assert "Deploy" in text
 
 
@@ -612,7 +613,7 @@ def test_draw_logs_search_and_footer(monkeypatch):
         search="erro",
         current_match=0,
     )
-    assert any("busca:" in str(args) for args in win.texts)
+    assert any("search:" in str(args) for args in win.texts)
 
 
 def test_find_matches():
@@ -888,7 +889,9 @@ def test_prompt_input_tiny_returns_empty():
 
 def test_dispatch_worker_actions(monkeypatch):
     calls = []
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     monkeypatch.setattr(tui, "confirm", lambda win, msg: False)
     tui.dispatch_action(None, "worker", "start")
     tui.dispatch_action(None, "worker", "stop")
@@ -900,9 +903,13 @@ def test_dispatch_worker_actions(monkeypatch):
 
 def test_dispatch_settings(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "perf_screen", lambda win: seen.append("perf"))
-    monkeypatch.setattr(tui, "bootstrap_screen", lambda win: seen.append("bootstrap"))
-    monkeypatch.setattr(tui, "backup_screen", lambda win: seen.append("backup"))
+    monkeypatch.setattr(tui, "perf_screen", lambda win, *a, **k: seen.append("perf"))
+    monkeypatch.setattr(
+        tui, "bootstrap_screen", lambda win, *a, **k: seen.append("bootstrap")
+    )
+    monkeypatch.setattr(
+        tui, "backup_screen", lambda win, *a, **k: seen.append("backup")
+    )
     tui.dispatch_action(None, "settings", "perf")
     tui.dispatch_action(None, "settings", "bootstrap")
     tui.dispatch_action(None, "settings", "backup")
@@ -912,7 +919,9 @@ def test_dispatch_settings(monkeypatch):
 def test_run_maintenance_verify(monkeypatch):
     calls = []
     monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     tui.run_maintenance(None, "verify")
     assert calls == [["verify-topic", "42"]]
 
@@ -922,7 +931,9 @@ def test_run_maintenance_repair_force(monkeypatch):
     answers = iter([True, True])
     monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
     monkeypatch.setattr(tui, "confirm", lambda win, msg: next(answers))
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     tui.run_maintenance(None, "repair")
     assert calls == [["repair-topic", "42", "-y", "--force-extras"]]
 
@@ -931,7 +942,9 @@ def test_run_maintenance_reset(monkeypatch):
     calls = []
     monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     tui.run_maintenance(None, "reset")
     assert calls == [["reset-topic", "42", "-y"]]
 
@@ -939,16 +952,18 @@ def test_run_maintenance_reset(monkeypatch):
 def test_run_deploy(monkeypatch):
     calls = []
     answers = iter(["docker", "disk"])
-    monkeypatch.setattr(tui, "choose", lambda win, title, opts: next(answers))
+    monkeypatch.setattr(tui, "choose", lambda win, title, opts, *a, **k: next(answers))
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     tui.run_deploy(None)
     assert calls == [["deploy", "--runtime", "docker", "--tmp-mode", "disk", "--yes"]]
 
 
 def test_dispatch_system_deploy(monkeypatch):
     seen = []
-    monkeypatch.setattr(tui, "run_deploy", lambda win: seen.append(True))
+    monkeypatch.setattr(tui, "run_deploy", lambda win, *a, **k: seen.append(True))
     tui.dispatch_action(None, "system", "deploy")
     assert seen == [True]
 
@@ -1061,22 +1076,22 @@ def test_perf_screen_edit_save_restart(tmp_path, monkeypatch):
 
 def test_bootstrap_rows():
     assert tui.bootstrap_rows(True, "2", "GiB") == [
-        ("Dividir", "Sim"),
-        ("Tamanho", "2 GiB"),
-        ("Unidade", "GiB"),
-        ("Preservar", "Sim"),
+        ("Split", "Yes"),
+        ("Size", "2 GiB"),
+        ("Unit", "GiB"),
+        ("Preserve", "Yes"),
     ]
     assert tui.bootstrap_rows(True, "2", "GiB", content_aware=False) == [
-        ("Dividir", "Sim"),
-        ("Tamanho", "2 GiB"),
-        ("Unidade", "GiB"),
-        ("Preservar", "Não"),
+        ("Split", "Yes"),
+        ("Size", "2 GiB"),
+        ("Unit", "GiB"),
+        ("Preserve", "No"),
     ]
     assert tui.bootstrap_rows(False, "2", "GiB") == [
-        ("Dividir", "Não"),
-        ("Tamanho", "-"),
-        ("Unidade", "-"),
-        ("Preservar", "Não"),
+        ("Split", "No"),
+        ("Size", "-"),
+        ("Unit", "-"),
+        ("Preserve", "No"),
     ]
 
 
@@ -1110,7 +1125,9 @@ def test_bootstrap_preview_builds_command(monkeypatch):
 def test_bootstrap_apply_adds_yes(monkeypatch):
     calls = []
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "run_action", lambda win, title, argv: calls.append(argv))
+    monkeypatch.setattr(
+        tui, "run_action", lambda win, title, argv, *a, **k: calls.append(argv)
+    )
     tui._bootstrap_apply(None, "2GiB", True, {"needs_yes": True, "done_affected": 2})
     assert calls == [
         ["bootstrap", "--split", "--size", "2GiB", "--content-aware", "-y"]
@@ -1148,17 +1165,17 @@ def test_backup_rows():
         "include_raw": True,
     }
     assert tui.backup_rows(settings) == [
-        ("Destino", "/tmp/backups"),
-        ("Automático", "Sim"),
-        ("Retenção", "14"),
-        ("Full-raw", "Sim"),
+        ("Target", "/tmp/backups"),
+        ("Automatic", "Yes"),
+        ("Retention", "14"),
+        ("Full-raw", "Yes"),
     ]
     settings["enabled"] = False
     settings["include_raw"] = False
     assert tui.backup_rows(settings)[1:] == [
-        ("Automático", "Não"),
-        ("Retenção", "14"),
-        ("Full-raw", "Não"),
+        ("Automatic", "No"),
+        ("Retention", "14"),
+        ("Full-raw", "No"),
     ]
 
 
@@ -1181,7 +1198,7 @@ def test_backup_screen_toggle_save_run(monkeypatch):
     )
     monkeypatch.setattr(tui.backup, "apply_timer", lambda settings=None, quiet=False: 0)
     monkeypatch.setattr(
-        tui, "run_action", lambda win, title, argv: runs.append(argv) or 0
+        tui, "run_action", lambda win, title, argv, *a, **k: runs.append(argv) or 0
     )
     win = FakeWin([ord("j"), 10, ord("s"), ord("r"), ord("q")])
     tui.backup_screen(win)
@@ -1265,7 +1282,7 @@ def test_backup_screen_rolls_back_full_settings(monkeypatch):
     assert saved[0]["enabled"] is True
     assert saved[-1] == initial
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "configurações anteriores restauradas" in text
+    assert "timer failed (1); previous settings restored" in text
 
 
 def test_run_wraps_curses(monkeypatch):
@@ -1382,19 +1399,19 @@ def test_run_action_cancel_resumes_pausing_command(monkeypatch, tmp_path):
 
 
 def test_dispatch_worker_returns_message(monkeypatch):
-    monkeypatch.setattr(tui, "run_action", lambda *a: 0)
+    monkeypatch.setattr(tui, "run_action", lambda *a, **k: 0)
     monkeypatch.setattr(tui, "confirm", lambda win, msg: False)
-    assert tui.dispatch_action(None, "worker", "start") == "iniciar: ok"
+    assert tui.dispatch_action(None, "worker", "start") == "start: ok"
     assert tui.dispatch_action(None, "worker", "stop") is None
     monkeypatch.setattr(tui, "confirm", lambda win, msg: True)
-    monkeypatch.setattr(tui, "run_action", lambda *a: 2)
-    assert tui.dispatch_action(None, "worker", "stop") == "parar: falhou (2)"
+    monkeypatch.setattr(tui, "run_action", lambda *a, **k: 2)
+    assert tui.dispatch_action(None, "worker", "stop") == "stop: failed (2)"
 
 
 def test_dispatch_maintenance_returns_message(monkeypatch):
     monkeypatch.setattr(tui, "prompt_input", lambda win, label: "42")
-    monkeypatch.setattr(tui, "run_action", lambda *a: 0)
-    assert tui.run_maintenance(None, "verify") == "verificar 42: ok"
+    monkeypatch.setattr(tui, "run_action", lambda *a, **k: 0)
+    assert tui.run_maintenance(None, "verify") == "verify 42: ok"
 
 
 def test_draw_ui_toast(monkeypatch):
@@ -1431,7 +1448,7 @@ def test_dashboard_small_width_keeps_status_and_percent(monkeypatch):
     win = ScreenWin(size=(8, 30))
     tui.draw_ui(win, _main_status(), 0, {}, "full", 0, [])
     lines = win.lines()
-    assert "RODANDO" in lines[3]
+    assert "RUNNING" in lines[3]
     assert "10.00%" in lines[3]
     assert win.overwrites == []
 
@@ -1445,18 +1462,18 @@ def test_dashboard_golden_rows(monkeypatch):
         lines = win.lines()
         assert lines[0].startswith(" CloneGram v")
         assert "Dashboard" in lines[1]
-        assert lines[3].startswith("  ● RODANDO há 1h")
+        assert lines[3].startswith("  ● RUNNING for 1h")
         assert "10.00%" in lines[3]
-        assert lines[4].startswith("  Parte   sid 1 parte 1")
-        assert "Taxa" in lines[5]
-        assert "Falhas" in lines[6]
+        assert lines[4].startswith("  Part    sid 1 part 1")
+        assert "Rate" in lines[5]
+        assert "Failures" in lines[6]
         assert not win.overwrites
     win = ScreenWin(size=(8, 30))
     tui.draw_ui(win, _main_status(), 0, {}, "essential", 0, [])
     lines = win.lines()
-    assert "RODANDO" in lines[3]
+    assert "RUNNING" in lines[3]
     assert "10.00%" in lines[3]
-    assert "Taxa" not in "\n".join(lines)
+    assert "Rate" not in "\n".join(lines)
     assert not win.overwrites
 
 
@@ -1652,11 +1669,19 @@ def test_bootstrap_screen_small_error_and_legend(monkeypatch):
     text = " ".join(win.lines())
     assert "error: boom" in text
     assert not win.overwrites
+    monkeypatch.setattr(
+        tui, "_bootstrap_preview", lambda *args: {"error": "erro: boom"}
+    )
+    win = ScreenWin(size=(8, 30), keys=[ord("q")])
+    tui.bootstrap_screen(win)
+    text = "\n".join(win.lines())
+    assert "error: boom" in text
+    assert "error: erro:" not in text
     win = StrictWin(size=(24, 80), keys=[ord("q")])
     tui.bootstrap_screen(win)
     text = " ".join(str(item) for args in win.texts for item in args)
-    assert "p prévia" in text
-    assert "u unidade" in text
+    assert "p preview" in text
+    assert "u unit" in text
 
 
 def test_backup_screen_small_message_visible(monkeypatch):
@@ -1673,7 +1698,7 @@ def test_backup_screen_small_message_visible(monkeypatch):
     win = ScreenWin(size=(8, 30), keys=[ord("j"), ord("j"), 10, ord("q")])
     tui.backup_screen(win)
     text = " ".join(win.lines())
-    assert "erro: retenção" in text
+    assert "error: retention" in text
     assert not win.overwrites
 
 
@@ -1711,7 +1736,7 @@ def test_backup_screen_low_heights_message_no_overwrite(monkeypatch):
         win = ScreenWin(size=(h, 30), keys=[ord("j"), ord("j"), 10, ord("q")])
         tui.backup_screen(win)
         joined = "\n".join(win.lines())
-        assert "erro" in joined
+        assert "error: retention" in joined
         assert not win.overwrites, (h, win.overwrites[:5])
 
 
@@ -1776,7 +1801,7 @@ def test_bootstrap_small_keeps_selection_and_error_visible(monkeypatch):
         ],
     )
     tui.bootstrap_screen(win)
-    assert "Preservar" in "\n".join(win.lines())
+    assert "Preserve" in "\n".join(win.lines())
     assert not win.overwrites
     monkeypatch.setattr(tui, "_bootstrap_preview", lambda *args: {"error": "boom"})
     for size in ((7, 40), (8, 30)):
@@ -1864,7 +1889,7 @@ def test_run_action_popen_error_visible_small(monkeypatch):
     for size in ((3, 30), (4, 30), (8, 30)):
         win = ScreenWin(size=size, keys=[ord("q")])
         assert tui.run_action(win, "status", ["status"]) == 1
-        assert "erro ao executar" in "\n".join(win.lines())
+        assert "error: failed to run" in "\n".join(win.lines())
         assert not win.overwrites, (size, win.overwrites[:5])
 
 
@@ -1892,4 +1917,368 @@ def test_run_action_wait_timeout_uses_fallback(monkeypatch):
     win = ScreenWin(size=(10, 60), keys=[ord("q"), ord("q")])
     assert tui.run_action(win, "status", ["status"]) == 1
     assert proc.killed
-    assert "concluído (exit ?)" in "\n".join(win.lines())
+    assert "done (exit ?)" in "\n".join(win.lines())
+
+
+def test_tui_labels_are_english():
+    assert [label for label, _ in tui.TABS] == [
+        "Dashboard",
+        "Worker",
+        "System",
+        "Settings",
+        "Maintenance",
+        "Logs",
+    ]
+    assert [label for label, _ in tui.TAB_ACTIONS["worker"]] == [
+        "Start worker",
+        "Stop worker",
+        "Pause worker",
+        "Resume worker",
+    ]
+    assert [label for label, _ in tui.TAB_ACTIONS["system"]] == [
+        "Deploy (runtime/temp)"
+    ]
+    assert [label for label, _ in tui.TAB_ACTIONS["settings"]] == [
+        "Performance (upload)",
+        "Bootstrap / blocks",
+        "Backup",
+    ]
+    assert [label for label, _ in tui.TAB_ACTIONS["maintenance"]] == [
+        "Verify topic",
+        "Repair topic",
+        "Deep-verify (SHA-256)",
+        "Reset topic",
+    ]
+    assert "density" in tui.footer("dashboard", "full")
+    assert "density" in tui.footer("system", "essential")
+    assert "select" in tui.footer("worker", "full")
+    assert "d density" in " ".join(tui.help_lines("logs"))
+    assert "densidade" not in tui.footer("dashboard", "full")
+
+
+def test_confirm_uses_english_suffix(monkeypatch):
+    seen = []
+
+    def fake_prompt(win, label):
+        seen.append(label)
+        return "yes"
+
+    monkeypatch.setattr(tui, "prompt_input", fake_prompt)
+    assert tui.confirm(None, "Proceed?") is True
+    assert seen == ["Proceed? [y/N]"]
+    for answer, expected in (("s", True), ("sim", True), ("y", True), ("n", False)):
+        monkeypatch.setattr(tui, "prompt_input", lambda win, label, a=answer: a)
+        assert tui.confirm(None, "Proceed?") is expected
+
+
+def test_density_layout_helpers():
+    assert tui.is_essential("essential") is True
+    assert tui.is_essential("full") is False
+    assert tui.log_page_height(6, "full") == 4
+    assert tui.log_page_height(6, "essential") == 6
+    assert tui.log_page_height(1, "full") == 1
+    assert tui.action_list_layout(3, 6, "full") == (4, 4, 3)
+    assert tui.action_list_layout(3, 6, "essential") == (3, 6, 2)
+    assert tui.system_actions_layout(3, 10, "full") == (11, 1)
+    assert tui.system_actions_layout(3, 10, "essential") == (6, 7)
+    assert tui.system_actions_layout(3, 4, "essential") == (6, 1)
+    assert tui.system_actions_layout(3, 3, "essential") == (None, 0)
+
+
+def test_dashboard_density_full_vs_essential(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    st = _main_status(
+        done_bytes=100,
+        failed=1,
+        rate=2.5,
+        eta=19.0,
+        block_percent=80.0,
+        block_overall_percent=21.4,
+        block_current_item=2,
+        block_items_total=7,
+        block_eta="3m48s",
+        block_speed="572.90 KB/s",
+        block_bytes="480.16 MB",
+        block_elapsed="14m18s",
+        tail=["tail line"],
+    )
+    full = ScreenWin(size=(30, 100))
+    tui.draw_ui(full, st, 0, {}, "full", 0, [])
+    full_text = "\n".join(full.lines())
+    for token in (
+        "Rate",
+        "ETA",
+        "Upload",
+        "Boot",
+        "Linger",
+        "item 2/7",
+        "tail line",
+        "Failures  1",
+        "boot enabled",
+    ):
+        assert token in full_text, token
+    ess = ScreenWin(size=(30, 100))
+    tui.draw_ui(ess, st, 0, {}, "essential", 0, [])
+    ess_text = "\n".join(ess.lines())
+    for token in ("Block", "Failures  1", "Part", "RUNNING", "21.4%"):
+        assert token in ess_text, token
+    for token in (
+        "Rate",
+        "ETA",
+        "Upload",
+        "Linger",
+        "item 2/7",
+        "tail line",
+        "boot enabled",
+        "linger on",
+    ):
+        assert token not in ess_text, token
+    assert "boot" not in ess.lines()[0]
+    assert "linger" not in ess.lines()[0]
+    assert not ess.overwrites
+
+
+def test_dashboard_essential_error_small(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    win = ScreenWin(size=(8, 30))
+    tui.draw_ui(
+        win,
+        _main_status(error="boom", tail=["tail line"]),
+        0,
+        {},
+        "essential",
+        0,
+        [],
+    )
+    text = "\n".join(win.lines())
+    assert "ERROR: boom" in text
+    assert "tail line" not in text
+    assert not win.overwrites
+
+
+def test_actions_density_borderless_more_rows(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    full = ScreenWin(size=(8, 30))
+    tui.draw_ui(full, _main_status(), 1, {}, "full", 0, [])
+    full_text = "\n".join(full.lines())
+    assert "Start worker" in full_text
+    assert "Resume worker" not in full_text
+    assert "#" in full_text
+    ess = ScreenWin(size=(8, 30))
+    tui.draw_ui(ess, _main_status(), 1, {}, "essential", 0, [])
+    ess_text = "\n".join(ess.lines())
+    assert "Start worker" in ess_text
+    assert "Resume worker" in ess_text
+    assert "#" not in ess_text
+    assert not ess.overwrites
+
+
+def test_system_density_and_mouse_target(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    full = ScreenWin(size=(14, 60))
+    tui.draw_ui(full, _main_status(), 2, {}, "full", 0, [])
+    full_text = "\n".join(full.lines())
+    assert "System" in full_text
+    assert "Deploy (runtime/temp)" in full_text
+    assert "#" in full_text
+    ess = ScreenWin(size=(12, 60))
+    tui.draw_ui(ess, _main_status(), 2, {}, "essential", 0, [])
+    ess_text = "\n".join(ess.lines())
+    assert "Active" in ess_text
+    assert "RUNNING" in ess_text
+    assert "Boot" in ess_text
+    assert "Deploy (runtime/temp)" in ess_text
+    assert "#" not in ess_text
+    assert not ess.overwrites
+    win = FakeWin(size=(10, 60))
+    assert tui.mouse_target(2, {}, win, 6, 4, density="essential") == (
+        "action",
+        0,
+    )
+    assert tui.mouse_target(2, {}, win, 6, 4, density="full") is None
+    assert tui.mouse_target(1, {}, win, 5, 4, density="full") == ("action", 1)
+    assert tui.mouse_target(1, {}, win, 5, 4, density="essential") == (
+        "action",
+        2,
+    )
+
+
+def test_logs_density_page_height(monkeypatch):
+    monkeypatch.setattr(tui, "TOTAL_PARTS", 10)
+    monkeypatch.setattr(tui, "TOTAL_BYTES", 1000)
+    lines = [f"line {i}" for i in range(12)]
+    full = ScreenWin(size=(12, 50))
+    tui.draw_ui(full, _main_status(), 5, {}, "full", 0, lines)
+    full_text = "\n".join(full.lines())
+    assert "line 0" in full_text
+    assert "line 7" not in full_text
+    assert "#" in full_text
+    ess = ScreenWin(size=(12, 50))
+    tui.draw_ui(ess, _main_status(), 5, {}, "essential", 0, lines)
+    ess_text = "\n".join(ess.lines())
+    assert "line 0" in ess_text
+    assert "line 7" in ess_text
+    assert "#" not in ess_text
+    assert not ess.overwrites
+
+
+def test_main_density_global_on_logs_tab(monkeypatch):
+    saved = []
+    calls = []
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=lambda: ["x"],
+    )
+    monkeypatch.setattr(
+        tui.tui_config, "save_density", lambda value: saved.append(value)
+    )
+    tui.main(FakeWin([ord("6"), ord("d"), ord("q")]))
+    assert saved == ["essential"]
+    assert any(len(a) > 7 and a[4] == "essential" for a in calls)
+    assert any(
+        len(a) > 7 and a[4] == "essential" and a[7] == "density: essential"
+        for a in calls
+    )
+
+
+def test_main_density_global_all_tabs(monkeypatch):
+    for tab in range(len(tui.TABS)):
+        saved = []
+        calls = []
+        _init_main(
+            monkeypatch,
+            draw_ui=lambda *a, **k: calls.append(a),
+            log_lines=lambda: ["x"],
+        )
+        monkeypatch.setattr(
+            tui.tui_config,
+            "save_density",
+            lambda value, saved=saved: saved.append(value),
+        )
+        tui.main(FakeWin([ord("1") + tab, ord("d"), ord("q")]))
+        assert saved == ["essential"], tab
+        assert any(
+            len(a) > 7
+            and a[2] == tab
+            and a[4] == "essential"
+            and a[7] == "density: essential"
+            for a in calls
+        ), tab
+
+
+def test_main_follow_stays_at_bottom_after_density_toggle(monkeypatch):
+    calls = []
+    lines = [f"line {i}" for i in range(60)]
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=lambda: list(lines),
+    )
+    monkeypatch.setattr(tui.tui_config, "load_density", lambda: "essential")
+    monkeypatch.setattr(tui.tui_config, "save_density", lambda value: value)
+    tui.main(FakeWin([ord("6"), ord("f"), ord("d"), ord("q")]))
+    full_follow = [
+        a
+        for a in calls
+        if len(a) > 11 and a[2] == 5 and a[4] == "full" and a[11] is True
+    ]
+    assert full_follow
+    expected_top = len(lines) - tui.log_page_height(26, "full")
+    assert full_follow[-1][5] == expected_top
+
+
+def test_tuning_error_en_and_bootstrap_error_prefix():
+    assert "invalid" in tui.tuning_error_en("threads", "abc")
+    assert "out of 1..16" in tui.tuning_error_en("threads", "99")
+    assert "200ms" in tui.tuning_error_en("delay", "bad")
+
+
+def test_modal_density_size_matrix_no_overwrites(monkeypatch, tmp_path):
+    _perf_env(monkeypatch, tmp_path)
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(settings))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    monkeypatch.setattr(
+        tui, "_bootstrap_preview", lambda *args: {"blocks": 2, "topics": 1}
+    )
+    monkeypatch.setattr(tui.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: FakePopen(0))
+    _no_curses(monkeypatch)
+    sizes = ((8, 30), (10, 40), (24, 80), (40, 120))
+    for density in ("full", "essential"):
+        for size in sizes:
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.perf_screen(win, density=density)
+            assert not win.overwrites, ("perf", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.backup_screen(win, density=density)
+            assert not win.overwrites, ("backup", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.bootstrap_screen(win, density=density)
+            assert not win.overwrites, ("bootstrap", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.choose(win, "Runtime", [("a", "Option A")], density=density)
+            assert not win.overwrites, ("choose", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q"), ord("q")])
+            tui.run_action(win, "status", ["status"], density=density)
+            assert not win.overwrites, ("action", density, size, win.overwrites[:3])
+
+
+def test_modal_density_essential(monkeypatch, tmp_path):
+    _perf_env(monkeypatch, tmp_path)
+    perf = ScreenWin(size=(8, 40), keys=[ord("q")])
+    tui.perf_screen(perf, density="essential")
+    perf_text = "\n".join(perf.lines())
+    assert "threads" in perf_text
+    assert "config:" not in perf_text
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(settings))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    backup = ScreenWin(size=(12, 80), keys=[ord("q")])
+    tui.backup_screen(backup, density="essential")
+    backup_text = "\n".join(backup.lines())
+    assert "Target" in backup_text
+    assert "timer:" not in backup_text
+    monkeypatch.setattr(
+        tui,
+        "_bootstrap_preview",
+        lambda *args: {
+            "size_human": "2 GiB",
+            "blocks": 2,
+            "topics": 1,
+            "min": 100,
+            "median": 200,
+            "max": 300,
+        },
+    )
+    monkeypatch.setattr(tui.threading, "Thread", ImmediateThread)
+    bootstrap = ScreenWin(size=(10, 60), keys=[ord("q")])
+    tui.bootstrap_screen(bootstrap, density="essential")
+    bootstrap_text = "\n".join(bootstrap.lines())
+    assert "Preview:" in bootstrap_text
+    assert "median" not in bootstrap_text
+    assert "Split" in bootstrap.lines()[1]
+    choose = ScreenWin(size=(6, 30), keys=[ord("q")])
+    assert (
+        tui.choose(choose, "Runtime", [("a", "Option A")], density="essential") is None
+    )
+    assert "Option A" in choose.lines()[1]
+    assert tui.action_layout(8, "full")[:2] == (2, 4)
+    assert tui.action_layout(8, "essential")[:2] == (1, 5)
