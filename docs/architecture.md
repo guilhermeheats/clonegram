@@ -41,10 +41,12 @@
 | `clonegram/logview.py` | leitura/filtro/limpeza ANSI de logs e follow incremental |
 | `clonegram/systemd_units.py` | render/write/enable/remove de units de timer (alert/backup/prune) |
 | `clonegram/tui.py` | interface curses |
-| `scripts/clonegram.service` | template do unit systemd |
+| `clonegram/templates/` | templates de units systemd (package data) |
 
 Os scripts Python da versão shell foram removidos; o fluxo novo usa o pacote.
-Resta apenas o template do unit em `scripts/clonegram.service`.
+Os templates de `clonegram.service`, `alert`, `backup` e `prune` ficam em
+`clonegram/templates/` e são lidos via `importlib.resources` (funcionam no
+checkout e no wheel).
 
 ## Fluxo de preparação (bootstrap)
 
@@ -142,7 +144,14 @@ tamanho conhecido é usado no packing do bloco.
 ## Worker
 
 - **Env**: o entrypoint `clonegram/__main__.py` carrega o env file antes de
-  importar os módulos; `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX`,
+  importar os módulos; o console script do pacote usa
+  `clonegram = "clonegram.__main__:main"` para preservar essa ordem.
+  Nos units systemd, o marcador `CLONEGRAM_UNIT_ENV=1` faz chaves
+  `CLONEGRAM_*` do env file sobrescreverem os defaults do unit
+  (`Environment=CLONEGRAM_DIR`/`CLONEGRAM_TMP_MODE`); fora deles, o env file
+  usa `setdefault`, preservando variáveis explícitas do processo (como `-e`
+  em container/LXC).
+  `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX`,
   `CLONEGRAM_STOP_GRACE` e `CLONEGRAM_PART_TIMEOUT` são lidos depois do load
   (`part_timeout` é recalculado dentro de `worker.run()` e em
   `service.pause_timeout()`).
@@ -184,12 +193,15 @@ tamanho conhecido é usado no packing do bloco.
 
 `clonegram.service` (usuário), `Restart=on-failure`, `RestartPreventExitStatus=75`,
 `KillMode=mixed`, `TimeoutStopSec=120`, `CPUWeight=20`, `IOWeight=10`,
-`Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
+`Nice=10`; o env file é carregado pelo entrypoint Python (`clonegram.__main__`),
+sem `EnvironmentFile` no systemd (evita propagar variáveis arbitrárias ao
+processo).
 Conclusão limpa (`worker-state.json` `complete`/`failed_exhausted`, exit 0) não
 reinicia; falhas (exit ≠ 0, exceto 75) reiniciam. `loginctl enable-linger`
 garante start no boot. As units de serviço de alert/backup/prune (disparadas
-pelos timers) usam o repositório como `WorkingDirectory` e
-`CLONEGRAM_DIR=paths.BASE` separadamente.
+pelos timers) usam o repositório/site-packages como `WorkingDirectory` e
+`CLONEGRAM_DIR=paths.BASE` separadamente; no pipx, reinstalar/mover o venv
+exige rodar `clonegram install` novamente.
 
 ## Segurança
 

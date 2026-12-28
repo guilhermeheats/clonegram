@@ -1,5 +1,6 @@
 import os
 import sys
+from importlib import resources
 from pathlib import Path
 
 MISSING_UNIT_MARKERS = (
@@ -17,24 +18,57 @@ def locale_env():
     return env
 
 
+def template(name):
+    return resources.files("clonegram").joinpath("templates", name)
+
+
+def read_template(path):
+    if hasattr(path, "read_text"):
+        try:
+            return path.read_text(encoding="utf-8")
+        except TypeError:
+            return path.read_text()
+    return Path(path).read_text(encoding="utf-8")
+
+
+def escape_value(value, label="value"):
+    text = str(value)
+    if any(char in text for char in ("\n", "\r", "\0")):
+        raise ValueError(f"{label} contém caractere de controle")
+    return text.replace("%", "%%")
+
+
 def render_unit_text(path, repo, base, days=None, python=None):
-    text = Path(path).read_text(encoding="utf-8")
+    text = read_template(path)
+    repo_safe = escape_value(repo, "repo")
+    base_safe = escape_value(base, "base")
+    python_safe = escape_value(python or sys.executable, "python")
     text = text.replace(
-        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={repo}"
+        "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={repo_safe}"
     )
     text = text.replace(
         "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={base}",
+        f"Environment=CLONEGRAM_DIR={base_safe}",
     )
-    text = text.replace("/usr/bin/python3", python or sys.executable)
+    text = text.replace(
+        "StandardOutput=append:%h/Projects/clonegram",
+        f"StandardOutput=append:{base_safe}",
+    )
+    text = text.replace(
+        "StandardError=append:%h/Projects/clonegram",
+        f"StandardError=append:{base_safe}",
+    )
+    text = text.replace("/usr/bin/python3", python_safe)
     if days is not None:
         if "{{DAYS}}" not in text:
             raise ValueError("template sem {{DAYS}}")
-        text = text.replace("{{DAYS}}", str(days))
+        text = text.replace("{{DAYS}}", escape_value(days, "days"))
     return text
 
 
 def write_units(unit_dir, specs, repo, base, python=None):
+    from .atomic import atomic_write_text
+
     os.makedirs(unit_dir, exist_ok=True)
     for name, template, days in specs:
         text = render_unit_text(
@@ -44,7 +78,7 @@ def write_units(unit_dir, specs, repo, base, python=None):
             days=days,
             python=python,
         )
-        Path(os.path.join(unit_dir, name)).write_text(text, encoding="utf-8")
+        atomic_write_text(os.path.join(unit_dir, name), text, mode=0o644)
 
 
 def enable_timer(systemctl, timer_unit):

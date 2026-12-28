@@ -3,6 +3,7 @@ import os
 from . import atomic
 
 HOME = os.path.expanduser("~")
+UNIT_ENV_MARKER = "CLONEGRAM_UNIT_ENV"
 
 
 def env_file_path():
@@ -15,13 +16,20 @@ def load_env_file(path=None):
     path = path or env_file_path()
     if not os.path.exists(path):
         return
+    override = os.environ.get(UNIT_ENV_MARKER) == "1"
     with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip())
+            key = key.strip()
+            if not key.startswith("CLONEGRAM_") or key == UNIT_ENV_MARKER:
+                continue
+            if override:
+                os.environ[key] = value.strip()
+            else:
+                os.environ.setdefault(key, value.strip())
 
 
 def _line_key(line):

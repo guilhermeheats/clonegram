@@ -8,7 +8,8 @@ por release/tag, não a cada PR.
 - PRs normais entram em `main` sem alterar `__version__`; mudanças relevantes
   são registradas em `[Unreleased]` no `CHANGELOG.md`.
 - A versão fica em uma única fonte: `clonegram/__init__.py:__version__` (TUI,
-  backup e CLI consomem esse valor).
+  backup e CLI consomem esse valor; `pyproject.toml` usa versão dinâmica via
+  `attr`, sem segundo bump).
 - No release, o commit `chore(release): vX.Y.Z` atualiza `__version__`, move a
   seção do `CHANGELOG.md` e só então recebe a tag `vX.Y.Z`.
 
@@ -19,7 +20,8 @@ por release/tag, não a cada PR.
 3. Finalizar a seção do `CHANGELOG.md`: `## [X.Y.Z] - YYYY-MM-DD` e manter
    `## [Unreleased]` vazia no topo.
 4. Atualizar docs/help/man se citarem a versão; rodar `pytest -q`,
-   `ruff check clonegram tests`, `compileall` e `git diff --check`.
+   `ruff check clonegram tests`, `compileall` e `git diff --check`; o job
+   `package` do CI valida build do wheel/sdist e smoke do console script.
 5. Criar o commit `chore(release): vX.Y.Z` e a tag `vX.Y.Z`; enviar ambos.
 6. Acompanhar `.github/workflows/release.yml`: testes, publicação da imagem
    GHCR (`vX.Y.Z` e `latest`) e criação da GitHub Release.

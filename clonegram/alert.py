@@ -18,8 +18,8 @@ from .telegram.tdl import auth_error_line
 HOME = os.path.expanduser("~")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVICE_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.service")
-TIMER_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.timer")
+SERVICE_TEMPLATE = systemd_units.template("clonegram-alert.service")
+TIMER_TEMPLATE = systemd_units.template("clonegram-alert.timer")
 
 COOLDOWNS = {
     "down": 30 * 60,
@@ -156,7 +156,7 @@ def format_message(snap, rules):
         elif rule == "auth":
             lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
             lines.append(f"Log: {snap['auth'][:200]}")
-            lines.append("Rode: ./clonegram.sh login (ou envie /resume no bot)")
+            lines.append("Rode: clonegram login (ou envie /resume no bot)")
         elif rule == "failures":
             lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
         elif rule == "stalled":

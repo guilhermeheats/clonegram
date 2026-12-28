@@ -1,4 +1,6 @@
-from clonegram import deploy
+import os
+
+from clonegram import config, deploy
 
 
 def test_container_args_disk():
@@ -16,6 +18,20 @@ def test_container_args_podman_keep_id():
     assert "CLONEGRAM_TMP_MODE=auto" in args
 
 
+def test_env_file_does_not_override_container_runtime_env(tmp_path, monkeypatch):
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "CLONEGRAM_DIR=/host/data\nCLONEGRAM_TMP_MODE=auto\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv(config.UNIT_ENV_MARKER, raising=False)
+    monkeypatch.setenv("CLONEGRAM_DIR", "/data")
+    monkeypatch.setenv("CLONEGRAM_TMP_MODE", "tmpfs")
+    config.load_env_file(str(env_file))
+    assert os.environ["CLONEGRAM_DIR"] == "/data"
+    assert os.environ["CLONEGRAM_TMP_MODE"] == "tmpfs"
+
+
 def test_modes_and_runtimes():
     assert {key for key, _ in deploy.MODES} == {"auto", "tmpfs", "disk"}
     assert {key for key, _ in deploy.RUNTIMES} == {
@@ -26,7 +42,9 @@ def test_modes_and_runtimes():
     }
 
 
-def _wire(monkeypatch, running=True):
+def _wire(monkeypatch, tmp_path, running=True):
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    monkeypatch.setattr(deploy.install, "REPO", str(tmp_path))
     monkeypatch.setattr(deploy, "_preflight", lambda: True)
     monkeypatch.setattr(deploy, "_container_exists", lambda runtime: False)
     monkeypatch.setattr(deploy.shutil, "which", lambda runtime: "/usr/bin/" + runtime)
@@ -45,15 +63,26 @@ def _wire(monkeypatch, running=True):
     return calls
 
 
-def test_deploy_build_failure_keeps_worker(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_container_requires_repo_dockerfile(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(deploy.install, "REPO", str(tmp_path))
+    monkeypatch.setattr(deploy, "_preflight", lambda: True)
+    monkeypatch.setattr(deploy.shutil, "which", lambda runtime: "/usr/bin/" + runtime)
+    ran = []
+    monkeypatch.setattr(deploy, "_run", lambda cmd, dry: ran.append(cmd) or 0)
+    assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
+    assert "checkout do repositório" in capsys.readouterr().out
+    assert ran == []
+
+
+def test_deploy_build_failure_keeps_worker(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
     monkeypatch.setattr(deploy, "_run", lambda cmd, dry: 1)
     assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
     assert calls == {"stop": 0, "start": 0}
 
 
-def test_deploy_run_failure_restarts_worker(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_run_failure_restarts_worker(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
 
     def fake_run(cmd, dry):
         return 0 if cmd[1] == "build" else 1
@@ -63,8 +92,8 @@ def test_deploy_run_failure_restarts_worker(monkeypatch):
     assert calls == {"stop": 1, "start": 1}
 
 
-def test_deploy_stop_failure_aborts(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_stop_failure_aborts(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
     monkeypatch.setattr(
         deploy.service, "stop", lambda: calls.__setitem__("stop", 1) or 1
     )

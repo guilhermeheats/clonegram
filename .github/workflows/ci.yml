@@ -36,7 +36,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
       - name: python syntax
-        run: python -m compileall -q clonegram tests scripts
+        run: python -m compileall -q clonegram tests
       - name: bash syntax
         run: bash -n clonegram.sh
       - name: shellcheck
@@ -63,6 +63,79 @@ jobs:
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: package smoke
+        run: |
+          python -m venv /tmp/pkg-venv
+          /tmp/pkg-venv/bin/python -m pip install --no-deps dist/*.whl
+          (cd /tmp && /tmp/pkg-venv/bin/clonegram --version && /tmp/pkg-venv/bin/clonegram --help >/dev/null)
+          (cd /tmp && /tmp/pkg-venv/bin/python - <<'PY'
+          from clonegram import install, systemd_units
+
+          text = systemd_units.read_template(systemd_units.template("clonegram.service"))
+          assert "ExecStart=/usr/bin/python3" in text
+          rendered = install._unit_text("clonegram.service", "auto")
+          assert "WorkingDirectory=" in rendered
+          assert "CLONEGRAM_TMP_MODE=auto" in rendered
+          PY
+          )
+          python - <<'PY'
+          import pathlib
+          import tarfile
+          import zipfile
+
+          wheel = next(pathlib.Path("dist").glob("*.whl"))
+          with zipfile.ZipFile(wheel) as zf:
+              names = set(zf.namelist())
+          assert any(
+              name.startswith("clonegram/templates/") and name.endswith(".service")
+              for name in names
+          )
+          assert any(
+              name.startswith("clonegram/templates/") and name.endswith(".timer")
+              for name in names
+          )
+          assert any(
+              name.startswith("clonegram-") and name.endswith(".dist-info/licenses/LICENSE")
+              for name in names
+          ), sorted(names)
+          assert not any(
+              name.startswith(("tests/", ".opencode/", "parts2/"))
+              for name in names
+          )
+
+          sdist = next(pathlib.Path("dist").glob("*.tar.gz"))
+          with tarfile.open(sdist) as tf:
+              members = {
+                  member.name.split("/", 1)[1]
+                  for member in tf.getmembers()
+                  if "/" in member.name
+              }
+          assert "docs/clonegram.1" in members
+          assert "LICENSE" in members
+          assert "README.md" in members
+          assert any(
+              member.startswith("clonegram/templates/") and member.endswith(".service")
+              for member in members
+          )
+          assert not any(
+              member.startswith(("tests/", ".opencode/", "parts2/"))
+              for member in members
+          )
+          print("package smoke ok")
+          PY
 
   container:
     runs-on: ubuntu-latest

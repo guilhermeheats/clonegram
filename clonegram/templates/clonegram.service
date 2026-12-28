@@ -8,8 +8,8 @@ Type=simple
 WorkingDirectory=%h/Projects/clonegram
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CLONEGRAM_UNIT_ENV=1
 Environment=CLONEGRAM_DIR=%h/Projects/clonegram
-EnvironmentFile=-%h/.config/clonegram/env
 ExecStart=/usr/bin/python3 -u -m clonegram worker
 CPUWeight=20
 IOWeight=10

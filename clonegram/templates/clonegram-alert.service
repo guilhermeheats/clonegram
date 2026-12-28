@@ -1,10 +1,11 @@
 [Unit]
-Description=CloneGram prune old block logs
+Description=CloneGram alert check
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/Projects/clonegram
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CLONEGRAM_UNIT_ENV=1
 Environment=CLONEGRAM_DIR=%h/Projects/clonegram
-ExecStart=/usr/bin/python3 -m clonegram prune-logs --days {{DAYS}} -y
+ExecStart=/usr/bin/python3 -m clonegram alert check

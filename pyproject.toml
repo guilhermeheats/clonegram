@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clonegram"
+dynamic = ["version"]
+description = "Resumable Telegram channel/group clone tool powered by tdl"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "guilhermeheats" }]
+dependencies = []
+
+[project.scripts]
+clonegram = "clonegram.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "clonegram.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["clonegram*"]
+
+[tool.setuptools.package-data]
+clonegram = ["templates/*.service", "templates/*.timer"]

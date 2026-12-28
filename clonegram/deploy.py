@@ -129,6 +129,12 @@ def run(runtime=None, tmp_mode=None, yes=False, dry_run=False):
 
     if runtime not in ("docker", "podman"):
         raise SystemExit("runtime inválido")
+    if not os.path.isfile(os.path.join(install.REPO, "Dockerfile")):
+        print(
+            "erro: deploy Docker/Podman exige checkout do repositório "
+            "(Dockerfile ausente)"
+        )
+        return 1
     if not shutil.which(runtime):
         if not dry_run:
             print(f"erro: {runtime} não instalado")

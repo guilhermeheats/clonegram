@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 from clonegram import systemd_units
 
 
@@ -37,6 +39,24 @@ def test_render_unit_text_requires_days_placeholder(tmp_path):
         assert "{{DAYS}}" in str(exc)
     else:
         raise AssertionError("deveria exigir {{DAYS}}")
+
+
+def test_render_unit_text_rejects_newlines_and_escapes_percent(tmp_path):
+    template = tmp_path / "unit.service"
+    template.write_text(
+        "WorkingDirectory=%h/Projects/clonegram\n"
+        "Environment=CLONEGRAM_DIR=%h/Projects/clonegram\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        systemd_units.render_unit_text(
+            str(template), "/repo\nExecStart=/bin/false", "/data"
+        )
+    with pytest.raises(ValueError):
+        systemd_units.render_unit_text(str(template), "/repo", "/data\x00")
+    text = systemd_units.render_unit_text(str(template), "/repo%h", "/data%n")
+    assert "WorkingDirectory=/repo%%h" in text
+    assert "Environment=CLONEGRAM_DIR=/data%%n" in text
 
 
 def test_write_units_creates_dir_and_files(tmp_path):

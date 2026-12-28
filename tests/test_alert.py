@@ -113,7 +113,7 @@ def test_format_message():
         ["auth", "recovered:down"],
     )
     assert "SEM AUTORIZAÇÃO" in text
-    assert "./clonegram.sh login" in text
+    assert "clonegram login" in text
     assert "recuperado (down)" in text
     assert "Progresso: 10 partes, 5 falhas" in text
 

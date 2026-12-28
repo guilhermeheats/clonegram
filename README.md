@@ -34,6 +34,8 @@ transferência e um worker retomável, com verificação e reparo de integridade
 
 ## Instalação
 
+### Checkout do repositório (wrapper local + systemd)
+
 ```bash
 ./clonegram.sh install     # tdl/python, env/token 600, wrapper local, unit systemd, enable, linger
 ./clonegram.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
@@ -41,10 +43,30 @@ transferência e um worker retomável, com verificação e reparo de integridade
 ./clonegram.sh doctor      # pré-flight
 ```
 
-`install` também cria/atualiza o wrapper `~/.local/bin/clonegram` (mantendo
-`./clonegram.sh`); se `~/.local/bin` não estiver no `PATH`, adicione-o ao shell.
+`install` também cria/atualiza o wrapper `~/.local/bin/clonegram` apontando para
+`clonegram.sh`; se `~/.local/bin` não estiver no `PATH`, adicione-o ao shell.
 `install --start` já inicia. `install --force` recria env/token.
 `bootstrap --force` refaz o export e todos os artefatos.
+
+### Via pipx/pacote Python
+
+O pacote usa Python >=3.10 e não adiciona dependências de runtime; `tdl` continua
+externo no `PATH`.
+
+```bash
+pipx install .             # a partir do checkout
+pipx ensurepath
+clonegram --version
+clonegram install          # env/token, unit systemd, enable e linger
+```
+
+Após publicação no PyPI, `pipx install clonegram`; `uv tool install .` também
+funciona. Em instalação de pacote, o comando `clonegram` é o console script do
+pipx/pip e `clonegram install` não cria/sobrescreve o wrapper local
+`~/.local/bin/clonegram` (o wrapper só é instalado em checkout com
+`clonegram.sh`). Os templates das units ficam em `clonegram/templates/` dentro do
+pacote; `clonegram.sh` continua disponível no checkout. Deploy Docker/Podman e
+`man ./docs/clonegram.1` continuam exigindo o checkout do repositório.
 
 ### Configuração manual
 
@@ -86,8 +108,8 @@ transferência e um worker retomável, com verificação e reparo de integridade
    loginctl enable-linger "$USER"
    ```
 
-O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
-`ExecStart=python -u -m clonegram worker`.
+O unit usa `ExecStart=python -u -m clonegram worker`; o env file é carregado
+pelo entrypoint Python (`clonegram.__main__`), sem `EnvironmentFile` no systemd.
 
 ## Uso
 
@@ -349,7 +371,7 @@ não rodar em duplicidade.
 - `clonegram.sh`: wrapper fino (`python -m clonegram`).
 
 Os scripts Python da versão shell anterior foram removidos; o fluxo atual usa
-o pacote. O template do unit fica em `scripts/clonegram.service`.
+o pacote. Os templates das units ficam em `clonegram/templates/` (package data).
 
 ## Desenvolvimento
 
@@ -358,12 +380,16 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python -m ruff check clonegram tests
-.venv/bin/python -m compileall -q clonegram tests scripts
+.venv/bin/python -m compileall -q clonegram tests
 ```
 
+Opcionalmente, para gerar wheel/sdist localmente: `python -m build` (o pacote
+`build` é ferramenta de desenvolvimento, não dependência de runtime).
+
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
-shellcheck, ruff, pytest com coverage mínimo de 70% e build da imagem Docker
-(imagem base `python:3.13-slim`).
+shellcheck, ruff, pytest com coverage mínimo de 70%, build da imagem Docker
+(imagem base `python:3.13-slim`) e job `package` com build de wheel/sdist,
+smoke do console script e inspeção dos artefatos.
 Release em tag `v*` publica a imagem no GHCR e cria a release. Versionamento,
 bump por release/tag e o checklist obrigatório (**a cada release/bump, atualizar
 a release**) estão em [docs/release.md](docs/release.md); o histórico fica em

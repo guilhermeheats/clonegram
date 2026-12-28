@@ -23,11 +23,18 @@ Versioning.
 - Real TUI density levels: `full` keeps complete diagnostics/frames/tail,
   while `essential` is borderless and compact across the header, Dashboard,
   action tabs, System, Logs and modals; `d` toggles it from any main tab.
+- Python packaging (`pyproject.toml` + `MANIFEST.in`) with dynamic version,
+  Console script `clonegram = "clonegram.__main__:main"`, no runtime Python
+  dependencies, and embedded systemd templates in `clonegram/templates/` for
+  wheel/pipx installs.
 
 ### Changed
 
 - TUI tabs, actions, prompts, footers, toasts, help and status labels are now
   in English (shared CLI/core messages remain unchanged until i18n-en).
+- `clonegram install` preserves the pipx/pip launcher when running from an
+  installed package and only creates the local wrapper in a source checkout;
+  Docker/Podman deploy explains that it requires a checkout (`Dockerfile`).
 
 ### Fixed
 
@@ -40,6 +47,18 @@ Versioning.
   screens with consistent legends; save failures and invalid maintenance SIDs
   report clear errors, and Logs distinguishes missing/empty/filter-empty
   states.
+
+### Security
+
+- Env file loading only accepts `CLONEGRAM_*` keys and systemd units no longer
+  use `EnvironmentFile`, preventing arbitrary environment injection; under
+  systemd (`CLONEGRAM_UNIT_ENV=1`), env file values override unit defaults,
+  while explicit runtime env vars (container `-e`, CLI) keep precedence.
+- `clonegram install` validates `--unit-name` and writes units atomically;
+  systemd template rendering rejects control characters and escapes `%`.
+- Release workflow validates tags via environment variables (no shell
+  interpolation), checks out the tag ref and scopes job permissions; Docker
+  build context excludes secrets/runtime files.
 
 ## [2.5.0] - 2026-12-23
 
