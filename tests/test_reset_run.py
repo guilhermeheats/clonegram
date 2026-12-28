@@ -69,3 +69,30 @@ def test_reset_success_updates_mapping_and_state(monkeypatch):
     assert store["topics"]["7"]["thread_id"] == 99
     assert "7:001.json" not in store["state"]
     assert store["state"]["8:001.json"]["status"] == "done"
+
+
+def test_reset_prompt_rejects_no_and_legacy(monkeypatch):
+    for answer in ("n", "no", "s", "sim", "não", "nao"):
+        store, bot = _wire(monkeypatch)
+        monkeypatch.setattr(reset.config, "load_env_file", lambda: None)
+        monkeypatch.setattr("builtins.input", lambda _prompt, answer=answer: answer)
+        assert reset.run(7) == 0
+        assert bot.created == []
+        assert store["topics"]["7"]["thread_id"] == 10
+        assert store["state"]["7:001.json"]["status"] == "done"
+
+
+def test_reset_prompt_accepts_english_yes(monkeypatch):
+    prompts = []
+    for answer in ("y", "YES"):
+        store, bot = _wire(monkeypatch)
+        monkeypatch.setattr(reset.config, "load_env_file", lambda: None)
+        monkeypatch.setattr(
+            "builtins.input",
+            lambda prompt, answer=answer: prompts.append(prompt) or answer,
+        )
+        assert reset.run(7) == 0
+        assert bot.created == ["T"]
+        assert store["topics"]["7"]["thread_id"] == 99
+        assert "7:001.json" not in store["state"]
+    assert prompts and all("[y/N]" in prompt for prompt in prompts)

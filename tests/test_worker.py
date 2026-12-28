@@ -806,6 +806,23 @@ def test_worker_missing_manifest_preserves_state(tmp_path):
     assert saved == {"state": "complete", "manifest": [1, 2, 3]}
 
 
+def test_worker_tmpfs_insufficient_preserves_contract_code(tmp_path):
+    env, _ = setup(tmp_path)
+    env["CLONEGRAM_TMP_MODE"] = "tmpfs"
+    manifest_path = tmp_path / "parts2-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest[0]["max_bytes"] = 10**18
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    res = run(env, "--once")
+    assert res.returncode == 0, res.stdout + res.stderr
+    state = json.loads((tmp_path / "forward-state.json").read_text())
+    rec = state["100:001.json"]
+    assert rec["status"] == "failed"
+    assert rec["exit"] == 126
+    assert rec["error"] == "tmpfs_insuficiente"
+    assert "insufficient tmpfs" in res.stdout
+
+
 def test_worker_tmp_modes(tmp_path):
     for mode, expected in (("disk", "disk"), ("tmpfs", "ram")):
         base = tmp_path / mode

@@ -1,4 +1,4 @@
-# Dados locais e artefatos de execução
+# Local data and runtime artifacts
 full-raw.json
 chats.json
 chats.err
@@ -10,7 +10,7 @@ forward-logs.lock
 auth-paused
 tdl-auth.lock
 
-# mapeamentos e estado do clone
+# Clone mappings and state
 source-topics.json
 topics-manifest.json
 topic-sizes.json
@@ -24,7 +24,7 @@ signatures*.json
 excluded-*.json
 deep-verify-*.json
 
-# blocos e temporários
+# Blocks and temporary files
 parts/
 parts2/
 parts2-units.json
@@ -51,10 +51,10 @@ dist/
 .eggs/
 *.egg-info/
 
-# ativos locais do OpenCode (clonegram only)
+# Local OpenCode assets (CloneGram only)
 .opencode/
 
-# segredos e credenciais locais
+# Local secrets and credentials
 .env
 .env.*
 env

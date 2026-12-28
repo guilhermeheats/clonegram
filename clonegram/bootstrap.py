@@ -550,6 +550,15 @@ def _all_ready():
     return _topics_ready(manifest, topics)
 
 
+def _prompt_split():
+    answer = input("Split into blocks? [Y/n] ").strip().lower()
+    if answer in ("", "y", "yes"):
+        return True
+    if answer in ("n", "no"):
+        return False
+    raise SystemExit("error: invalid answer; use y/yes or n/no")
+
+
 def run(
     force=False,
     skip_export=False,
@@ -580,13 +589,7 @@ def run(
         split = True
     if split is None:
         if sys.stdin.isatty():
-            answer = input("Split into blocks? [Y/n] ").strip().lower()
-            if answer in ("", "y", "yes"):
-                split = True
-            elif answer in ("n", "no"):
-                split = False
-            else:
-                raise SystemExit("error: invalid answer; use y/yes or n/no")
+            split = _prompt_split()
         else:
             split = True
 

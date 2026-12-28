@@ -761,3 +761,20 @@ def test_content_run_preserves_done_and_writes_new_parts(tmp_path, monkeypatch):
     assert list(state) == ["100:001.json"]
     assert (tmp_path / "parts2" / "100" / "003.json").exists()
     assert calls
+
+
+def test_prompt_split_accepts_only_english(monkeypatch):
+    for answer, expected in (
+        ("", True),
+        ("y", True),
+        ("YeS", True),
+        ("n", False),
+        ("NO", False),
+    ):
+        monkeypatch.setattr("builtins.input", lambda _p, answer=answer: answer)
+        assert bootstrap._prompt_split() is expected
+    for answer in ("s", "sim", "não", "nao", "maybe"):
+        monkeypatch.setattr("builtins.input", lambda _p, answer=answer: answer)
+        with pytest.raises(SystemExit) as exc:
+            bootstrap._prompt_split()
+        assert "invalid answer; use y/yes or n/no" in str(exc.value)
