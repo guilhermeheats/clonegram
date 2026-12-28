@@ -1669,6 +1669,14 @@ def test_bootstrap_screen_small_error_and_legend(monkeypatch):
     text = " ".join(win.lines())
     assert "error: boom" in text
     assert not win.overwrites
+    monkeypatch.setattr(
+        tui, "_bootstrap_preview", lambda *args: {"error": "erro: boom"}
+    )
+    win = ScreenWin(size=(8, 30), keys=[ord("q")])
+    tui.bootstrap_screen(win)
+    text = "\n".join(win.lines())
+    assert "error: boom" in text
+    assert "error: erro:" not in text
     win = StrictWin(size=(24, 80), keys=[ord("q")])
     tui.bootstrap_screen(win)
     text = " ".join(str(item) for args in win.texts for item in args)
@@ -1728,7 +1736,7 @@ def test_backup_screen_low_heights_message_no_overwrite(monkeypatch):
         win = ScreenWin(size=(h, 30), keys=[ord("j"), ord("j"), 10, ord("q")])
         tui.backup_screen(win)
         joined = "\n".join(win.lines())
-        assert "erro" in joined
+        assert "error: retention" in joined
         assert not win.overwrites, (h, win.overwrites[:5])
 
 
@@ -1927,12 +1935,25 @@ def test_tui_labels_are_english():
         "Pause worker",
         "Resume worker",
     ]
+    assert [label for label, _ in tui.TAB_ACTIONS["system"]] == [
+        "Deploy (runtime/temp)"
+    ]
+    assert [label for label, _ in tui.TAB_ACTIONS["settings"]] == [
+        "Performance (upload)",
+        "Bootstrap / blocks",
+        "Backup",
+    ]
     assert [label for label, _ in tui.TAB_ACTIONS["maintenance"]] == [
         "Verify topic",
         "Repair topic",
         "Deep-verify (SHA-256)",
         "Reset topic",
     ]
+    assert "density" in tui.footer("dashboard", "full")
+    assert "density" in tui.footer("system", "essential")
+    assert "select" in tui.footer("worker", "full")
+    assert "d density" in " ".join(tui.help_lines("logs"))
+    assert "densidade" not in tui.footer("dashboard", "full")
 
 
 def test_confirm_uses_english_suffix(monkeypatch):
@@ -2123,6 +2144,95 @@ def test_main_density_global_on_logs_tab(monkeypatch):
         len(a) > 7 and a[4] == "essential" and a[7] == "density: essential"
         for a in calls
     )
+
+
+def test_main_density_global_all_tabs(monkeypatch):
+    for tab in range(len(tui.TABS)):
+        saved = []
+        calls = []
+        _init_main(
+            monkeypatch,
+            draw_ui=lambda *a, **k: calls.append(a),
+            log_lines=lambda: ["x"],
+        )
+        monkeypatch.setattr(
+            tui.tui_config,
+            "save_density",
+            lambda value, saved=saved: saved.append(value),
+        )
+        tui.main(FakeWin([ord("1") + tab, ord("d"), ord("q")]))
+        assert saved == ["essential"], tab
+        assert any(
+            len(a) > 7
+            and a[2] == tab
+            and a[4] == "essential"
+            and a[7] == "density: essential"
+            for a in calls
+        ), tab
+
+
+def test_main_follow_stays_at_bottom_after_density_toggle(monkeypatch):
+    calls = []
+    lines = [f"line {i}" for i in range(60)]
+    _init_main(
+        monkeypatch,
+        draw_ui=lambda *a, **k: calls.append(a),
+        log_lines=lambda: list(lines),
+    )
+    monkeypatch.setattr(tui.tui_config, "load_density", lambda: "essential")
+    monkeypatch.setattr(tui.tui_config, "save_density", lambda value: value)
+    tui.main(FakeWin([ord("6"), ord("f"), ord("d"), ord("q")]))
+    full_follow = [
+        a
+        for a in calls
+        if len(a) > 11 and a[2] == 5 and a[4] == "full" and a[11] is True
+    ]
+    assert full_follow
+    expected_top = len(lines) - tui.log_page_height(26, "full")
+    assert full_follow[-1][5] == expected_top
+
+
+def test_tuning_error_en_and_bootstrap_error_prefix():
+    assert "invalid" in tui.tuning_error_en("threads", "abc")
+    assert "out of 1..16" in tui.tuning_error_en("threads", "99")
+    assert "200ms" in tui.tuning_error_en("delay", "bad")
+
+
+def test_modal_density_size_matrix_no_overwrites(monkeypatch, tmp_path):
+    _perf_env(monkeypatch, tmp_path)
+    settings = {
+        "dir": "/tmp/backups",
+        "enabled": False,
+        "keep": 14,
+        "include_raw": True,
+    }
+    monkeypatch.setattr(tui.backup, "load_settings", lambda: dict(settings))
+    monkeypatch.setattr(tui.backup, "list_backups", lambda settings=None: [])
+    monkeypatch.setattr(tui.backup, "timer_state", lambda: "inactive")
+    monkeypatch.setattr(
+        tui, "_bootstrap_preview", lambda *args: {"blocks": 2, "topics": 1}
+    )
+    monkeypatch.setattr(tui.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(tui.subprocess, "Popen", lambda *a, **k: FakePopen(0))
+    _no_curses(monkeypatch)
+    sizes = ((8, 30), (10, 40), (24, 80), (40, 120))
+    for density in ("full", "essential"):
+        for size in sizes:
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.perf_screen(win, density=density)
+            assert not win.overwrites, ("perf", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.backup_screen(win, density=density)
+            assert not win.overwrites, ("backup", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.bootstrap_screen(win, density=density)
+            assert not win.overwrites, ("bootstrap", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q")])
+            tui.choose(win, "Runtime", [("a", "Option A")], density=density)
+            assert not win.overwrites, ("choose", density, size, win.overwrites[:3])
+            win = ScreenWin(size=size, keys=[ord("q"), ord("q")])
+            tui.run_action(win, "status", ["status"], density=density)
+            assert not win.overwrites, ("action", density, size, win.overwrites[:3])
 
 
 def test_modal_density_essential(monkeypatch, tmp_path):

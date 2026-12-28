@@ -257,7 +257,7 @@ configuração, `setup` e a TUI restauram o conjunto completo anterior de
 destino/retenção/full-raw (mantendo desabilitado quando a remoção do timer
 falha).
 
-Na TUI, **Ajustes → Backup** permite editar destino, automático, retenção e
+Na TUI, **Settings → Backup** permite editar destino, automático, retenção e
 `full-raw`, salvar (`s`), executar agora (`r`) e ver o último backup/timer.
 
 ### Bootstrap e blocos

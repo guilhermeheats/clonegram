@@ -1257,6 +1257,20 @@ def perf_rows(values):
     return rows
 
 
+def tuning_error_en(key, raw):
+    env = tuning.ENV.get(key, key)
+    if key == "delay":
+        return f"error: {env} invalid: {raw!r} (use 0, 200ms, 1s, 2m)"
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return f"error: {env} invalid: {raw!r}"
+    low, high = tuning.LIMITS.get(key, (0, 0))
+    if not low <= value <= high:
+        return f"error: {env} out of {low}..{high}: {value}"
+    return "error: invalid tuning value"
+
+
 def perf_screen(win, density="full"):
     values, _ = tuning.effective({**tuning.file_values(), **os.environ})
     keys = [key for key, _, _ in perf_rows(values)]
@@ -1317,13 +1331,13 @@ def perf_screen(win, density="full"):
                     try:
                         values = tuning.validate({**values, key: raw})
                         message = "changed; press s to save"
-                    except tuning.TuningError as exc:
-                        message = f"error: {exc}"
+                    except tuning.TuningError:
+                        message = tuning_error_en(key, raw)
             elif ch == ord("s"):
                 try:
                     values = tuning.validate(values)
-                except tuning.TuningError as exc:
-                    message = f"error: {exc}"
+                except tuning.TuningError:
+                    message = "error: invalid tuning values"
                     continue
                 try:
                     tuning.write_file(values)
@@ -1589,7 +1603,12 @@ def bootstrap_screen(win, density="full"):
             if computing:
                 info.append((f"calculating preview{GLYPHS['ellipsis']}", cp(3)))
             elif preview and preview.get("error"):
-                info.append((f"error: {preview['error']}", cp(2) | curses.A_BOLD))
+                detail = str(preview["error"]).strip()
+                if detail.lower().startswith("erro:"):
+                    detail = "error:" + detail[5:]
+                elif not detail.lower().startswith("error:"):
+                    detail = f"error: {detail}"
+                info.append((detail, cp(2) | curses.A_BOLD))
             elif preview:
                 info.append(
                     (
@@ -1890,7 +1909,14 @@ def main(win):
             help_overlay(win, tab_key)
             continue
         if ch == ord("d"):
+            old_density = density
             density = tui_config.toggle_density(density)
+            if TABS[tab][1] == "logs" and follow:
+                h, _ = screen_size(win)
+                content_h = tab_layout(h)["content"][1]
+                old_page = log_page_height(content_h, old_density)
+                if log_top >= max(0, len(lines) - old_page):
+                    log_top = max(0, len(lines) - log_page_height(content_h, density))
             try:
                 tui_config.save_density(density)
             except OSError:
