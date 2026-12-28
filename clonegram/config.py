@@ -21,7 +21,10 @@ def load_env_file(path=None):
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip())
+            key = key.strip()
+            if not key.startswith("CLONEGRAM_"):
+                continue
+            os.environ.setdefault(key, value.strip())
 
 
 def _line_key(line):

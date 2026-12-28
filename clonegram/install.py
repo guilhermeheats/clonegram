@@ -1,5 +1,6 @@
 import getpass
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -12,11 +13,24 @@ from .telegram.bot import Bot
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT_TEMPLATE = systemd_units.template("clonegram.service")
+UNIT_NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]+\.(service|socket|timer)$")
 HOME = os.path.expanduser("~")
 
 
+def _valid_unit_name(name):
+    value = str(name)
+    return (
+        bool(UNIT_NAME_RE.fullmatch(value))
+        and not value.startswith("-")
+        and ".." not in value
+    )
+
+
 def _deps():
-    missing = [b for b in ("tdl", "python3") if not shutil.which(b)]
+    required = ["tdl"]
+    if _is_checkout():
+        required.append("python3")
+    missing = [b for b in required if not shutil.which(b)]
     if missing:
         raise SystemExit("erro: ausente(s) no PATH: " + ", ".join(missing))
 
@@ -124,19 +138,15 @@ def _is_checkout():
 
 
 def _unit_text(unit_name, tmp_mode):
+    if tmp_mode not in ("auto", "tmpfs", "disk"):
+        raise ValueError("tmp_mode inválido")
     text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
+    base_safe = systemd_units.escape_value(paths.BASE, "base")
+    line = f"Environment=CLONEGRAM_DIR={base_safe}"
     text = text.replace(
-        f"Environment=CLONEGRAM_DIR={paths.BASE}",
-        f"Environment=CLONEGRAM_DIR={paths.BASE}\n"
-        f"Environment=CLONEGRAM_TMP_MODE={tmp_mode}",
-    )
-    text = text.replace(
-        "StandardOutput=append:%h/Projects/clonegram",
-        f"StandardOutput=append:{paths.BASE}",
-    )
-    text = text.replace(
-        "StandardError=append:%h/Projects/clonegram",
-        f"StandardError=append:{paths.BASE}",
+        line,
+        f"{line}\nEnvironment=CLONEGRAM_TMP_MODE={tmp_mode}",
+        1,
     )
     return text
 
@@ -149,6 +159,9 @@ def run(
     tmp_mode="auto",
     alerts=True,
 ):
+    if not _valid_unit_name(unit_name):
+        print(f"erro: unit-name inválido: {unit_name}", file=sys.stderr)
+        return 2
     config.load_env_file()
     _deps()
 
@@ -217,8 +230,7 @@ def run(
     unit_dir = Path(HOME) / ".config/systemd/user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / unit_name
-    unit_path.write_text(_unit_text(unit_name, tmp_mode), encoding="utf-8")
-    os.chmod(unit_path, 0o644)
+    atomic_write_text(str(unit_path), _unit_text(unit_name, tmp_mode), mode=0o644)
 
     reload = _systemctl("--user", "daemon-reload")
     if reload.returncode != 0:

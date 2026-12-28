@@ -108,8 +108,8 @@ pacote; `clonegram.sh` continua disponível no checkout. Deploy Docker/Podman e
    loginctl enable-linger "$USER"
    ```
 
-O unit usa `EnvironmentFile=-~/.config/clonegram/env` e
-`ExecStart=python -u -m clonegram worker`.
+O unit usa `ExecStart=python -u -m clonegram worker`; o env file é carregado
+pelo entrypoint Python (`clonegram.__main__`), sem `EnvironmentFile` no systemd.
 
 ## Uso
 
@@ -387,8 +387,9 @@ Opcionalmente, para gerar wheel/sdist localmente: `python -m build` (o pacote
 `build` é ferramenta de desenvolvimento, não dependência de runtime).
 
 CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
-shellcheck, ruff, pytest com coverage mínimo de 70% e build da imagem Docker
-(imagem base `python:3.13-slim`).
+shellcheck, ruff, pytest com coverage mínimo de 70%, build da imagem Docker
+(imagem base `python:3.13-slim`) e job `package` com build de wheel/sdist,
+smoke do console script e inspeção dos artefatos.
 Release em tag `v*` publica a imagem no GHCR e cria a release. Versionamento,
 bump por release/tag e o checklist obrigatório (**a cada release/bump, atualizar
 a release**) estão em [docs/release.md](docs/release.md); o histórico fica em

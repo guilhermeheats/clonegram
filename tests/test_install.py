@@ -8,6 +8,12 @@ import pytest
 from clonegram import cli, install, service, systemd_units
 
 
+def test_install_rejects_invalid_unit_name(monkeypatch, capsys):
+    for name in ("../x.service", "a/b.service", "-now.service", "x.txt", ""):
+        assert install.run(dry_run=True, unit_name=name) == 2
+        assert "unit-name inválido" in capsys.readouterr().err
+
+
 def test_deps_requires_only_tdl_and_python(monkeypatch):
     monkeypatch.setattr(
         install.shutil,
@@ -25,6 +31,18 @@ def test_deps_fail_without_tdl(monkeypatch):
     )
     with pytest.raises(SystemExit):
         install._deps()
+
+
+def test_deps_package_mode_only_requires_tdl(tmp_path, monkeypatch):
+    repo = tmp_path / "site-packages"
+    repo.mkdir()
+    monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(
+        install.shutil,
+        "which",
+        lambda binary: "/bin/" + binary if binary == "tdl" else None,
+    )
+    install._deps()
 
 
 def test_write_env_preserves_tuning_keys(tmp_path, monkeypatch):
@@ -141,7 +159,11 @@ def test_local_bin_in_path(tmp_path, monkeypatch):
 
 
 def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "clonegram.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.setattr(install, "HOME", str(tmp_path))
+    monkeypatch.setattr(install, "REPO", str(repo))
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: tmp_path / "env")

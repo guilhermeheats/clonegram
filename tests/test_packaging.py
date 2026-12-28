@@ -3,8 +3,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from clonegram import __version__, alert, backup, install, logs, systemd_units
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,28 +16,38 @@ except ImportError:  # pragma: no cover - Python 3.10
         tomllib = None
 
 
-def _pyproject():
-    if tomllib is None:
-        pytest.skip("tomllib/tomli unavailable")
-    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-
-
 def test_pyproject_metadata_and_entrypoint():
-    data = _pyproject()
-    project = data["project"]
-    assert project["name"] == "clonegram"
-    assert project["requires-python"] == ">=3.10"
-    assert project.get("dependencies", []) == []
-    assert project["readme"] == "README.md"
-    assert project["license"] == "MIT"
-    assert project["license-files"] == ["LICENSE"]
-    assert project["scripts"]["clonegram"] == "clonegram.__main__:main"
-    assert project["dynamic"] == ["version"]
-    assert "version" not in project
-    tool = data["tool"]["setuptools"]
-    assert tool["dynamic"]["version"] == {"attr": "clonegram.__version__"}
-    assert "templates/*.service" in tool["package-data"]["clonegram"]
-    assert "templates/*.timer" in tool["package-data"]["clonegram"]
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for snippet in (
+        'name = "clonegram"',
+        'requires-python = ">=3.10"',
+        "dependencies = []",
+        'readme = "README.md"',
+        'license = "MIT"',
+        'license-files = ["LICENSE"]',
+        'clonegram = "clonegram.__main__:main"',
+        'dynamic = ["version"]',
+        'version = { attr = "clonegram.__version__" }',
+        '"templates/*.service"',
+        '"templates/*.timer"',
+    ):
+        assert snippet in text, snippet
+    if tomllib is not None:
+        data = tomllib.loads(text)
+        project = data["project"]
+        assert project["name"] == "clonegram"
+        assert project["requires-python"] == ">=3.10"
+        assert project.get("dependencies", []) == []
+        assert project["readme"] == "README.md"
+        assert project["license"] == "MIT"
+        assert project["license-files"] == ["LICENSE"]
+        assert project["scripts"]["clonegram"] == "clonegram.__main__:main"
+        assert project["dynamic"] == ["version"]
+        assert "version" not in project
+        tool = data["tool"]["setuptools"]
+        assert tool["dynamic"]["version"] == {"attr": "clonegram.__version__"}
+        assert "templates/*.service" in tool["package-data"]["clonegram"]
+        assert "templates/*.timer" in tool["package-data"]["clonegram"]
     assert isinstance(__version__, str) and __version__.count(".") == 2
     assert (ROOT / "LICENSE").is_file()
 
@@ -110,6 +118,21 @@ def test_entrypoint_loads_env_file_before_cli_imports(tmp_path):
         "/tmp/clonegram-packaging-data",
         "custom-package.service",
     ]
+
+
+def test_security_packaging_invariants():
+    dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    for pattern in (".env", "bot.token", "*.pem", "*.key", ".opencode", ".github"):
+        assert pattern in dockerignore
+    for name in ("clonegram.service", "clonegram-alert.service"):
+        text = systemd_units.read_template(systemd_units.template(name))
+        assert "EnvironmentFile" not in text
+    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "${{ inputs.tag || github.ref_name }}" not in release
+    assert "ref: refs/tags/${{ steps.tag.outputs.value }}" in release
+    assert "permissions:\n  contents: read" in release
 
 
 def test_templates_are_packaged_resources(monkeypatch):

@@ -1,4 +1,5 @@
 import importlib
+import os
 
 from clonegram import config
 
@@ -57,3 +58,27 @@ def test_update_env_removes_keys(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "CLONEGRAM_SOURCE_ID=1" in text
     assert "CLONEGRAM_TDL_THREADS" not in text
+
+
+def test_load_env_file_ignores_non_clonegram_keys(tmp_path, monkeypatch):
+    path = tmp_path / "env"
+    path.write_text(
+        "CLONEGRAM_SOURCE_ID=123\n"
+        "PATH=/evil\n"
+        "PYTHONPATH=/evil\n"
+        "LD_PRELOAD=/evil.so\n"
+        "HTTPS_PROXY=http://evil\n",
+        encoding="utf-8",
+    )
+    for key in (
+        "CLONEGRAM_SOURCE_ID",
+        "PATH",
+        "PYTHONPATH",
+        "LD_PRELOAD",
+        "HTTPS_PROXY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    config.load_env_file(str(path))
+    assert os.environ["CLONEGRAM_SOURCE_ID"] == "123"
+    for key in ("PATH", "PYTHONPATH", "LD_PRELOAD", "HTTPS_PROXY"):
+        assert key not in os.environ

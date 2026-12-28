@@ -81,6 +81,15 @@ jobs:
           python -m venv /tmp/pkg-venv
           /tmp/pkg-venv/bin/python -m pip install --no-deps dist/*.whl
           (cd /tmp && /tmp/pkg-venv/bin/clonegram --version && /tmp/pkg-venv/bin/clonegram --help >/dev/null)
+          /tmp/pkg-venv/bin/python - <<'PY'
+          from clonegram import install, systemd_units
+
+          text = systemd_units.read_template(systemd_units.template("clonegram.service"))
+          assert "ExecStart=/usr/bin/python3" in text
+          rendered = install._unit_text("clonegram.service", "auto")
+          assert "WorkingDirectory=" in rendered
+          assert "CLONEGRAM_TMP_MODE=auto" in rendered
+          PY
           python - <<'PY'
           import pathlib
           import tarfile

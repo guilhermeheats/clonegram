@@ -361,7 +361,7 @@ def pause_and_wait(timeout=None):
 def start():
     if not systemd_installed():
         print(
-            "erro: unit systemd não instalada; use ./clonegram.sh install",
+            "erro: unit systemd não instalada; use clonegram install",
             file=sys.stderr,
         )
         return 1

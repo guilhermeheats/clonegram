@@ -156,7 +156,7 @@ def format_message(snap, rules):
         elif rule == "auth":
             lines.append("🔑 CloneGram: tdl SEM AUTORIZAÇÃO")
             lines.append(f"Log: {snap['auth'][:200]}")
-            lines.append("Rode: ./clonegram.sh login (ou envie /resume no bot)")
+            lines.append("Rode: clonegram login (ou envie /resume no bot)")
         elif rule == "failures":
             lines.append(f"❗ CloneGram: {snap['failed']} falhas no estado")
         elif rule == "stalled":

@@ -26,7 +26,9 @@ def test_modes_and_runtimes():
     }
 
 
-def _wire(monkeypatch, running=True):
+def _wire(monkeypatch, tmp_path, running=True):
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    monkeypatch.setattr(deploy.install, "REPO", str(tmp_path))
     monkeypatch.setattr(deploy, "_preflight", lambda: True)
     monkeypatch.setattr(deploy, "_container_exists", lambda runtime: False)
     monkeypatch.setattr(deploy.shutil, "which", lambda runtime: "/usr/bin/" + runtime)
@@ -56,15 +58,15 @@ def test_deploy_container_requires_repo_dockerfile(tmp_path, monkeypatch, capsys
     assert ran == []
 
 
-def test_deploy_build_failure_keeps_worker(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_build_failure_keeps_worker(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
     monkeypatch.setattr(deploy, "_run", lambda cmd, dry: 1)
     assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
     assert calls == {"stop": 0, "start": 0}
 
 
-def test_deploy_run_failure_restarts_worker(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_run_failure_restarts_worker(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
 
     def fake_run(cmd, dry):
         return 0 if cmd[1] == "build" else 1
@@ -74,8 +76,8 @@ def test_deploy_run_failure_restarts_worker(monkeypatch):
     assert calls == {"stop": 1, "start": 1}
 
 
-def test_deploy_stop_failure_aborts(monkeypatch):
-    calls = _wire(monkeypatch)
+def test_deploy_stop_failure_aborts(tmp_path, monkeypatch):
+    calls = _wire(monkeypatch, tmp_path)
     monkeypatch.setattr(
         deploy.service, "stop", lambda: calls.__setitem__("stop", 1) or 1
     )

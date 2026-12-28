@@ -188,7 +188,9 @@ tamanho conhecido é usado no packing do bloco.
 
 `clonegram.service` (usuário), `Restart=on-failure`, `RestartPreventExitStatus=75`,
 `KillMode=mixed`, `TimeoutStopSec=120`, `CPUWeight=20`, `IOWeight=10`,
-`Nice=10`, `EnvironmentFile=-~/.config/clonegram/env`.
+`Nice=10`; o env file é carregado pelo entrypoint Python (`clonegram.__main__`),
+sem `EnvironmentFile` no systemd (evita propagar variáveis arbitrárias ao
+processo).
 Conclusão limpa (`worker-state.json` `complete`/`failed_exhausted`, exit 0) não
 reinicia; falhas (exit ≠ 0, exceto 75) reiniciam. `loginctl enable-linger`
 garante start no boot. As units de serviço de alert/backup/prune (disparadas

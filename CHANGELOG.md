@@ -48,6 +48,16 @@ Versioning.
   report clear errors, and Logs distinguishes missing/empty/filter-empty
   states.
 
+### Security
+
+- Env file loading only accepts `CLONEGRAM_*` keys and systemd units no longer
+  use `EnvironmentFile`, preventing arbitrary environment injection.
+- `clonegram install` validates `--unit-name` and writes units atomically;
+  systemd template rendering rejects control characters and escapes `%`.
+- Release workflow validates tags via environment variables (no shell
+  interpolation), checks out the tag ref and scopes job permissions; Docker
+  build context excludes secrets/runtime files.
+
 ## [2.5.0] - 2026-12-23
 
 ### Added
