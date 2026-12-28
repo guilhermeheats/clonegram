@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-28
+
 ### Added
 
 - `-v` short alias for `--version`.
