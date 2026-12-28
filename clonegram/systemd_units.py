@@ -1,5 +1,6 @@
 import os
 import sys
+from importlib import resources
 from pathlib import Path
 
 MISSING_UNIT_MARKERS = (
@@ -17,8 +18,21 @@ def locale_env():
     return env
 
 
+def template(name):
+    return resources.files("clonegram").joinpath("templates", name)
+
+
+def read_template(path):
+    if hasattr(path, "read_text"):
+        try:
+            return path.read_text(encoding="utf-8")
+        except TypeError:
+            return path.read_text()
+    return Path(path).read_text(encoding="utf-8")
+
+
 def render_unit_text(path, repo, base, days=None, python=None):
-    text = Path(path).read_text(encoding="utf-8")
+    text = read_template(path)
     text = text.replace(
         "WorkingDirectory=%h/Projects/clonegram", f"WorkingDirectory={repo}"
     )

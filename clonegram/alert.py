@@ -18,8 +18,8 @@ from .telegram.tdl import auth_error_line
 HOME = os.path.expanduser("~")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVICE_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.service")
-TIMER_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-alert.timer")
+SERVICE_TEMPLATE = systemd_units.template("clonegram-alert.service")
+TIMER_TEMPLATE = systemd_units.template("clonegram-alert.timer")
 
 COOLDOWNS = {
     "down": 30 * 60,

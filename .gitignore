@@ -46,6 +46,10 @@ __pycache__/
 .coverage
 coverage.xml
 htmlcov/
+build/
+dist/
+.eggs/
+*.egg-info/
 
 # ativos locais do OpenCode (clonegram only)
 .opencode/

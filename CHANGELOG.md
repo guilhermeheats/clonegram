@@ -23,11 +23,18 @@ Versioning.
 - Real TUI density levels: `full` keeps complete diagnostics/frames/tail,
   while `essential` is borderless and compact across the header, Dashboard,
   action tabs, System, Logs and modals; `d` toggles it from any main tab.
+- Python packaging (`pyproject.toml` + `MANIFEST.in`) with dynamic version,
+  Console script `clonegram = "clonegram.__main__:main"`, no runtime Python
+  dependencies, and embedded systemd templates in `clonegram/templates/` for
+  wheel/pipx installs.
 
 ### Changed
 
 - TUI tabs, actions, prompts, footers, toasts, help and status labels are now
   in English (shared CLI/core messages remain unchanged until i18n-en).
+- `clonegram install` preserves the pipx/pip launcher when running from an
+  installed package and only creates the local wrapper in a source checkout;
+  Docker/Podman deploy explains that it requires a checkout (`Dockerfile`).
 
 ### Fixed
 

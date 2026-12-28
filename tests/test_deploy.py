@@ -45,6 +45,17 @@ def _wire(monkeypatch, running=True):
     return calls
 
 
+def test_deploy_container_requires_repo_dockerfile(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(deploy.install, "REPO", str(tmp_path))
+    monkeypatch.setattr(deploy, "_preflight", lambda: True)
+    monkeypatch.setattr(deploy.shutil, "which", lambda runtime: "/usr/bin/" + runtime)
+    ran = []
+    monkeypatch.setattr(deploy, "_run", lambda cmd, dry: ran.append(cmd) or 0)
+    assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
+    assert "checkout do repositório" in capsys.readouterr().out
+    assert ran == []
+
+
 def test_deploy_build_failure_keeps_worker(monkeypatch):
     calls = _wire(monkeypatch)
     monkeypatch.setattr(deploy, "_run", lambda cmd, dry: 1)

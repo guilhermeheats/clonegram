@@ -11,7 +11,7 @@ from .atomic import atomic_write_text
 from .telegram.bot import Bot
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UNIT_TEMPLATE = os.path.join(REPO, "scripts", "clonegram.service")
+UNIT_TEMPLATE = systemd_units.template("clonegram.service")
 HOME = os.path.expanduser("~")
 
 
@@ -119,6 +119,10 @@ def _install_wrapper(dry_run=False):
     return dest
 
 
+def _is_checkout():
+    return os.path.isfile(os.path.join(REPO, "clonegram.sh"))
+
+
 def _unit_text(unit_name, tmp_mode):
     text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
     text = text.replace(
@@ -176,13 +180,16 @@ def run(
     if dry_run:
         print(f"[dry] validaria bot e escreveria ~/.config/systemd/user/{unit_name}")
         print("[dry] daemon-reload, enable e linger")
-        _install_wrapper(dry_run=True)
-        if not _local_bin_in_path():
-            print(
-                "aviso: ~/.local/bin não está no PATH; "
-                "adicione-o para usar 'clonegram'",
-                file=sys.stderr,
-            )
+        if _is_checkout():
+            _install_wrapper(dry_run=True)
+            if not _local_bin_in_path():
+                print(
+                    "aviso: ~/.local/bin não está no PATH; "
+                    "adicione-o para usar 'clonegram'",
+                    file=sys.stderr,
+                )
+        else:
+            print("[dry] wrapper local não criado; usando console script do pacote")
         if alerts:
             print(
                 "[dry] alertas: timer 5 min; aviso para enviar /start ao bot "
@@ -195,13 +202,18 @@ def run(
         return 0
 
     me = _validate_bot(config.chat_id())
-    wrapper = _install_wrapper()
-    print(f"wrapper instalado: {wrapper}")
-    if not _local_bin_in_path():
-        print(
-            "aviso: ~/.local/bin não está no PATH; adicione-o para usar 'clonegram'",
-            file=sys.stderr,
-        )
+    if _is_checkout():
+        wrapper = _install_wrapper()
+        print(f"wrapper instalado: {wrapper}")
+        if not _local_bin_in_path():
+            print(
+                "aviso: ~/.local/bin não está no PATH; "
+                "adicione-o para usar 'clonegram'",
+                file=sys.stderr,
+            )
+    else:
+        print("wrapper local não criado; usando console script do pacote")
+    os.makedirs(paths.BASE, exist_ok=True)
     unit_dir = Path(HOME) / ".config/systemd/user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / unit_name

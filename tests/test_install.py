@@ -1,12 +1,11 @@
 import stat
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from clonegram import cli, install, service
+from clonegram import cli, install, service, systemd_units
 
 
 def test_deps_requires_only_tdl_and_python(monkeypatch):
@@ -76,7 +75,7 @@ def test_set_unit_updates_service_and_cli(monkeypatch):
 
 
 def test_service_template_has_resource_and_stop_controls():
-    text = Path(install.UNIT_TEMPLATE).read_text(encoding="utf-8")
+    text = systemd_units.read_template(install.UNIT_TEMPLATE)
     for line in (
         "CPUWeight=20",
         "IOWeight=10",
@@ -158,12 +157,16 @@ def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, 
 
 def test_install_run_creates_wrapper(tmp_path, monkeypatch, capsys):
     home = tmp_path / "home"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "clonegram.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     env_path = tmp_path / "env"
     env_path.write_text("CLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
     token_path = tmp_path / "bot.token"
     token_path.write_text("token", encoding="utf-8")
     monkeypatch.setattr(install, "HOME", str(home))
-    monkeypatch.setattr(install, "REPO", str(tmp_path / "repo"))
+    monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(install.paths, "BASE", str(tmp_path / "data"))
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: env_path)
@@ -191,3 +194,68 @@ def test_install_run_creates_wrapper(tmp_path, monkeypatch, capsys):
     assert wrapper.exists()
     assert stat.S_IMODE(wrapper.stat().st_mode) == 0o755
     assert str(wrapper) in capsys.readouterr().out
+    assert (tmp_path / "data").is_dir()
+
+
+def test_install_package_mode_preserves_pipx_launcher(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    repo = tmp_path / "site-packages"
+    repo.mkdir()
+    launcher = home / ".local" / "bin" / "clonegram"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\n# pipx launcher\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    env_path = tmp_path / "env"
+    env_path.write_text("CLONEGRAM_SOURCE_ID=1\n", encoding="utf-8")
+    token_path = tmp_path / "bot.token"
+    token_path.write_text("token", encoding="utf-8")
+    monkeypatch.setattr(install, "HOME", str(home))
+    monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(install.paths, "BASE", str(tmp_path / "data"))
+    monkeypatch.setattr(install.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(install, "_deps", lambda: None)
+    monkeypatch.setattr(install.config, "env_file_path", lambda: env_path)
+    monkeypatch.setattr(install.paths, "BOT_TOKEN", str(token_path))
+    monkeypatch.setattr(install.config, "chat_id", lambda: "-1003")
+    monkeypatch.setattr(
+        install,
+        "_validate_bot",
+        lambda chat: {"result": {"username": "bot"}},
+    )
+    monkeypatch.setattr(
+        install,
+        "_systemctl",
+        lambda *args: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    monkeypatch.setattr(install, "_unit_text", lambda *args: "unit")
+    monkeypatch.setattr(install.alert, "install", lambda: 0)
+    monkeypatch.setattr(service, "UNIT", service.UNIT)
+    monkeypatch.setattr(cli, "UNIT", cli.UNIT)
+    monkeypatch.delenv("USER", raising=False)
+    monkeypatch.setenv("PATH", f"/usr/bin:{home}/.local/bin")
+
+    assert install.run(alerts=False) == 0
+    assert launcher.read_text(encoding="utf-8") == "#!/bin/sh\n# pipx launcher\n"
+    assert "console script do pacote" in capsys.readouterr().out
+
+
+def test_install_package_mode_dry_run_does_not_touch_launcher(
+    tmp_path, monkeypatch, capsys
+):
+    home = tmp_path / "home"
+    repo = tmp_path / "site-packages"
+    repo.mkdir()
+    launcher = home / ".local" / "bin" / "clonegram"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("sentinel", encoding="utf-8")
+    monkeypatch.setattr(install, "HOME", str(home))
+    monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(install.config, "load_env_file", lambda: None)
+    monkeypatch.setattr(install, "_deps", lambda: None)
+    monkeypatch.setattr(install.config, "env_file_path", lambda: tmp_path / "env")
+    monkeypatch.setattr(install.paths, "BOT_TOKEN", str(tmp_path / "bot.token"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert install.run(dry_run=True) == 0
+    out = capsys.readouterr().out
+    assert "wrapper local não criado; usando console script do pacote" in out
+    assert launcher.read_text(encoding="utf-8") == "sentinel"

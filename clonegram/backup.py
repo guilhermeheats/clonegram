@@ -25,8 +25,8 @@ SETTINGS_PATH = os.path.join(CONFIG_DIR, "backup.json")
 DEFAULT_DIR = os.path.join(HOME, "Projects/Backups/clonegram-backup")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVICE_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-backup.service")
-TIMER_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-backup.timer")
+SERVICE_TEMPLATE = systemd_units.template("clonegram-backup.service")
+TIMER_TEMPLATE = systemd_units.template("clonegram-backup.timer")
 
 DEFAULTS = {
     "enabled": False,

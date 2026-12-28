@@ -8,8 +8,11 @@ coverage.xml
 __pycache__
 tests
 docs
-scripts
 tools
+build
+dist
+.eggs
+*.egg-info
 *.json
 *.log
 parts2

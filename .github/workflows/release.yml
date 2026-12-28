@@ -34,7 +34,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
       - name: syntax
-        run: python -m compileall -q clonegram tests scripts
+        run: python -m compileall -q clonegram tests
       - name: pytest
         run: python -m pytest -q
 

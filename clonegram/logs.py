@@ -13,8 +13,8 @@ DEFAULT_RUN_LOG_KEEP = 3
 HOME = os.path.expanduser("~")
 UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVICE_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-prune.service")
-TIMER_TEMPLATE = os.path.join(REPO, "scripts", "clonegram-prune.timer")
+SERVICE_TEMPLATE = systemd_units.template("clonegram-prune.service")
+TIMER_TEMPLATE = systemd_units.template("clonegram-prune.timer")
 
 
 def _log_entries():
