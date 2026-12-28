@@ -1,4 +1,6 @@
-from clonegram import deploy
+import os
+
+from clonegram import config, deploy
 
 
 def test_container_args_disk():
@@ -14,6 +16,20 @@ def test_container_args_podman_keep_id():
     args = deploy.container_args("podman", "auto")
     assert "--userns=keep-id" in args
     assert "CLONEGRAM_TMP_MODE=auto" in args
+
+
+def test_env_file_does_not_override_container_runtime_env(tmp_path, monkeypatch):
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "CLONEGRAM_DIR=/host/data\nCLONEGRAM_TMP_MODE=auto\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv(config.UNIT_ENV_MARKER, raising=False)
+    monkeypatch.setenv("CLONEGRAM_DIR", "/data")
+    monkeypatch.setenv("CLONEGRAM_TMP_MODE", "tmpfs")
+    config.load_env_file(str(env_file))
+    assert os.environ["CLONEGRAM_DIR"] == "/data"
+    assert os.environ["CLONEGRAM_TMP_MODE"] == "tmpfs"
 
 
 def test_modes_and_runtimes():

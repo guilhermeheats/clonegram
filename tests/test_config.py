@@ -84,14 +84,31 @@ def test_load_env_file_ignores_non_clonegram_keys(tmp_path, monkeypatch):
         assert key not in os.environ
 
 
-def test_load_env_file_overrides_process_env_for_clonegram_keys(tmp_path, monkeypatch):
+def test_load_env_file_preserves_runtime_env_without_unit_marker(tmp_path, monkeypatch):
     path = tmp_path / "env"
     path.write_text(
-        "CLONEGRAM_DIR=/from-file\nCLONEGRAM_TMP_MODE=disk\n",
+        "CLONEGRAM_DIR=/host/data\nCLONEGRAM_TMP_MODE=auto\nCLONEGRAM_UNIT_ENV=1\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("CLONEGRAM_DIR", "/from-process")
+    monkeypatch.delenv(config.UNIT_ENV_MARKER, raising=False)
+    monkeypatch.setenv("CLONEGRAM_DIR", "/data")
+    monkeypatch.setenv("CLONEGRAM_TMP_MODE", "disk")
+    config.load_env_file(str(path))
+    assert os.environ["CLONEGRAM_DIR"] == "/data"
+    assert os.environ["CLONEGRAM_TMP_MODE"] == "disk"
+    assert config.UNIT_ENV_MARKER not in os.environ
+
+
+def test_load_env_file_overrides_unit_defaults_with_marker(tmp_path, monkeypatch):
+    path = tmp_path / "env"
+    path.write_text(
+        "CLONEGRAM_DIR=/custom\nCLONEGRAM_TMP_MODE=disk\nCLONEGRAM_UNIT_ENV=0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(config.UNIT_ENV_MARKER, "1")
+    monkeypatch.setenv("CLONEGRAM_DIR", "/unit-default")
     monkeypatch.setenv("CLONEGRAM_TMP_MODE", "auto")
     config.load_env_file(str(path))
-    assert os.environ["CLONEGRAM_DIR"] == "/from-file"
+    assert os.environ["CLONEGRAM_DIR"] == "/custom"
     assert os.environ["CLONEGRAM_TMP_MODE"] == "disk"
+    assert os.environ[config.UNIT_ENV_MARKER] == "1"

@@ -146,9 +146,11 @@ tamanho conhecido é usado no packing do bloco.
 - **Env**: o entrypoint `clonegram/__main__.py` carrega o env file antes de
   importar os módulos; o console script do pacote usa
   `clonegram = "clonegram.__main__:main"` para preservar essa ordem.
-  Chaves `CLONEGRAM_*` presentes no env file têm precedência sobre valores já
-  definidos no ambiente (inclusive `Environment=` do unit); variáveis externas
-  continuam valendo quando ausentes do arquivo.
+  Nos units systemd, o marcador `CLONEGRAM_UNIT_ENV=1` faz chaves
+  `CLONEGRAM_*` do env file sobrescreverem os defaults do unit
+  (`Environment=CLONEGRAM_DIR`/`CLONEGRAM_TMP_MODE`); fora deles, o env file
+  usa `setdefault`, preservando variáveis explícitas do processo (como `-e`
+  em container/LXC).
   `CLONEGRAM_TMP_MODE`, `CLONEGRAM_TMP_RAM_MAX`,
   `CLONEGRAM_STOP_GRACE` e `CLONEGRAM_PART_TIMEOUT` são lidos depois do load
   (`part_timeout` é recalculado dentro de `worker.run()` e em

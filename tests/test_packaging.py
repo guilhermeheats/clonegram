@@ -124,9 +124,15 @@ def test_security_packaging_invariants():
     dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
     for pattern in (".env", "bot.token", "*.pem", "*.key", ".opencode", ".github"):
         assert pattern in dockerignore
-    for name in ("clonegram.service", "clonegram-alert.service"):
+    for name in (
+        "clonegram.service",
+        "clonegram-alert.service",
+        "clonegram-backup.service",
+        "clonegram-prune.service",
+    ):
         text = systemd_units.read_template(systemd_units.template(name))
         assert "EnvironmentFile" not in text
+        assert "Environment=CLONEGRAM_UNIT_ENV=1" in text
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )

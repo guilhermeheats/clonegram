@@ -51,8 +51,9 @@ Versioning.
 ### Security
 
 - Env file loading only accepts `CLONEGRAM_*` keys and systemd units no longer
-  use `EnvironmentFile`, preventing arbitrary environment injection; env file
-  values keep precedence over unit defaults for `CLONEGRAM_*` keys.
+  use `EnvironmentFile`, preventing arbitrary environment injection; under
+  systemd (`CLONEGRAM_UNIT_ENV=1`), env file values override unit defaults,
+  while explicit runtime env vars (container `-e`, CLI) keep precedence.
 - `clonegram install` validates `--unit-name` and writes units atomically;
   systemd template rendering rejects control characters and escapes `%`.
 - Release workflow validates tags via environment variables (no shell
