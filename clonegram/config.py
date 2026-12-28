@@ -24,7 +24,7 @@ def load_env_file(path=None):
             key = key.strip()
             if not key.startswith("CLONEGRAM_"):
                 continue
-            os.environ.setdefault(key, value.strip())
+            os.environ[key] = value.strip()
 
 
 def _line_key(line):

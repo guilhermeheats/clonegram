@@ -131,7 +131,11 @@ def test_security_packaging_invariants():
         encoding="utf-8"
     )
     assert "${{ inputs.tag || github.ref_name }}" not in release
-    assert "ref: refs/tags/${{ steps.tag.outputs.value }}" in release
+    assert release.count("INPUT_TAG: ${{ inputs.tag }}") == 1
+    assert "  test:\n    needs: prepare" in release
+    assert "  image:\n    needs: [prepare, test]" in release
+    assert "  release:\n    needs: [prepare, image]" in release
+    assert release.count("ref: refs/tags/${{ needs.prepare.outputs.tag }}") == 3
     assert "permissions:\n  contents: read" in release
 
 

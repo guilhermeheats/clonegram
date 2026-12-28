@@ -17,6 +17,8 @@ docs
 tools
 .env
 .env.*
+**/.env
+**/.env.*
 env
 **/env
 bot.token
@@ -30,6 +32,11 @@ bot.token
 *.tmp
 *.log
 *.log.*
+*.err
+**/*.err
+pause
+paused
+auth-paused
 *.json
 parts2
 parts

@@ -82,3 +82,16 @@ def test_load_env_file_ignores_non_clonegram_keys(tmp_path, monkeypatch):
     assert os.environ["CLONEGRAM_SOURCE_ID"] == "123"
     for key in ("PATH", "PYTHONPATH", "LD_PRELOAD", "HTTPS_PROXY"):
         assert key not in os.environ
+
+
+def test_load_env_file_overrides_process_env_for_clonegram_keys(tmp_path, monkeypatch):
+    path = tmp_path / "env"
+    path.write_text(
+        "CLONEGRAM_DIR=/from-file\nCLONEGRAM_TMP_MODE=disk\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLONEGRAM_DIR", "/from-process")
+    monkeypatch.setenv("CLONEGRAM_TMP_MODE", "auto")
+    config.load_env_file(str(path))
+    assert os.environ["CLONEGRAM_DIR"] == "/from-file"
+    assert os.environ["CLONEGRAM_TMP_MODE"] == "disk"
