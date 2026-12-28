@@ -22,17 +22,17 @@ def _coerce_int(key, raw):
     try:
         value = int(str(raw).strip())
     except (TypeError, ValueError):
-        raise TuningError(f"{ENV[key]} inválido: {raw!r}") from None
+        raise TuningError(f"invalid {ENV[key]}: {raw!r}") from None
     low, high = LIMITS[key]
     if not low <= value <= high:
-        raise TuningError(f"{ENV[key]} fora de {low}..{high}: {value}")
+        raise TuningError(f"{ENV[key]} out of range {low}..{high}: {value}")
     return value
 
 
 def _coerce_delay(raw):
     value = str(raw).strip()
     if not DELAY_RE.match(value):
-        raise TuningError(f"{ENV['delay']} inválido: {value!r} (use 0, 200ms, 1s, 2m)")
+        raise TuningError(f"invalid {ENV['delay']}: {value!r} (use 0, 200ms, 1s, 2m)")
     return value
 
 
@@ -49,9 +49,10 @@ def validate(values):
 
 
 def effective(env=None):
-    """Valores efetivos (env > defaults) e problemas encontrados.
+    """Effective values (env > defaults) and problems found.
 
-    Nunca levanta: uma chave inválida cai no default e entra em ``problems``.
+    Never raises: an invalid key falls back to the default and goes into
+    ``problems``.
     """
     source = os.environ if env is None else env
     values = dict(DEFAULTS)
@@ -68,7 +69,7 @@ def effective(env=None):
 
 
 def file_values(path=None):
-    """Somente as chaves de tuning presentes no arquivo de env."""
+    """Only the tuning keys present in the env file."""
     path = path or config.env_file_path()
     found = {}
     try:

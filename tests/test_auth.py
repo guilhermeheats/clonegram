@@ -31,7 +31,7 @@ def test_choose_login_type_defaults_and_choices():
 def test_choose_login_type_reprompts_invalid(capsys):
     answers = iter(["x", "2"])
     assert auth.choose_login_type(input_fn=lambda p: next(answers), tty=True) == "code"
-    assert "opção inválida" in capsys.readouterr().err
+    assert "invalid option" in capsys.readouterr().err
 
 
 def test_check_session_success_and_failure(monkeypatch):
@@ -122,8 +122,8 @@ def test_login_default_qr_resumes_auth_pause(tmp_path, monkeypatch, capsys):
     assert calls[1] == auth.VALIDATE_CMD
     assert resumes == ["resume"]
     out = capsys.readouterr().out
-    assert "validando sessão tdl" in out
-    assert "worker retomado" in out
+    assert "validating tdl session" in out
+    assert "worker resumed" in out
 
 
 def test_login_explicit_types(tmp_path, monkeypatch):
@@ -141,7 +141,7 @@ def test_login_failure_does_not_validate_or_resume(tmp_path, monkeypatch, capsys
     assert auth.login("qr", tty=False) == 7
     assert calls == [["tdl", "login", "-T", "qr"]]
     assert resumes == []
-    assert "tdl login falhou" in capsys.readouterr().err
+    assert "tdl login failed" in capsys.readouterr().err
 
 
 def test_login_validation_failure_does_not_resume(tmp_path, monkeypatch, capsys):
@@ -149,7 +149,7 @@ def test_login_validation_failure_does_not_resume(tmp_path, monkeypatch, capsys)
     assert auth.login("qr", tty=False) == 1
     assert len(calls) == 2
     assert resumes == []
-    assert "tdl chat ls falhou" in capsys.readouterr().err
+    assert "tdl chat ls failed" in capsys.readouterr().err
 
 
 def test_login_manual_pause_is_preserved(tmp_path, monkeypatch, capsys):
@@ -158,7 +158,7 @@ def test_login_manual_pause_is_preserved(tmp_path, monkeypatch, capsys):
     (tmp_path / "pause").write_text("", encoding="utf-8")
     assert auth.login("qr", tty=False) == 0
     assert resumes == []
-    assert "pausa manual mantida" in capsys.readouterr().out
+    assert "manual pause kept" in capsys.readouterr().out
 
 
 def test_login_busy_worker_and_force(tmp_path, monkeypatch, capsys):
@@ -166,7 +166,7 @@ def test_login_busy_worker_and_force(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "running", lambda: True)
     assert auth.login("qr", tty=False) == 1
     assert calls == []
-    assert "worker está rodando" in capsys.readouterr().err
+    assert "worker is running" in capsys.readouterr().err
 
     assert auth.login("qr", force=True, tty=False) == 0
     assert calls[0] == ["tdl", "login", "-T", "qr"]
@@ -175,7 +175,7 @@ def test_login_busy_worker_and_force(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "tdl_running", lambda: True)
     assert auth.login("qr", force=True, tty=False) == 1
     assert calls == []
-    assert "tdl em execução" in capsys.readouterr().err
+    assert "tdl process is running" in capsys.readouterr().err
 
 
 def test_login_lock_conflict(tmp_path, monkeypatch, capsys):
@@ -187,16 +187,16 @@ def test_login_lock_conflict(tmp_path, monkeypatch, capsys):
     finally:
         lock.release()
     assert calls == []
-    assert "outro login" in capsys.readouterr().err
+    assert "another tdl login/validation is running" in capsys.readouterr().err
 
 
 def test_login_missing_tdl_and_invalid_type(tmp_path, monkeypatch, capsys):
     _paths(tmp_path, monkeypatch)
     monkeypatch.setattr(auth.shutil, "which", lambda name: None)
     assert auth.login("qr", tty=False) == 1
-    assert "tdl não encontrado" in capsys.readouterr().err
+    assert "tdl not found" in capsys.readouterr().err
     assert auth.login("bad", tty=False) == 2
-    assert "tipo de login inválido" in capsys.readouterr().err
+    assert "invalid login type" in capsys.readouterr().err
 
 
 def test_login_no_pause_reports_valid_session(tmp_path, monkeypatch, capsys):
@@ -204,4 +204,4 @@ def test_login_no_pause_reports_valid_session(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "auth_paused", lambda: {})
     assert auth.login("qr", tty=False) == 0
     assert resumes == []
-    assert "sessão tdl válida" in capsys.readouterr().out
+    assert "tdl session valid" in capsys.readouterr().out

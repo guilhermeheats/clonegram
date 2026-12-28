@@ -78,10 +78,10 @@ def test_pause_resume(tmp_path):
 def test_status_last_falls_back_to_part_log(tmp_path):
     logs = tmp_path / "forward-logs"
     logs.mkdir()
-    (logs / "1-1.log").write_text("ultima linha tdl\n", encoding="utf-8")
+    (logs / "1-1.log").write_text("last tdl line\n", encoding="utf-8")
     res = run_cli(tmp_path, "status", "--json")
     data = json.loads(res.stdout)
-    assert data["last"] == "ultima linha tdl"
+    assert data["last"] == "last tdl line"
 
 
 def test_deep_verify_accepts_yes_flag(tmp_path):
@@ -100,10 +100,10 @@ def test_restart_command_exists(tmp_path):
 
 
 def test_logs_command_reads_forward_log(tmp_path):
-    (tmp_path / "forward-run.log").write_text("linha1\nlinha2\n", encoding="utf-8")
+    (tmp_path / "forward-run.log").write_text("line1\nline2\n", encoding="utf-8")
     res = run_cli(tmp_path, "logs", "5")
     assert res.returncode == 0, res.stderr
-    assert "linha2" in res.stdout
+    assert "line2" in res.stdout
 
 
 def test_logs_command_strips_ansi_and_filters(tmp_path):
@@ -221,7 +221,7 @@ def test_bootstrap_dry_run(tmp_path):
     (tmp_path / "source-topics.json").write_text("[]", encoding="utf-8")
     res = run_cli(tmp_path, "bootstrap", "--dry-run", "--size", "1GiB")
     assert res.returncode == 0, res.stderr
-    assert "blocos:" in res.stdout
+    assert "blocks:" in res.stdout
 
 
 def test_bootstrap_dry_run_refuses_large_block(tmp_path):
@@ -232,4 +232,4 @@ def test_bootstrap_dry_run_refuses_large_block(tmp_path):
     (tmp_path / "source-topics.json").write_text("[]", encoding="utf-8")
     res = run_cli(tmp_path, "bootstrap", "--dry-run", "--size", "8GiB")
     assert res.returncode != 0
-    assert "excede" in res.stderr
+    assert "exceeds" in res.stderr

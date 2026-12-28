@@ -1,82 +1,82 @@
 # CloneGram
 
-CloneGram clona um grupo/canal do Telegram (incluindo fóruns com tópicos) para
-outro grupo seu, usando [tdl](https://github.com/iyear/tdl) como motor de
-transferência e um worker retomável, com verificação e reparo de integridade.
+CloneGram clones a Telegram group/channel (including forums with topics) to
+another group of yours, using [tdl](https://github.com/iyear/tdl) as the
+transfer engine and a resumable worker, with integrity verification and repair.
 
-> Use apenas conteúdo seu ou que você tenha autorização para copiar. O uso de
-> conta de usuário está sujeito aos limites e termos da API do Telegram.
+> Only use content that is yours or that you have authorization to copy. Using
+> a user account is subject to Telegram API limits and terms.
 
-## O que faz
+## What it does
 
-- Exporta o histórico da origem (mensagens, mídia, tópicos) para JSON.
-- Divide em blocos configuráveis por tópico (padrão: 2 GiB, preservando álbuns).
-- Copia em modo `clone` (sem cabeçalho de encaminhamento).
-- Cria os tópicos no destino via Bot API e roteia cada bloco para o tópico certo.
-- Usa disco ou tmpfs (`/dev/shm`) por bloco, conforme o tamanho e a RAM disponível.
-- Verifica integridade por texto + nome + tamanho do documento.
-- Repara faltantes e, com `--force-extras`, remove duplicadas.
-- `deep-verify` opcional: baixa origem e destino e compara SHA-256.
-- Worker retomável, com pausa, lock, timeout, systemd e auto-start no boot.
-- TUI com status ao vivo e menu de ações.
-- Deploy em systemd, Docker, Podman e LXC.
+- Exports the source history (messages, media, topics) to JSON.
+- Splits into configurable blocks per topic (default: 2 GiB, preserving albums).
+- Copies in `clone` mode (no forwarding header).
+- Creates topics on the destination via Bot API and routes each block to the right topic.
+- Uses disk or tmpfs (`/dev/shm`) per block, according to size and available RAM.
+- Verifies integrity by text + name + document size.
+- Repairs missing items and, with `--force-extras`, removes duplicates.
+- Optional `deep-verify`: downloads source and destination and compares SHA-256.
+- Resumable worker, with pause, lock, timeout, systemd and auto-start on boot.
+- TUI with live status and action menu.
+- Deploy on systemd, Docker, Podman and LXC.
 
-## Requisitos
+## Requirements
 
-- Linux (testado em Debian 13), Python 3.10+.
-- [`tdl`](https://github.com/iyear/tdl) no `PATH` (`~/.local/bin/tdl`).
-- Conta do Telegram (sessão do `tdl` via QR/código).
-- Um bot do Telegram com permissão de **Gerenciar tópicos** e **Apagar mensagens**
-  no grupo de destino.
-- systemd de usuário para o modo serviço; sem systemd, rode
-  `python -m clonegram worker` manualmente.
-- `jq`/`curl` são opcionais (apenas conveniência de diagnóstico).
+- Linux (tested on Debian 13), Python 3.10+.
+- [`tdl`](https://github.com/iyear/tdl) on `PATH` (`~/.local/bin/tdl`).
+- Telegram account (`tdl` session via QR/code).
+- A Telegram bot with **Manage Topics** and **Delete Messages** permission
+  in the destination group.
+- User systemd for service mode; without systemd, run
+  `python -m clonegram worker` manually.
+- `jq`/`curl` are optional (diagnostics convenience only).
 
-## Instalação
+## Installation
 
-### Checkout do repositório (wrapper local + systemd)
+### Repository checkout (local wrapper + systemd)
 
 ```bash
-./clonegram.sh install     # tdl/python, env/token 600, wrapper local, unit systemd, enable, linger
-./clonegram.sh bootstrap   # export, assinaturas, blocos e tópicos (idempotente)
+./clonegram.sh install     # tdl/python, 600 env/token, local wrapper, systemd unit, enable, linger
+./clonegram.sh bootstrap   # export, signatures, blocks and topics (idempotent)
 ./clonegram.sh start
-./clonegram.sh doctor      # pré-flight
+./clonegram.sh doctor      # pre-flight
 ```
 
-`install` também cria/atualiza o wrapper `~/.local/bin/clonegram` apontando para
-`clonegram.sh`; se `~/.local/bin` não estiver no `PATH`, adicione-o ao shell.
-`install --start` já inicia. `install --force` recria env/token.
-`bootstrap --force` refaz o export e todos os artefatos.
+`install` also creates/updates the `~/.local/bin/clonegram` wrapper pointing to
+`clonegram.sh`; if `~/.local/bin` is not in `PATH`, add it to your shell.
+`install --start` starts right away. `install --force` recreates env/token.
+`bootstrap --force` redoes the export and all artifacts.
 
-### Via pipx/pacote Python
+### Via pipx/Python package
 
-O pacote usa Python >=3.10 e não adiciona dependências de runtime; `tdl` continua
-externo no `PATH`.
+The package uses Python >=3.10 and adds no runtime dependencies; `tdl` remains
+external on `PATH`.
 
 ```bash
-pipx install .             # a partir do checkout
+pipx install .             # from the checkout
 pipx ensurepath
 clonegram --version
-clonegram install          # env/token, unit systemd, enable e linger
+clonegram install          # env/token, systemd unit, enable and linger
 ```
 
-Após publicação no PyPI, `pipx install clonegram`; `uv tool install .` também
-funciona. Em instalação de pacote, o comando `clonegram` é o console script do
-pipx/pip e `clonegram install` não cria/sobrescreve o wrapper local
-`~/.local/bin/clonegram` (o wrapper só é instalado em checkout com
-`clonegram.sh`). Os templates das units ficam em `clonegram/templates/` dentro do
-pacote; `clonegram.sh` continua disponível no checkout. Deploy Docker/Podman e
-`man ./docs/clonegram.1` continuam exigindo o checkout do repositório.
+After publication on PyPI, `pipx install clonegram`; `uv tool install .` also
+works. In a package installation, the `clonegram` command is the pipx/pip
+console script and `clonegram install` does not create/overwrite the local
+wrapper `~/.local/bin/clonegram` (the wrapper is only installed in a checkout
+with `clonegram.sh`). Unit templates live in `clonegram/templates/` inside the
+package; `clonegram.sh` remains available in the checkout. Docker/Podman deploy
+and `man ./docs/clonegram.1` still require the repository checkout.
 
-### Configuração manual
+### Manual configuration
 
-1. Faça login no tdl:
+1. Log in to tdl:
 
    ```bash
    tdl login -T qr
    ```
 
-2. Crie o env fora do repositório:
+2. Create the env outside the repository:
 
    ```bash
    mkdir -p ~/.config/clonegram
@@ -89,62 +89,62 @@ pacote; `clonegram.sh` continua disponível no checkout. Deploy Docker/Podman e
    chmod 600 ~/.config/clonegram/env
    ```
 
-   - `SOURCE_ID`: id numérico da origem (sem `-100`).
-   - `DEST_ID`: id numérico do destino (sem `-100`).
-   - `RAW_CHAT_ID`: id do destino para o tdl (sem `-100`).
-   - `CHAT_ID`: id do destino para o Bot API (`-100...`).
+   - `SOURCE_ID`: numeric source id (without `-100`).
+   - `DEST_ID`: numeric destination id (without `-100`).
+   - `RAW_CHAT_ID`: destination id for tdl (without `-100`).
+   - `CHAT_ID`: destination id for Bot API (`-100...`).
 
-3. Token do bot:
+3. Bot token:
 
    ```bash
    printf '%s' 'TOKEN' > ~/.config/clonegram/bot.token
    chmod 600 ~/.config/clonegram/bot.token
    ```
 
-4. Unit systemd (o `install` faz isto automaticamente):
+4. systemd unit (`install` does this automatically):
 
    ```bash
    ./clonegram.sh install
    loginctl enable-linger "$USER"
    ```
 
-O unit usa `ExecStart=python -u -m clonegram worker`; o env file é carregado
-pelo entrypoint Python (`clonegram.__main__`), sem `EnvironmentFile` no systemd.
+The unit uses `ExecStart=python -u -m clonegram worker`; the env file is loaded
+by the Python entrypoint (`clonegram.__main__`), without `EnvironmentFile` in systemd.
 
-## Uso
+## Usage
 
 ```bash
-./clonegram.sh tui              # interface completa
-./clonegram.sh                  # sem args: escolhe runtime e modo de temp
-./clonegram.sh status           # estado resumido
-./clonegram.sh status --json    # monitoramento (exit 1 quando parado)
-./clonegram.sh doctor           # deps, bot, disco, systemd e lock
-./clonegram.sh start            # inicia o unit systemd
-./clonegram.sh start --dry-run  # simula um bloco, sem gravar estado
-./clonegram.sh stop             # encerra rápido; interrompe o bloco atual (será refeito)
+./clonegram.sh tui              # full interface
+./clonegram.sh                  # no args: chooses runtime and temp mode
+./clonegram.sh status           # summary state
+./clonegram.sh status --json    # monitoring (exit 1 when stopped)
+./clonegram.sh doctor           # deps, bot, disk, systemd and lock
+./clonegram.sh start            # start the systemd unit
+./clonegram.sh start --dry-run  # simulate one block, without writing state
+./clonegram.sh stop             # stop quickly; interrupts the current block (it will be redone)
 ./clonegram.sh restart          # stop + start
-./clonegram.sh service          # unit, ativo, boot e linger
-./clonegram.sh service on --now # habilita no boot e inicia
-./clonegram.sh service off --now# desabilita e para
-./clonegram.sh pause            # pausa assíncrona ao fim do bloco
-./clonegram.sh pause --wait     # espera o worker pausar (parada graciosa)
+./clonegram.sh service          # unit, active, boot and linger
+./clonegram.sh service on --now # enable at boot and start
+./clonegram.sh service off --now# disable and stop
+./clonegram.sh pause            # async pause at end of block
+./clonegram.sh pause --wait     # wait for the worker to pause (graceful stop)
 ./clonegram.sh resume
-./clonegram.sh login            # login tdl (menu: QR padrão, código ou desktop)
-./clonegram.sh logs 100         # últimas linhas de forward-run.log
+./clonegram.sh login            # tdl login (menu: default QR, code or desktop)
+./clonegram.sh logs 100         # last lines of forward-run.log
 ./clonegram.sh logs --errors --last 50
 ./clonegram.sh logs --grep auth --level warn -f
 ```
 
-`stop` cancela o `tdl` ativo e não espera o bloco terminar; o bloco
-interrompido permanece pendente e é refeito no próximo start. Para aguardar o
-fim do bloco atual, use `pause --wait` (até `CLONEGRAM_PART_TIMEOUT` + 5 min)
-e depois `stop`.
+`stop` cancels the active `tdl` and does not wait for the block to finish; the
+interrupted block remains pending and is redone on the next start. To wait for
+the current block to finish, use `pause --wait` (up to `CLONEGRAM_PART_TIMEOUT` + 5 min)
+and then `stop`.
 
-Ajuda do CLI (em inglês):
+CLI help (in English):
 
 ```bash
 ./clonegram.sh --help
-./clonegram.sh --version   # ou -v
+./clonegram.sh --version   # or -v
 ./clonegram.sh help
 ./clonegram.sh help bootstrap
 ./clonegram.sh bootstrap --help
@@ -153,227 +153,226 @@ man ./docs/clonegram.1
 
 ### TUI
 
-A TUI tem seis abas: Dashboard, Worker, System, Settings, Maintenance e Logs.
-A interface da TUI (abas, ações, prompts, footers, toasts e help) está em
-inglês. `Tab`/`Shift+Tab` ou `1..6` alternam; `q` sai e `?` abre a ajuda
-contextual da aba ativa (fechada com `?`, `Esc` ou `q`). `d` alterna a
-densidade em qualquer aba principal: `full` mostra diagnóstico completo,
-molduras e tail; `essential` remove molduras/diagnósticos secundários e libera
-mais linhas úteis em ações, System, Logs e modais. `t` (no Dashboard) alterna o
-tema (`dark`/`light`/`mono`); densidade e tema ficam em
+The TUI has six tabs: Dashboard, Worker, System, Settings, Maintenance and Logs.
+The TUI interface (tabs, actions, prompts, footers, toasts and help) is in
+English. `Tab`/`Shift+Tab` or `1..6` switch; `q` quits and `?` opens the
+contextual help for the active tab (closed with `?`, `Esc` or `q`). `d` toggles
+density in any main tab: `full` shows full diagnostics, borders and tail;
+`essential` removes borders/secondary diagnostics and frees more useful lines
+in actions, System, Logs and modals. `t` (on the Dashboard) toggles the
+theme (`dark`/`light`/`mono`); density and theme are stored in
 `~/.config/clonegram/tui.json` (defaults via `CLONEGRAM_TUI_DENSITY`,
-`CLONEGRAM_TUI_THEME` e arquivo via `CLONEGRAM_TUI_FILE`). `l` abre o log.
+`CLONEGRAM_TUI_THEME` and file via `CLONEGRAM_TUI_FILE`). `l` opens the log.
 
-Nos Logs, `/` busca (case-insensitive), `n`/`N` vão para a próxima/anterior e
-`Esc` limpa a busca; `e`/`w` filtram erros/avisos, `f` ativa o follow, `r`
-atualiza, `g`/`G` vão ao topo/fim e `PgUp`/`PgDn` rolam páginas. Códigos ANSI
-e `\r` são limpos só na exibição (o log original é preservado); sem
-`forward-run.log`, usa o `forward-logs/*.log` mais recente. Na gutter, `!`
-marca erro e `~` aviso (inclusive no tema `mono`). O mouse seleciona abas e
-itens de ação, e a roda rola o log.
+In Logs, `/` searches (case-insensitive), `n`/`N` go to the next/previous one and
+`Esc` clears the search; `e`/`w` filter errors/warnings, `f` toggles follow, `r`
+refreshes, `g`/`G` go to top/bottom and `PgUp`/`PgDn` scroll pages. ANSI codes
+and `\r` are stripped only on display (the original log is preserved); without
+`forward-run.log`, it uses the most recent `forward-logs/*.log`. In the gutter, `!`
+marks an error and `~` a warning (including in the `mono` theme). The mouse selects tabs and
+action items, and the wheel scrolls the log.
 
-O status é cacheado por `mtime_ns`/tamanho/inode do estado e do manifesto, então
-a TUI não relê o JSON inteiro a cada atualização. Estado/manifesto inválido
-aparece como erro no Dashboard sem derrubar a TUI. Na prévia de bootstrap,
-respostas antigas são descartadas; cancelar uma ação que pausa o worker remove a
-pausa pendente criada por ela, preservando uma pausa manual pré-existente.
+Status is cached by `mtime_ns`/size/inode of the state and manifest, so
+the TUI does not reread the whole JSON on every update. Invalid state/manifest
+appears as an error on the Dashboard without crashing the TUI. In the bootstrap
+preview, stale answers are discarded; cancelling an action that pauses the worker removes the
+pending pause created by it, preserving a pre-existing manual pause.
 
-Enquanto um bloco está sendo processado, o Dashboard e `clonegram status`
-mostram uma barra com o progresso do **bloco** (estimado por contagem de itens:
-`(itens concluídos + % do item atual/100) / total de itens`), com `item x/y`,
-ETA e velocidade do item atual, lidos do final de
-`forward-logs/<sid>-<part>.log`. `status --json` expõe `version`,
-`block_percent` (item atual), `block_overall_percent` (bloco),
+While a block is being processed, the Dashboard and `clonegram status`
+show a bar with the **block** progress (estimated by item count:
+`(completed items + % of current item/100) / total items`), with `item x/y`,
+ETA and current item speed, read from the end of
+`forward-logs/<sid>-<part>.log`. `status --json` exposes `version`,
+`block_percent` (current item), `block_overall_percent` (block),
 `block_items_done`, `block_items_total`, `block_current_item`, `block_eta`,
-`block_speed`, `block_bytes` e `block_elapsed`. Sem `count` no manifesto, a barra usa o
-percentual do item atual como fallback. O `tdl` reinicia o percentual a cada
-mensagem/arquivo, então o percentual bruto é sempre do item em andamento.
+`block_speed`, `block_bytes` and `block_elapsed`. Without `count` in the manifest, the bar uses
+the current item percentage as fallback. `tdl` resets the percentage for each
+message/file, so the raw percentage is always for the item in progress.
 
-### Performance do upload
+### Upload performance
 
 ```bash
-./clonegram.sh tune                        # valores efetivos, origem e limites
-./clonegram.sh tune --threads 8 --pool 16  # grava no env (merge)
-./clonegram.sh tune --threads 8 --restart  # grava e reinicia (aplica após o bloco)
-./clonegram.sh tune --reset                # remove as chaves (volta aos defaults)
-./clonegram.sh bench --last 30             # MB/s, p10/p90 e ETA por configuração
+./clonegram.sh tune                        # effective values, origin and limits
+./clonegram.sh tune --threads 8 --pool 16  # write to env (merge)
+./clonegram.sh tune --threads 8 --restart  # write and restart (applies after the block)
+./clonegram.sh tune --reset                # remove the keys (back to defaults)
+./clonegram.sh bench --last 30             # MB/s, p10/p90 and ETA per configuration
 ```
 
-Chaves em `~/.config/clonegram/env`: `CLONEGRAM_TDL_THREADS` (1..16),
-`CLONEGRAM_TDL_POOL` (1..64), `CLONEGRAM_TDL_DELAY` (`0`, `200ms`, `1s`, `2m`) e
-`CLONEGRAM_TDL_LIMIT` (1..8). O default atual é `16/16/200ms/2`, medido com
-`tdl upload` em um grupo descartável; `clonegram bench` compara os blocos por
-configuração e projeta o ETA. A TUI expõe a mesma tela em
+Keys in `~/.config/clonegram/env`: `CLONEGRAM_TDL_THREADS` (1..16),
+`CLONEGRAM_TDL_POOL` (1..64), `CLONEGRAM_TDL_DELAY` (`0`, `200ms`, `1s`, `2m`) and
+`CLONEGRAM_TDL_LIMIT` (1..8). The current default is `16/16/200ms/2`, measured with
+`tdl upload` in a disposable group; `clonegram bench` compares blocks by
+configuration and projects the ETA. The TUI exposes the same screen under
 **Performance (upload)**.
 
-### Temporários, I/O e parada
+### Temporary files, I/O and shutdown
 
-O worker aceita `CLONEGRAM_TMP_MODE=auto|tmpfs|disk` (default `auto`) e
-`CLONEGRAM_TMP_RAM_MAX` (default `1GiB`). No modo `auto`, um bloco usa
-`/dev/shm` quando o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX`, há pelo menos
-`max_bytes + 1,5 GiB` de RAM disponível e espaço suficiente em `/dev/shm`; caso
-contrário usa `CLONEGRAM_TMP_DISK` (default `<CLONEGRAM_DIR>/tmp`). Blocos
-maiores podem ser direcionados para outro disco, por exemplo:
-`CLONEGRAM_TMP_DISK=/mnt/repositorio_secundario/clonegram-tmp`.
+The worker accepts `CLONEGRAM_TMP_MODE=auto|tmpfs|disk` (default `auto`) and
+`CLONEGRAM_TMP_RAM_MAX` (default `1GiB`). In `auto` mode, a block uses
+`/dev/shm` when the largest file fits in `CLONEGRAM_TMP_RAM_MAX`, there is at least
+`max_bytes + 1.5 GiB` of available RAM and enough space in `/dev/shm`; otherwise
+it uses `CLONEGRAM_TMP_DISK` (default `<CLONEGRAM_DIR>/tmp`). Larger blocks can be
+directed to another disk, for example:
+`CLONEGRAM_TMP_DISK=/mnt/secondary_repository/clonegram-tmp`.
 
-No systemd, o unit usa `TimeoutStopSec=120`, `KillMode=mixed`, `CPUWeight=20`,
-`IOWeight=10` e `Nice=10`. Ao receber `SIGTERM`, o worker cancela o processo
-`tdl` ativo (grupo de processos) em até `CLONEGRAM_STOP_GRACE` segundos
-(default 15) e não marca o bloco como `failed`; ele é refeito no próximo start.
+In systemd, the unit uses `TimeoutStopSec=120`, `KillMode=mixed`, `CPUWeight=20`,
+`IOWeight=10` and `Nice=10`. On receiving `SIGTERM`, the worker cancels the active
+`tdl` process (process group) within `CLONEGRAM_STOP_GRACE` seconds
+(default 15) and does not mark the block as `failed`; it is redone on the next start.
 
-### Alertas
+### Alerts
 
-O bot já usado nos tópicos também envia alertas para o seu DM. Na primeira vez,
-abra o bot no Telegram e envie `/start`.
+The bot already used for topics also sends alerts to your DM. On first use,
+open the bot on Telegram and send `/start`.
 
 ```bash
-clonegram alert setup      # captura o DM (ou --forum para um tópico)
-clonegram alert install    # timer systemd a cada 5 min
-clonegram alert test       # teste de entrega
+clonegram alert setup      # capture the DM (or --forum for a topic)
+clonegram alert install    # systemd timer every 5 min
+clonegram alert test       # delivery test
 clonegram alert status
 clonegram alert check --dry-run
 ```
 
-Regras: worker parado, `tdl` sem autorização, novas falhas (≥5 desde o último
-check), ausência de bloco concluído por mais de 4h e pouco espaço em disco
-(<10 GiB livres ou <10%). O `install` habilita o timer por padrão; use
-`--no-alerts` para pular. Quando o clone termina (`worker-state.json` com
-`state=complete` e o stamp do manifesto atual), os alertas de `down` e
-`stalled` são suprimidos; falhas com tentativas esgotadas (`failed_exhausted`)
-continuam alertando. Se o manifesto mudar depois (ex.: `bootstrap`), o estado
-antigo deixa de valer.
+Rules: worker stopped, `tdl` unauthorized, new failures (≥5 since the last
+check), no block completed for more than 4h and low disk space
+(<10 GiB free or <10%). `install` enables the timer by default; use
+`--no-alerts` to skip. When the clone finishes (`worker-state.json` with
+`state=complete` and the current manifest stamp), `down` and
+`stalled` alerts are suppressed; failures with exhausted attempts (`failed_exhausted`)
+keep alerting. If the manifest changes later (e.g., `bootstrap`), the old state
+no longer applies.
 
-Se o `tdl` perder a autorização no meio de um passe, o worker pausa na primeira
-falha de auth, não grava `failed` nem incrementa tentativas e grava o marcador
-`auth-paused`. Rode `./clonegram.sh login` (pergunta o tipo: QR padrão, código
-ou desktop; `--type qr|code|desktop` pula o menu): o wrapper valida com
-`tdl chat ls` e retoma o worker automaticamente (validação normalmente ~1 min; timeout 2 min). Se preferir rodar
-`tdl login -T qr` direto, envie `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`; o
-timer de alertas valida e retoma (até ~7 min: 5 min do timer + até 2 min de
-validação). Pausa manual não é retomada automaticamente.
+If `tdl` loses authorization in the middle of a pass, the worker pauses on the first
+auth failure, does not record `failed` or increment attempts, and writes the
+`auth-paused` marker. Run `./clonegram.sh login` (asks for the type: default QR, code
+or desktop; `--type qr|code|desktop` skips the menu): the wrapper validates with
+`tdl chat ls` and resumes the worker automatically (validation usually ~1 min; timeout 2 min). If you prefer to run
+`tdl login -T qr` directly, send `/resume` in the chat `CLONEGRAM_ALERT_CHAT_ID`; the
+alerts timer validates and resumes (up to ~7 min: 5 min from the timer + up to 2 min of
+validation). Manual pause is not resumed automatically.
 
 ### Backup
 
-O backup é opt-in (desabilitado até configurar) e nunca inclui segredos
-(`bot.token`, `env`, `.env`, chaves/credenciais), logs, `tmp` ou `.git`.
+Backup is opt-in (disabled until configured) and never includes secrets
+(`bot.token`, `env`, `.env`, keys/credentials), logs, `tmp` or `.git`.
 
 ```bash
-clonegram backup setup              # destino, ativar?, retenção, full-raw
+clonegram backup setup              # destination, enable?, retention, full-raw
 clonegram backup run [--dry-run]
 clonegram backup status
 clonegram backup list
-clonegram backup verify [nome]
-clonegram backup enable|disable          # liga/desliga automático + timer
-clonegram backup install|uninstall       # aliases de enable/disable
+clonegram backup verify [name]
+clonegram backup enable|disable          # enable/disable automatic + timer
+clonegram backup install|uninstall       # aliases for enable/disable
 ```
 
-O destino default é `~/Projects/Backups/clonegram-backup`. O backup gera
-`clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` com estado, manifesto,
-`parts2/`, metadados e `full-raw.json` (opcional). A retenção default mantém os
-14 mais recentes. O timer systemd diário (`clonegram-backup.timer`, 03:00) só é
-habilitado quando o backup automático está ligado. `verify` confere `.sha256`,
-abre o tar e valida estado/manifesto, a existência de cada parte do manifesto em
-`parts2/` e a coerência dos blocos `done` com o manifesto. A criação também
-rejeita a origem se essas checagens falharem. Se o timer falhar ao salvar a
-configuração, `setup` e a TUI restauram o conjunto completo anterior de
-destino/retenção/full-raw (mantendo desabilitado quando a remoção do timer
-falha).
+The default destination is `~/Projects/Backups/clonegram-backup`. Backup generates
+`clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` with state, manifest,
+`parts2/`, metadata and `full-raw.json` (optional). Default retention keeps the
+14 most recent. The daily systemd timer (`clonegram-backup.timer`, 03:00) is only
+enabled when automatic backup is on. `verify` checks `.sha256`,
+opens the tar and validates state/manifest, the existence of each manifest part in
+`parts2/` and the consistency of `done` blocks with the manifest. Creation also
+rejects the source if these checks fail. If the timer fails to save the
+configuration, `setup` and the TUI restore the full previous set of
+destination/retention/full-raw (staying disabled when timer removal
+fails).
 
-Na TUI, **Settings → Backup** permite editar destino, automático, retenção e
-`full-raw`, salvar (`s`), executar agora (`r`) e ver o último backup/timer.
+In the TUI, **Settings → Backup** lets you edit destination, automatic, retention and
+`full-raw`, save (`s`), run now (`r`) and see the last backup/timer.
 
-### Bootstrap e blocos
+### Bootstrap and blocks
 
 ```bash
-./clonegram.sh bootstrap --dry-run --size 2GiB     # prévia exata, não pausa
+./clonegram.sh bootstrap --dry-run --size 2GiB     # exact preview, does not pause
 ./clonegram.sh bootstrap --dry-run --size 2GiB --content-aware
-./clonegram.sh bootstrap --split --size 2GiB       # aplica
+./clonegram.sh bootstrap --split --size 2GiB       # apply
 ./clonegram.sh bootstrap --split --size 2GiB --content-aware
 ./clonegram.sh bootstrap --split --size 512MiB
 ./clonegram.sh bootstrap --split --size 1.5GiB
-./clonegram.sh bootstrap --no-split                # recusado se tópico > 4GiB
-./clonegram.sh bootstrap --block-gb 1 --block-mb 500   # legado
+./clonegram.sh bootstrap --no-split                # rejected if topic > 4GiB
+./clonegram.sh bootstrap --block-gb 1 --block-mb 500   # legacy
 ```
 
-`--size` aceita `G/GiB` e `M/MiB` (binário). Default **2 GiB**; acima de 2 GiB
-exige `-y`, acima de 4 GiB é recusado. Tópicos maiores que o alvo são divididos
-em mais blocos; álbuns permanecem inteiros e podem passar do alvo.
+`--size` accepts `G/GiB` and `M/MiB` (binary). Default **2 GiB**; above 2 GiB
+requires `-y`, above 4 GiB is rejected. Topics larger than the target are split
+into more blocks; albums remain whole and may exceed the target.
 
-`--dry-run` mostra blocos, min/mediana/máx, maiores blocos e quantos `done`
-seriam refeitos; não altera manifesto/partes/estado. Sem `--content-aware`,
-re-dividir com progresso exige `-y` e reenvia o que já foi enviado. Com
-`--content-aware`, blocos `done` antigos são preservados (payloads e estado) e
-somente o conteúdo pendente é reempacotado em blocos novos; a prévia mostra
-`done_preserved` e `new_blocks`. A TUI usa `--content-aware` por padrão.
-A preservação é por ID de mensagem: edições de conteúdo em mensagens já
-concluídas não são reenviadas. `--no-split` é recusado quando algum tópico passa
-de 4 GiB. Exports (`full-raw.json`/`chats.json`) são gravados em temporário e
-substituídos atomicamente só após sucesso; falha preserva os anteriores. Um
-bloco `done` só é reutilizado quando `count`/`bytes`/`sha256` são compatíveis
-quando presentes (campos legados são aceitos).
+`--dry-run` shows blocks, min/median/max, largest blocks and how many `done`
+would be redone; it does not change manifest/parts/state. Without `--content-aware`,
+re-splitting with progress requires `-y` and resends what was already sent. With
+`--content-aware`, old `done` blocks are preserved (payloads and state) and
+only pending content is repacked into new blocks; the preview shows
+`done_preserved` and `new_blocks`. The TUI uses `--content-aware` by default.
+Preservation is by message ID: content edits in already-completed messages are not
+resent. `--no-split` is rejected when any topic exceeds 4 GiB. Exports (`full-raw.json`/`chats.json`) are written to a temporary file and
+atomically replaced only after success; failure preserves the previous ones. A
+`done` block is only reused when `count`/`bytes`/`sha256` are compatible
+when present (legacy fields are accepted).
 
-Se o worker estiver rodando, o `bootstrap` o pausa ao fim do bloco; ao retomar,
-o worker detecta que `parts2-manifest.json` mudou, recarrega o manifesto e
-recalcula a fila sem precisar de restart. Se o manifesto mudar durante um bloco,
-o bloco atual termina e é gravado antes do reload.
+If the worker is running, `bootstrap` pauses it at the end of the block; on resume,
+the worker detects that `parts2-manifest.json` changed, reloads the manifest and
+recalculates the queue without needing a restart. If the manifest changes during a block,
+the current block finishes and is saved before reload.
 
-### Manutenção
+### Maintenance
 
 ```bash
-./clonegram.sh verify-topic <sid>              # faltando/duplicadas
-./clonegram.sh repair-topic <sid> -y           # reenvia faltantes
-./clonegram.sh repair-topic <sid> -y --force-extras  # apaga extras também
-./clonegram.sh deep-verify <sid> -y            # SHA-256 de 5 arquivos até 200 MB
+./clonegram.sh verify-topic <sid>              # missing/duplicates
+./clonegram.sh repair-topic <sid> -y           # resend missing
+./clonegram.sh repair-topic <sid> -y --force-extras  # delete extras too
+./clonegram.sh deep-verify <sid> -y            # SHA-256 of 5 files up to 200 MB
 ./clonegram.sh deep-verify <sid> --max-mb 100 --limit 10 --all
-./clonegram.sh reset-topic <sid>               # recria o tópico e zera o estado
+./clonegram.sh reset-topic <sid>               # recreate the topic and reset state
 ./clonegram.sh reset-topic <sid> --force --no-restart
-./clonegram.sh retry --auth --dry-run          # lista falhas de auth
-./clonegram.sh retry --auth -y                 # reseta attempts dessas falhas
-./clonegram.sh prune-logs --dry-run            # logs com mais de 3 dias
-./clonegram.sh prune-logs --days 3 -y          # remove logs antigos
-./clonegram.sh prune-logs --install --days 3   # timer systemd diário (03:30)
+./clonegram.sh retry --auth --dry-run          # list auth failures
+./clonegram.sh retry --auth -y                 # reset attempts of those failures
+./clonegram.sh prune-logs --dry-run            # logs older than 3 days
+./clonegram.sh prune-logs --days 3 -y          # remove old logs
+./clonegram.sh prune-logs --install --days 3   # daily systemd timer (03:30)
 ./clonegram.sh prune-logs --uninstall
 ```
 
-`repair-topic` **não apaga extras por padrão**; ele lista os IDs e mantém as
-mensagens. Use `--force-extras` apenas quando tiver certeza de que as extras são
-do clone e não conversas de usuários.
+`repair-topic` **does not delete extras by default**; it lists the IDs and keeps
+the messages. Use `--force-extras` only when you are sure the extras are
+from the clone and not user conversations.
 
-`retry --auth` pausa o worker no fim do bloco, zera `attempts` somente das
-partes cujo último log tem erro de auth e retoma. Falhas genéricas não são
-tocadas; use `--dry-run` para conferir a lista antes.
+`retry --auth` pauses the worker at the end of the block, resets `attempts` only for
+parts whose last log has an auth error and resumes. Generic failures are not
+touched; use `--dry-run` to check the list first.
 
-`prune-logs` remove logs de bloco mais antigos que `--days` (default 3) e mantém
-sempre o mais recente. `--dry-run` lista sem apagar; `-y` confirma sem prompt.
-`--install [--days N]` instala/habilita o timer systemd diário
-(`clonegram-prune.timer`, 03:30, `Persistent=true`); `--uninstall` remove.
-O `forward-run.log` é rotacionado automaticamente pelo worker (5 MiB, até 3
-cópias `.1..3`) para não crescer indefinidamente; `prune-logs` usa lock para
-não rodar em duplicidade.
+`prune-logs` removes block logs older than `--days` (default 3) and always
+keeps the most recent one. `--dry-run` lists without deleting; `-y` confirms without a prompt.
+`--install [--days N]` installs/enables the daily systemd timer
+(`clonegram-prune.timer`, 03:30, `Persistent=true`); `--uninstall` removes it.
+`forward-run.log` is rotated automatically by the worker (5 MiB, up to 3
+copies `.1..3`) so it does not grow indefinitely; `prune-logs` uses a lock so it
+does not run twice.
 
-## Funcionamento
+## How it works
 
-- `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
-  retry, `worker-state.json` (concluído/bloqueado), `--once` e `--dry-run`.
-- `clonegram/partition.py`: scan do export, álbuns, tamanho de fotos/documentos,
-  blocos e `max_bytes`.
-- `clonegram/progress.py`: parser do progresso do bloco/item atual do `tdl`
-  nos logs de bloco (`block_overall_percent`, `block_percent`, ETA/velocidade).
-- `clonegram/topics.py`: normaliza títulos e cria tópicos com retry 429.
-- `clonegram/verify.py` / `pairing.py`: comparação por assinatura.
-- `clonegram/repair.py`: reenvia faltantes e, com flag, apaga extras.
-- `clonegram/deep.py`: download origem+destino e SHA-256.
-- `clonegram/reset.py`: recria tópico e limpa estado do sid.
-- `clonegram/tui.py`: interface curses.
-- `clonegram/cli.py`: comandos, status e doctor.
+- `clonegram/worker.py`: queue, lock, pause, SIGTERM, timeout, RAM/disk hybrid,
+  retry, `worker-state.json` (complete/blocked), `--once` and `--dry-run`.
+- `clonegram/partition.py`: export scan, albums, photo/document size,
+  blocks and `max_bytes`.
+- `clonegram/progress.py`: parser of the `tdl` current block/item progress
+  in block logs (`block_overall_percent`, `block_percent`, ETA/speed).
+- `clonegram/topics.py`: normalizes titles and creates topics with 429 retry.
+- `clonegram/verify.py` / `pairing.py`: comparison by signature.
+- `clonegram/repair.py`: resends missing items and, with the flag, deletes extras.
+- `clonegram/deep.py`: download source+destination and SHA-256.
+- `clonegram/reset.py`: recreates topic and clears state for the sid.
+- `clonegram/tui.py`: curses interface.
+- `clonegram/cli.py`: commands, status and doctor.
 - `clonegram/service.py`: systemd, pause/stop/start.
 - `clonegram/deploy.py`: systemd/Docker/Podman/LXC.
-- `clonegram.sh`: wrapper fino (`python -m clonegram`).
+- `clonegram.sh`: thin wrapper (`python -m clonegram`).
 
-Os scripts Python da versão shell anterior foram removidos; o fluxo atual usa
-o pacote. Os templates das units ficam em `clonegram/templates/` (package data).
+The Python scripts from the previous shell version were removed; the current flow uses
+the package. Unit templates live in `clonegram/templates/` (package data).
 
-## Desenvolvimento
+## Development
 
 ```bash
 python3 -m venv .venv
@@ -383,44 +382,44 @@ python3 -m venv .venv
 .venv/bin/python -m compileall -q clonegram tests
 ```
 
-Opcionalmente, para gerar wheel/sdist localmente: `python -m build` (o pacote
-`build` é ferramenta de desenvolvimento, não dependência de runtime).
+Optionally, to build wheel/sdist locally: `python -m build` (the `build`
+package is a development tool, not a runtime dependency).
 
-CI em `.github/workflows/ci.yml`: matriz Python 3.10–3.13, `compileall`,
-shellcheck, ruff, pytest com coverage mínimo de 70%, build da imagem Docker
-(imagem base `python:3.13-slim`) e job `package` com build de wheel/sdist,
-smoke do console script e inspeção dos artefatos.
-Release em tag `v*` publica a imagem no GHCR e cria a release. Versionamento,
-bump por release/tag e o checklist obrigatório (**a cada release/bump, atualizar
-a release**) estão em [docs/release.md](docs/release.md); o histórico fica em
+CI in `.github/workflows/ci.yml`: Python 3.10–3.13 matrix, `compileall`,
+shellcheck, ruff, pytest with minimum 70% coverage, Docker image build
+(base image `python:3.13-slim`) and `package` job with wheel/sdist build,
+console script smoke test and artifact inspection.
+Release on tag `v*` publishes the image to GHCR and creates the release. Versioning,
+bump per release/tag and the mandatory checklist (**on every release/bump, update
+the release**) are in [docs/release.md](docs/release.md); history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-## Documentação
+## Documentation
 
-- [Arquitetura e estado](docs/architecture.md)
+- [Architecture and state](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Container (Docker/Podman/LXC)](docs/container.md)
-- [Checklist de merge](docs/merge-checklist.md)
-- [Release e versionamento](docs/release.md)
+- [Merge checklist](docs/merge-checklist.md)
+- [Release and versioning](docs/release.md)
 - [Changelog](CHANGELOG.md)
-- [Manual (man page em inglês)](docs/clonegram.1)
+- [Manual (English man page)](docs/clonegram.1)
 
-## Limitações
+## Limitations
 
-- O tópico **General** (sid 1) não é clonado; mensagens sem tópico são ignoradas.
-- Enquetes, invoices e localizações não são copiados.
-- Views, reações, comentários e forwards não são copiados.
-- Mensagens reenviadas no reparo vão para o fim do tópico.
-- `deep-verify` valida bytes, mas custa 2x o tamanho do arquivo em tráfego.
-- Um bloco interrompido pode duplicar até o tamanho do bloco; use verify/repair.
-- Fotos usam o maior tamanho conhecido para dimensionar o bloco, mas a
-  verificação ignora tamanho (Telegram recomprime).
-- A conta pode sofrer limitação/flood wait em volumes grandes.
+- The **General** topic (sid 1) is not cloned; messages without a topic are ignored.
+- Polls, invoices and locations are not copied.
+- Views, reactions, comments and forwards are not copied.
+- Messages resent in repair go to the end of the topic.
+- `deep-verify` validates bytes, but costs 2x the file size in traffic.
+- An interrupted block can duplicate up to the block size; use verify/repair.
+- Photos use the largest known size for block sizing, but
+  verification ignores size (Telegram recompresses).
+- The account may experience rate limiting/flood wait on large volumes.
 
-## Licença
+## License
 
-MIT — veja [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
 
-O [`tdl`](https://github.com/iyear/tdl) é um programa separado, distribuído sob
-AGPL-3.0, e **não** é incluído neste repositório. Se você distribuir uma imagem
-ou pacote que inclua o tdl, cumpra a licença dele separadamente.
+[`tdl`](https://github.com/iyear/tdl) is a separate program, distributed under
+AGPL-3.0, and is **not** included in this repository. If you distribute an image
+or package that includes tdl, comply with its license separately.

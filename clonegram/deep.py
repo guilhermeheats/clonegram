@@ -48,13 +48,13 @@ def run(sid, max_mb=200, limit=5, all_=False):
     dest = config.require("CLONEGRAM_DEST_ID", config.dest_id())
     data = verify.collect(sid)
     if data["pending"]:
-        print(f"blocos_pendentes={data['pending']}")
+        print(f"pending_blocks={data['pending']}")
         return 3
 
     pairs = select(data["expected"], data["found"], max_mb << 20, limit, all_)
-    print(f"arquivos={len(pairs)}")
+    print(f"files={len(pairs)}")
     if not pairs:
-        print("nada para verificar")
+        print("nothing to verify")
         return 0
 
     results = []
@@ -70,8 +70,8 @@ def run(sid, max_mb=200, limit=5, all_=False):
         dst = _find_file(dst_dir)
         if r1.returncode != 0 or r2.returncode != 0 or not src or not dst:
             err += 1
-            print(f"{i}/{len(pairs)} src={mid} dest={did} erro download")
-            results.append({"src": mid, "dest": did, "status": "erro"})
+            print(f"{i}/{len(pairs)} src={mid} dest={did} download error")
+            results.append({"src": mid, "dest": did, "status": "error"})
             shutil.rmtree(work, ignore_errors=True)
             continue
 
@@ -79,12 +79,12 @@ def run(sid, max_mb=200, limit=5, all_=False):
         d_size = os.path.getsize(dst)
         if s_size != d_size:
             diff += 1
-            print(f"{i}/{len(pairs)} src={mid} dest={did} diferente tamanho")
+            print(f"{i}/{len(pairs)} src={mid} dest={did} different size")
             results.append(
                 {
                     "src": mid,
                     "dest": did,
-                    "status": "diferente",
+                    "status": "different",
                     "src_size": s_size,
                     "dest_size": d_size,
                 }
@@ -98,11 +98,11 @@ def run(sid, max_mb=200, limit=5, all_=False):
                 results.append({"src": mid, "dest": did, "status": "ok"})
             else:
                 diff += 1
-                print(f"{i}/{len(pairs)} src={mid} dest={did} DIFERENTE sha")
-                results.append({"src": mid, "dest": did, "status": "diferente"})
+                print(f"{i}/{len(pairs)} src={mid} dest={did} DIFFERENT sha")
+                results.append({"src": mid, "dest": did, "status": "different"})
         shutil.rmtree(work, ignore_errors=True)
 
     report = os.path.join(paths.BASE, f"deep-verify-{sid}.json")
     atomic_write_json(report, results, ensure_ascii=False, indent=2)
-    print(f"resumo: ok={ok} diferentes={diff} erros={err} relatorio={report}")
+    print(f"summary: ok={ok} different={diff} errors={err} report={report}")
     return 0 if diff == 0 and err == 0 else 2

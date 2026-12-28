@@ -29,7 +29,7 @@ def snap(**overrides):
         "active": True,
         "paused": False,
         "auth": "",
-        "last_line": "linha",
+        "last_line": "line",
         "disk_free": 100 << 30,
         "disk_total": 500 << 30,
         "disk_pct": 20.0,
@@ -112,10 +112,10 @@ def test_format_message():
         snap(auth="not authorized", failed=5, done=10),
         ["auth", "recovered:down"],
     )
-    assert "SEM AUTORIZAÇÃO" in text
+    assert "UNAUTHORIZED" in text
     assert "clonegram login" in text
-    assert "recuperado (down)" in text
-    assert "Progresso: 10 partes, 5 falhas" in text
+    assert "recovered (down)" in text
+    assert "Progress: 10 parts, 5 failures" in text
 
 
 def test_format_message_disk():
@@ -123,8 +123,8 @@ def test_format_message_disk():
         snap(disk_free=5 << 30, disk_total=100 << 30, disk_pct=5.0),
         ["disk"],
     )
-    assert "pouco espaço em disco" in text
-    assert "5.0 GiB de 100.0 GiB" in text
+    assert "low disk space" in text
+    assert "5.0 GiB of 100.0 GiB" in text
 
 
 def test_alert_unit_text_separates_repo_and_base(monkeypatch):
@@ -140,8 +140,8 @@ def test_format_message_failed_exhausted():
         snap(worker_state={"state": "failed_exhausted"}),
         ["down"],
     )
-    assert "worker PARADO" in text
-    assert "tentativas esgotadas" in text
+    assert "worker STOPPED" in text
+    assert "exhausted attempts" in text
 
 
 def test_snapshot_disk(monkeypatch, tmp_path):
@@ -240,7 +240,7 @@ def test_auth_error_ignores_old_stdout_when_running(tmp_path, monkeypatch):
     (logs / "1-1.log").write_text("ok\n", encoding="utf-8")
     run_log = tmp_path / "forward-run.log"
     run_log.write_text(
-        "auth perdida: AUTH_KEY_UNREGISTERED; pausando worker\n", encoding="utf-8"
+        "auth lost: AUTH_KEY_UNREGISTERED; pausing worker\n", encoding="utf-8"
     )
     monkeypatch.setattr(paths, "LOG_DIR", str(logs))
     monkeypatch.setattr(paths, "LOG", str(run_log))
@@ -286,7 +286,7 @@ def test_check_dry_run(monkeypatch, capsys):
     monkeypatch.setattr(alert, "snapshot", lambda now=None: snap(auth="not authorized"))
     monkeypatch.setattr(alert, "load_state_file", lambda path=None: {})
     assert alert.check(dry_run=True) == 0
-    assert "SEM AUTORIZAÇÃO" in capsys.readouterr().out
+    assert "UNAUTHORIZED" in capsys.readouterr().out
 
 
 def test_check_sends_and_saves(monkeypatch, tmp_path):
@@ -348,13 +348,13 @@ def test_setup_no_start(monkeypatch, capsys):
             return {"ok": True, "result": []}
 
         def get_me(self):
-            return {"ok": True, "result": {"username": "meu_bot"}}
+            return {"ok": True, "result": {"username": "my_bot"}}
 
     monkeypatch.setattr(alert, "Bot", SetupBot)
     monkeypatch.setenv("CLONEGRAM_ALERT_CHAT_ID", "")
     monkeypatch.setattr(config, "load_env_file", lambda path=None: None)
     assert alert.setup() == 1
-    assert "t.me/meu_bot" in capsys.readouterr().err
+    assert "t.me/my_bot" in capsys.readouterr().err
 
 
 def test_setup_forum(monkeypatch):
@@ -427,7 +427,7 @@ def test_uninstall_absent_units_is_idempotent(monkeypatch, tmp_path, capsys):
     )
     assert alert.uninstall() == 0
     assert calls == []
-    assert "removido" in capsys.readouterr().out
+    assert "alert timer removed" in capsys.readouterr().out
 
 
 def test_check_without_chat_does_not_fail(monkeypatch, tmp_path, capsys):
@@ -436,7 +436,7 @@ def test_check_without_chat_does_not_fail(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(alert, "snapshot", lambda now=None: snap(auth="not authorized"))
     monkeypatch.setattr(alert, "load_state_file", lambda path=None: {})
     assert alert.check() == 0
-    assert "não configurado" in capsys.readouterr().out
+    assert "alert chat not configured" in capsys.readouterr().out
     assert not (tmp_path / "alert.json").exists()
 
 
@@ -457,7 +457,7 @@ def test_check_lock_conflict(monkeypatch, tmp_path, capsys):
         assert alert.check() == 1
         assert FakeBot.sent == []
         assert not state_path.exists()
-    assert "outro alert check em execução" in capsys.readouterr().err
+    assert "another alert check is running" in capsys.readouterr().err
     assert alert.check() == 0
     assert FakeBot.sent
     assert state_path.exists()
@@ -523,11 +523,11 @@ def test_check_auth_resume_command(monkeypatch, tmp_path, capsys):
     assert ResumeBot.offsets == [7]
     assert resumes == ["resume"]
     assert len(ResumeBot.sent) == 1
-    assert "worker retomado" in ResumeBot.sent[0][0]
+    assert "worker resumed" in ResumeBot.sent[0][0]
     assert ResumeBot.sent[0][1:] == (42, None)
     saved = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
-    assert "alerta enviado" not in capsys.readouterr().out
+    assert "alert sent" not in capsys.readouterr().out
 
 
 def test_check_auth_ignores_wrong_chat_old_or_other_text(monkeypatch, tmp_path):
@@ -550,7 +550,7 @@ def test_check_auth_ignores_wrong_chat_old_or_other_text(monkeypatch, tmp_path):
 
 
 def test_check_auth_resume_command_with_bot_suffix():
-    assert alert._resume_command("/resume@meu_bot") is True
+    assert alert._resume_command("/resume@my_bot") is True
     assert alert._resume_command("/resume") is True
     assert alert._resume_command("/start") is False
     assert alert._resume_command("") is False
@@ -574,11 +574,11 @@ def test_check_dry_run_skips_auth_polling(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         alert.service,
         "auth_paused",
-        lambda: (_ for _ in ()).throw(AssertionError("não deveria consultar auth")),
+        lambda: (_ for _ in ()).throw(AssertionError("should not query auth")),
     )
     assert alert.check(dry_run=True) == 0
     assert ResumeBot.offsets == []
-    assert "SEM AUTORIZAÇÃO" in capsys.readouterr().out
+    assert "UNAUTHORIZED" in capsys.readouterr().out
 
 
 def test_check_auth_validation_failure_replies_and_keeps_paused(monkeypatch, tmp_path):
@@ -592,7 +592,7 @@ def test_check_auth_validation_failure_replies_and_keeps_paused(monkeypatch, tmp
     assert alert.check() == 0
     assert resumes == []
     assert len(ResumeBot.sent) == 1
-    assert "ainda sem autorização" in ResumeBot.sent[0][0]
+    assert "still unauthorized" in ResumeBot.sent[0][0]
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 
@@ -623,7 +623,7 @@ def test_check_auth_manual_pause_during_polling_is_preserved(monkeypatch, tmp_pa
     assert session_calls == []
     assert resumes == []
     assert len(ResumeBot.sent) == 1
-    assert "pausa manual mantida" in ResumeBot.sent[0][0]
+    assert "manual pause kept" in ResumeBot.sent[0][0]
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 
@@ -652,7 +652,7 @@ def test_check_auth_manual_pause_during_validation_is_preserved(monkeypatch, tmp
     assert alert.check() == 0
     assert resumes == []
     assert len(ResumeBot.sent) == 1
-    assert "pausa manual mantida" in ResumeBot.sent[0][0]
+    assert "manual pause kept" in ResumeBot.sent[0][0]
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 
@@ -681,7 +681,7 @@ def test_check_auth_already_resumed_during_polling(monkeypatch, tmp_path):
     assert session_calls == []
     assert resumes == []
     assert len(ResumeBot.sent) == 1
-    assert "já foi retomado" in ResumeBot.sent[0][0]
+    assert "has already been resumed" in ResumeBot.sent[0][0]
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 
@@ -706,7 +706,7 @@ def test_check_auth_reply_failure_preserves_failed_update(
     )
     assert alert.check() == 0
     assert resumes == []
-    assert "resposta auth falhou" in capsys.readouterr().err
+    assert "auth reply failed" in capsys.readouterr().err
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 10
 
@@ -730,7 +730,7 @@ def test_check_auth_resumed_consumes_update_even_if_reply_fails(
     )
     assert alert.check() == 0
     assert resumes == ["resume"]
-    assert "resposta auth falhou" in capsys.readouterr().err
+    assert "auth reply failed" in capsys.readouterr().err
     saved = json.loads((tmp_path / "alert.json").read_text(encoding="utf-8"))
     assert saved["auth_offset"] == 11
 
@@ -748,7 +748,7 @@ def test_check_auth_get_updates_failure_does_not_break(monkeypatch, tmp_path, ca
     state_path = tmp_path / "alert.json"
     state_path.write_text(json.dumps({"auth_offset": 5}), encoding="utf-8")
     assert alert.check() == 0
-    assert "getUpdates auth falhou" in capsys.readouterr().err
+    assert "auth getUpdates failed" in capsys.readouterr().err
     assert json.loads(state_path.read_text(encoding="utf-8"))["auth_offset"] == 5
 
 

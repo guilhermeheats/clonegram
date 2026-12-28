@@ -12,13 +12,13 @@ class FakeBot:
     def delete_topic(self, thread):
         return {
             "ok": self.delete_ok,
-            "description": "delete falhou" if not self.delete_ok else "ok",
+            "description": "delete failed" if not self.delete_ok else "ok",
         }
 
     def create_topic(self, title):
         self.created.append(title)
         if not self.create_ok:
-            return {"ok": False, "description": "create falhou"}
+            return {"ok": False, "description": "create failed"}
         return {"ok": True, "result": {"message_thread_id": 99}}
 
 

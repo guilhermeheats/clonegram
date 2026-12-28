@@ -29,14 +29,14 @@ def media_size(media):
 
 
 def iter_messages(handle, chunk_size=1 << 20, keep=32):
-    """Gera os dicts de "messages" com buffer limitado (sem ler tudo)."""
+    """Yield "messages" dicts with a bounded buffer (without loading everything)."""
     buf = ""
     marker = '"messages"'
     index = -1
     while index == -1:
         part = handle.read(chunk_size)
         if not part:
-            raise ValueError('campo "messages" ausente')
+            raise ValueError('missing "messages" field')
         if len(buf) > keep:
             buf = buf[-keep:]
         buf += part
@@ -46,7 +46,7 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
     while start == -1:
         part = handle.read(chunk_size)
         if not part:
-            raise ValueError("array messages ausente")
+            raise ValueError("missing messages array")
         buf += part
         start = buf.find("[", index + len(marker))
 
@@ -65,7 +65,7 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
             pos += 1
         if pos >= len(buf):
             if eof:
-                raise ValueError("array messages não fechado")
+                raise ValueError("unclosed messages array")
             continue
         if buf[pos] == "]":
             pos += 1
@@ -76,16 +76,16 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
                     break
                 part = handle.read(chunk_size)
                 if not part:
-                    raise ValueError("objeto raiz não fechado")
+                    raise ValueError("unclosed root object")
                 buf = part
                 pos = 0
             if buf[pos] != "}":
-                raise ValueError("objeto raiz inválido")
+                raise ValueError("invalid root object")
             pos += 1
             while True:
                 while pos < len(buf):
                     if buf[pos] not in " \t\r\n":
-                        raise ValueError("conteúdo extra após objeto raiz")
+                        raise ValueError("extra content after root object")
                     pos += 1
                 part = handle.read(chunk_size)
                 if not part:
@@ -104,7 +104,7 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
                 eof = True
             continue
         if not isinstance(msg, dict) or "id" not in msg:
-            raise ValueError("mensagem inválida no export")
+            raise ValueError("invalid message in export")
         yield msg
         pos = end
         if pos > 4 * chunk_size:
@@ -113,15 +113,15 @@ def iter_messages(handle, chunk_size=1 << 20, keep=32):
 
 
 def scan(raw_path, titles, signatures_out=None, signature_fn=None):
-    """Lê o export raw e agrupa mensagens por tópico.
+    """Reads the raw export and groups messages by topic.
 
-    Retorna (topics, excluded_long, excluded_filler), onde topics é
-    {sid: [(message_id, size, grouped_id), ...]}. Se ``signatures_out`` for
-    fornecido, ``signature_fn`` também deve ser passado para coletar
-    assinaturas na mesma passada.
+    Returns (topics, excluded_long, excluded_filler), where topics is
+    {sid: [(message_id, size, grouped_id), ...]}. If ``signatures_out`` is
+    provided, ``signature_fn`` must also be passed to collect signatures in
+    the same pass.
     """
     if (signatures_out is None) != (signature_fn is None):
-        raise ValueError("signatures_out e signature_fn devem ser fornecidos juntos")
+        raise ValueError("signatures_out and signature_fn must be provided together")
     topics_map = {}
     excluded_long = []
     excluded_filler = []
@@ -173,7 +173,7 @@ def scan(raw_path, titles, signatures_out=None, signature_fn=None):
 
 
 def build_parts(topics_map, titles, peer_id, max_msgs=100, max_bytes=1 << 30):
-    """Monta as partes em memória, sem escrever arquivos."""
+    """Builds parts in memory without writing files."""
     parts = []
     payloads = []
     for sid in sorted(topics_map):
@@ -221,7 +221,7 @@ def write_built_parts(base, parts, payloads):
 
 
 def units_index(topics_map):
-    """Unidades compactas por tópico: [grouped, bytes, count]."""
+    """Compact units per topic: [grouped, bytes, count]."""
     topics = {}
     for sid, items in topics_map.items():
         if sid == 1:
@@ -259,7 +259,7 @@ def load_units_index(path, raw_path):
 
 
 def plan_from_units(topics, max_bytes):
-    """Plano de partes a partir do índice: {sid: [(bytes, count), ...]}."""
+    """Part plan from the index: {sid: [(bytes, count), ...]}."""
     plan = {}
     for sid, units in topics.items():
         plan[int(sid)] = pack_sizes([(unit[1], unit[2]) for unit in units], max_bytes)

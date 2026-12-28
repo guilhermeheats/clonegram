@@ -37,13 +37,13 @@ def test_parse_tdl_progress_uses_last_line():
 
 def test_parse_tdl_progress_invalid_or_empty():
     assert progress.parse_tdl_progress("") is None
-    assert progress.parse_tdl_progress("sem progresso\n") is None
+    assert progress.parse_tdl_progress("no progress\n") is None
     assert progress.parse_tdl_progress("\x1b[91mabc%\x1b[0m") is None
 
 
 def test_read_block_progress_reads_tail(tmp_path):
     path = tmp_path / "11697-21.log"
-    prefix = "antigo 10.0% [..]\n" * 200
+    prefix = "old 10.0% [..]\n" * 200
     path.write_text(prefix + ANSI_LINE + "\n", encoding="utf-8")
     assert len(prefix) > 512
     parsed = progress.read_block_progress(str(path), tail_bytes=512)
@@ -177,7 +177,7 @@ def test_read_block_progress_ignores_non_progress_done_text(tmp_path):
     progress.clear_cache()
     path = tmp_path / "11697-21.log"
     path.write_text(
-        "erro 99% done! no file\n" + _line(30.0) + _done_line(),
+        "error 99% done! no file\n" + _line(30.0) + _done_line(),
         encoding="utf-8",
     )
     parsed = progress.read_block_progress(str(path), total_items=2)

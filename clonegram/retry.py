@@ -36,18 +36,18 @@ def auth_failed_keys(state):
 
 
 def _print_keys(keys):
-    print(f"falhas por auth: {len(keys)}")
+    print(f"auth failures: {len(keys)}")
     for key in keys[:20]:
         print(f"  {key}")
     if len(keys) > 20:
-        print(f"  ... e mais {len(keys) - 20}")
+        print(f"  ... and {len(keys) - 20} more")
 
 
 def run(assume_yes=False, dry_run=False):
     state = load_state(paths.STATE)
     keys = auth_failed_keys(state)
     if not keys:
-        print("nada a resetar")
+        print("nothing to reset")
         return 0
 
     _print_keys(keys)
@@ -56,25 +56,25 @@ def run(assume_yes=False, dry_run=False):
 
     if not assume_yes:
         try:
-            answer = input(f"resetar tentativas de {len(keys)} parte(s)? [s/N] ")
+            answer = input(f"reset attempts for {len(keys)} part(s)? [y/N] ")
         except EOFError:
-            print("use -y para confirmar sem TTY", file=sys.stderr)
+            print("use -y to confirm without a TTY", file=sys.stderr)
             return 2
-        if answer.strip().lower() not in ("s", "sim", "y", "yes"):
-            print("cancelado")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("canceled")
             return 0
 
     was_paused = os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED)
     try:
-        print("pausando worker ao fim do bloco...")
+        print("pausing worker at the end of the block...")
         paused = service.pause_and_wait()
     except TimeoutError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         if not was_paused:
             service.resume()
         return 1
     except KeyboardInterrupt:
-        print("cancelado", file=sys.stderr)
+        print("canceled", file=sys.stderr)
         if not was_paused:
             service.resume()
         return 130
@@ -83,12 +83,12 @@ def run(assume_yes=False, dry_run=False):
         state = load_state(paths.STATE)
         keys = auth_failed_keys(state)
         if not keys:
-            print("nada a resetar")
+            print("nothing to reset")
             return 0
         for key in keys:
             state[key]["attempts"] = 0
         save_state(paths.STATE, state)
-        print(f"tentativas resetadas: {len(keys)}")
+        print(f"attempts reset: {len(keys)}")
         return 0
     finally:
         if paused and not was_paused:

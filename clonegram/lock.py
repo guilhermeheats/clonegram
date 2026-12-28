@@ -6,7 +6,7 @@ from . import paths
 
 
 class FileLock:
-    """Lock não bloqueante em arquivo arbitrário (False se ocupado/erro)."""
+    """Non-blocking lock on an arbitrary file (False if busy/error)."""
 
     def __init__(self, path):
         self.path = path
@@ -57,7 +57,7 @@ class WorkerLock:
         try:
             fcntl.flock(self._fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            print("erro: outro worker já está rodando (worker.lock)", flush=True)
+            print("error: another worker is already running (worker.lock)", flush=True)
             raise SystemExit(self.exit_code)
         return self
 

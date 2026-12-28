@@ -11,7 +11,7 @@ from clonegram import cli, install, service, systemd_units
 def test_install_rejects_invalid_unit_name(monkeypatch, capsys):
     for name in ("../x.service", "a/b.service", "-now.service", "x.txt", ""):
         assert install.run(dry_run=True, unit_name=name) == 2
-        assert "unit-name inválido" in capsys.readouterr().err
+        assert "invalid unit-name" in capsys.readouterr().err
 
 
 def test_deps_requires_only_tdl_and_python(monkeypatch):
@@ -172,8 +172,8 @@ def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, 
 
     assert install.run(dry_run=True) == 0
     captured = capsys.readouterr()
-    assert "[dry] criaria ~/.local/bin/clonegram" in captured.out
-    assert "~/.local/bin não está no PATH" in captured.err
+    assert "[dry] would create ~/.local/bin/clonegram" in captured.out
+    assert "~/.local/bin is not in PATH" in captured.err
     assert not (tmp_path / ".local").exists()
 
 
@@ -258,7 +258,7 @@ def test_install_package_mode_preserves_pipx_launcher(tmp_path, monkeypatch, cap
 
     assert install.run(alerts=False) == 0
     assert launcher.read_text(encoding="utf-8") == "#!/bin/sh\n# pipx launcher\n"
-    assert "console script do pacote" in capsys.readouterr().out
+    assert "using package console script" in capsys.readouterr().out
 
 
 def test_install_package_mode_dry_run_does_not_touch_launcher(
@@ -279,5 +279,5 @@ def test_install_package_mode_dry_run_does_not_touch_launcher(
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     assert install.run(dry_run=True) == 0
     out = capsys.readouterr().out
-    assert "wrapper local não criado; usando console script do pacote" in out
+    assert "local wrapper not created; using package console script" in out
     assert launcher.read_text(encoding="utf-8") == "sentinel"

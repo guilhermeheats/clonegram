@@ -49,7 +49,7 @@ def test_retry_auth_resets_only_auth_failures(tmp_path, monkeypatch, capsys):
     assert saved["1:002.json"]["attempts"] == 6
     assert saved["1:003.json"]["attempts"] == 1
     assert saved["1:004.json"]["attempts"] == 5
-    assert "tentativas resetadas: 1" in capsys.readouterr().out
+    assert "attempts reset: 1" in capsys.readouterr().out
 
 
 def test_retry_auth_dry_run_does_not_write_or_pause(tmp_path, monkeypatch):
@@ -112,7 +112,7 @@ def test_retry_auth_interrupt_clears_pending_pause(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
     assert retry.run(assume_yes=True) == 130
     assert calls == ["resume"]
-    assert "cancelado" in capsys.readouterr().err
+    assert "canceled" in capsys.readouterr().err
 
 
 def test_retry_auth_preserves_existing_pause_on_timeout(tmp_path, monkeypatch, capsys):
@@ -139,7 +139,7 @@ def test_retry_auth_preserves_existing_pause_on_timeout(tmp_path, monkeypatch, c
     )
     assert retry.run(assume_yes=True) == 130
     assert calls == []
-    assert "cancelado" in capsys.readouterr().err
+    assert "canceled" in capsys.readouterr().err
 
 
 def test_retry_auth_keeps_existing_pause(tmp_path, monkeypatch):
@@ -165,7 +165,7 @@ def test_retry_auth_without_auth_failures(tmp_path, monkeypatch, capsys):
 
     assert retry.run(assume_yes=True) == 0
     assert calls == []
-    assert "nada a resetar" in capsys.readouterr().out
+    assert "nothing to reset" in capsys.readouterr().out
 
 
 def test_retry_auth_user_declines(tmp_path, monkeypatch):
@@ -181,3 +181,45 @@ def test_retry_auth_user_declines(tmp_path, monkeypatch):
     assert calls == []
     saved = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved["1:001.json"]["attempts"] == 6
+
+
+def test_retry_auth_legacy_answers_are_rejected(tmp_path, monkeypatch, capsys):
+    for index, answer in enumerate(("s", "sim", "não", "nao")):
+        base = tmp_path / f"case-{index}"
+        base.mkdir()
+        state_path, logs = _setup(base, monkeypatch, {"1:001.json": _record(1, 1)})
+        (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+        calls = []
+        monkeypatch.setattr(
+            retry.service, "pause_and_wait", lambda: calls.append("pause") or False
+        )
+        monkeypatch.setattr("builtins.input", lambda _prompt, a=answer: a)
+
+        assert retry.run() == 0
+        assert calls == []
+        assert "canceled" in capsys.readouterr().out
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        assert saved["1:001.json"]["attempts"] == 6
+
+
+def test_retry_auth_prompt_accepts_yes(tmp_path, monkeypatch):
+    state_path, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
+    (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")
+    calls = []
+    prompts = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return "yes"
+
+    monkeypatch.setattr(
+        retry.service, "pause_and_wait", lambda: calls.append("pause") or True
+    )
+    monkeypatch.setattr(retry.service, "resume", lambda: calls.append("resume"))
+    monkeypatch.setattr("builtins.input", answer)
+
+    assert retry.run() == 0
+    assert calls == ["pause", "resume"]
+    assert prompts and "[y/N]" in prompts[0]
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["1:001.json"]["attempts"] == 0

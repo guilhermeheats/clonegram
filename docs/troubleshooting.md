@@ -1,30 +1,30 @@
 # Troubleshooting
 
-Comece sempre por:
+Always start with:
 
 ```bash
 ./clonegram.sh doctor
 ./clonegram.sh status
-./clonegram.sh status --json | jq .   # exit 1 quando parado
+./clonegram.sh status --json | jq .   # exit 1 when stopped
 ```
 
-## O worker não sobe
+## Worker does not start
 
 ```bash
 systemctl --user status clonegram.service --no-pager -n 30
 ```
 
-- `FileNotFoundError: tdl` → `~/.local/bin` fora do `PATH` do unit. Rode
-  `./clonegram.sh install` para regravar o unit.
-- `defina CLONEGRAM_DEST_ID` → env ausente/incompleto. Rode `install`.
-- `outro worker já está rodando (worker.lock)` → há outro worker. Pare com
-  `./clonegram.sh stop` antes de iniciar de novo.
-- Serviço em `activating (auto-restart)` → veja `journalctl --user -u clonegram`.
+- `FileNotFoundError: tdl` → `~/.local/bin` outside the unit's `PATH`. Run
+  `./clonegram.sh install` to rewrite the unit.
+- `error: set CLONEGRAM_DEST_ID` → missing/incomplete env. Run `install`.
+- `error: another worker is already running (worker.lock)` → there is another worker. Stop with
+  `./clonegram.sh stop` before starting again.
+- Service in `activating (auto-restart)` → see `journalctl --user -u clonegram`.
 
 ## "Current database is used by another process"
 
-O bolt do tdl (`~/.tdl/data`) é exclusivo. Pare o worker antes de rodar qualquer
-comando tdl manual:
+The tdl bolt (`~/.tdl/data`) is exclusive. Stop the worker before running any
+manual tdl command:
 
 ```bash
 ./clonegram.sh stop
@@ -32,98 +32,97 @@ tdl chat ls
 ./clonegram.sh start
 ```
 
-## tdl não autenticado
+## tdl not authenticated
 
 ```bash
-./clonegram.sh login          # escolhe QR (padrão), código ou desktop; valida e retoma
-# ou:
-tdl login -T qr               # login direto
+./clonegram.sh login          # choose QR (default), code or desktop; validates and resumes
+# or:
+tdl login -T qr               # direct login
 ```
 
-Se a sessão corrompeu após queda de energia, refaça o login (`tdl login -T qr`).
-Se o worker pausou por perda de auth, o marcador `auth-paused` é gravado e o
-worker pode ser retomado de três formas:
+If the session was corrupted after a power outage, log in again (`tdl login -T qr`).
+If the worker paused due to loss of auth, the `auth-paused` marker is written and the
+worker can be resumed in three ways:
 
-- `./clonegram.sh login` (recomendado; retoma na hora após validar `tdl chat ls`, normalmente ~1 min, timeout 2 min);
-- `tdl login -T qr` seguido de `/resume` no chat `CLONEGRAM_ALERT_CHAT_ID`
-  (o `alert check` valida com `tdl chat ls` e retoma em até ~7 min: 5 min do
-  timer + até 2 min de validação);
-- `./clonegram.sh resume` manualmente.
+- `./clonegram.sh login` (recommended; resumes immediately after validating `tdl chat ls`, usually ~1 min, timeout 2 min);
+- `tdl login -T qr` followed by `/resume` in the chat `CLONEGRAM_ALERT_CHAT_ID`
+  (`alert check` validates with `tdl chat ls` and resumes in up to ~7 min: 5 min from the
+  timer + up to 2 min of validation);
+- `./clonegram.sh resume` manually.
 
-Pausa manual (sem `auth-paused`) não é retomada automaticamente. O
-`Restart=on-failure` cobre falhas com exit ≠ 0 (exceto 75), não a pausa
-intencional por auth.
+Manual pause (without `auth-paused`) is not resumed automatically. `Restart=on-failure`
+covers failures with exit ≠ 0 (except 75), not intentional pause due to auth.
 
-## Erros por mensagem no log
+## Per-message errors in the log
 
-| Erro | Causa | Ação |
+| Error | Cause | Action |
 |---|---|---|
-| `MESSAGE_EMPTY` | texto vazio/só invisíveis | ignorado (espaçadores) |
-| `MEDIA_CAPTION_TOO_LONG` | legenda > 1024 (não-premium) | 61 mensagens ficaram fora; tratar com reset/repair |
-| `CHAT_WRITE_FORBIDDEN` | conta sem permissão no destino | admin no grupo |
-| `FLOOD_WAIT_X` | limite do Telegram | automático; aumente `--delay` se persistir |
-| `FILE_REFERENCE_EXPIRED` | referência antiga | retry do bloco resolve |
-| `TOPIC_ID_INVALID` | thread errado | `./clonegram.sh reset-topic <sid>` |
+| `MESSAGE_EMPTY` | empty text/only invisible characters | ignored (spacers) |
+| `MEDIA_CAPTION_TOO_LONG` | caption > 1024 (non-premium) | 61 messages were left out; handle with reset/repair |
+| `CHAT_WRITE_FORBIDDEN` | account without permission on destination | admin in the group |
+| `FLOOD_WAIT_X` | Telegram limit | automatic; increase `--delay` if it persists |
+| `FILE_REFERENCE_EXPIRED` | old reference | block retry resolves it |
+| `TOPIC_ID_INVALID` | wrong thread | `./clonegram.sh reset-topic <sid>` |
 
-## Blocos faltando ou duplicados
+## Missing or duplicate blocks
 
 ```bash
 ./clonegram.sh verify-topic <sid>
 ```
 
-- `faltando=0 extra=0` → íntegro.
-- `faltando=N` → `./clonegram.sh repair-topic <sid> -y`.
-- `blocos_pendentes=N` → o tópico ainda não terminou; espere.
-- `extra=N` → `repair-topic` lista os IDs e **não apaga** por padrão. Use
-  `--force-extras` só se tiver certeza de que são mensagens do clone; extras
-  podem ser respostas de usuários.
+- `missing=0 extra=0` → intact.
+- `missing=N` → `./clonegram.sh repair-topic <sid> -y`.
+- `pending_blocks=N` → the topic has not finished yet; wait.
+- `extra=N` → `repair-topic` lists the IDs and **does not delete** by default. Use
+  `--force-extras` only if you are sure they are clone messages; extras
+  may be user replies.
 
-## Queda de energia
+## Power outage
 
-- O systemd reinicia no boot (linger + `Restart=on-failure`; conclusão limpa
-  não reinicia).
-- O bloco em andamento é refeito; pode duplicar até o tamanho do bloco.
-- Rode `verify-topic`/`repair-topic` no tópico afetado.
-- O estado é atômico; não deve corromper.
+- systemd restarts on boot (linger + `Restart=on-failure`; clean completion
+  does not restart).
+- The block in progress is redone; it can duplicate up to the block size.
+- Run `verify-topic`/`repair-topic` on the affected topic.
+- State is atomic; it should not corrupt.
 
-## Stop e desligamento
+## Stop and shutdown
 
-`./clonegram.sh stop` encerra rápido: o worker cancela o processo `tdl` ativo
-(com até `CLONEGRAM_STOP_GRACE`, default 15s, antes de `SIGKILL`) e sai sem
-marcar o bloco como `failed`; o bloco permanece pendente e é refeito no
-próximo start. O unit usa `TimeoutStopSec=120`, então o desligamento não espera
-o bloco atual terminar.
+`./clonegram.sh stop` stops quickly: the worker cancels the active `tdl` process
+(with up to `CLONEGRAM_STOP_GRACE`, default 15s, before `SIGKILL`) and exits without
+marking the block as `failed`; the block remains pending and is redone on the
+next start. The unit uses `TimeoutStopSec=120`, so shutdown does not wait for
+the current block to finish.
 
-Para aguardar o fim do bloco atual antes de parar, use `pause --wait` e depois
-`stop`. Para inspecionar o estado sem parar, use `pause` (assíncrono).
-`pause --wait` aguarda até `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min.
+To wait for the current block to finish before stopping, use `pause --wait` and then
+`stop`. To inspect state without stopping, use `pause` (async).
+`pause --wait` waits up to `CLONEGRAM_PART_TIMEOUT` (default 3h) + 5 min.
 
-Se o desligamento ainda demorar, verifique no journal se `clonegram.service`
-ficou em `Stopping` e confira se os processos `clonegram`/`tdl` responderam ao
+If shutdown still takes long, check the journal to see if `clonegram.service`
+stayed in `Stopping` and confirm whether the `clonegram`/`tdl` processes responded to
 `SIGTERM` (`systemctl --user status clonegram.service`).
 
-## Disco / RAM
+## Disk / RAM
 
-- `doctor` mostra disco, `/dev/shm` e RAM.
-- O worker usa RAM no modo `auto` quando o maior arquivo do bloco cabe em
-  `CLONEGRAM_TMP_RAM_MAX` (default 1 GiB), há pelo menos `max_bytes + 1,5 GiB`
-  de RAM disponível e espaço em `/dev/shm`; senão usa `CLONEGRAM_TMP_DISK`.
-- Em blocos grandes no disco, o arquivo temporário e o page cache aparecem em
-  `MemoryCurrent`/`memory.stat` do cgroup; para aliviar o SSD do sistema, aponte
-  `CLONEGRAM_TMP_DISK` para outro disco (ex.:
-  `/mnt/repositorio_secundario/clonegram-tmp`).
-- Em container, `/dev/shm` padrão é 64 MB; monte `--tmpfs /dev/shm:size=512m` e
-  ajuste `CLONEGRAM_TMP_RAM_MAX` ao tamanho montado (ex.: `480MiB`, deixando a
-  margem de 32 MiB).
+- `doctor` shows disk, `/dev/shm` and RAM.
+- The worker uses RAM in `auto` mode when the largest file in the block fits in
+  `CLONEGRAM_TMP_RAM_MAX` (default 1 GiB), there is at least `max_bytes + 1.5 GiB`
+  of available RAM and space in `/dev/shm`; otherwise it uses `CLONEGRAM_TMP_DISK`.
+- For large blocks on disk, the temporary file and page cache show up in
+  `MemoryCurrent`/`memory.stat` of the cgroup; to spare the system SSD, point
+  `CLONEGRAM_TMP_DISK` to another disk (e.g.:
+  `/mnt/secondary_repository/clonegram-tmp`).
+- In a container, default `/dev/shm` is 64 MB; mount `--tmpfs /dev/shm:size=512m` and
+  adjust `CLONEGRAM_TMP_RAM_MAX` to the mounted size (e.g.: `480MiB`, leaving the
+  32 MiB margin).
 
-## Reset de um tópico
+## Topic reset
 
 ```bash
 ./clonegram.sh reset-topic <sid> -y
 ```
 
-Apaga e recria o tópico e refaz todos os blocos. Use quando o estrago for grande
-demais para o repair.
+Deletes and recreates the topic and redoes all blocks. Use when the damage is too
+large for repair.
 
 ## Deep-verify
 
@@ -131,8 +130,8 @@ demais para o repair.
 ./clonegram.sh deep-verify <sid> --max-mb 100 --limit 5 -y
 ```
 
-Baixa origem e destino e compara SHA-256. Custa 2x o tamanho dos arquivos
-analisados. Relatório em `deep-verify-<sid>.json`.
+Downloads source and destination and compares SHA-256. Costs 2x the size of the
+analyzed files. Report in `deep-verify-<sid>.json`.
 
 ## Logs
 
@@ -145,17 +144,17 @@ journalctl --user -u clonegram.service -f   # systemd
 docker logs -f clonegram                    # container
 ```
 
-`logs` remove ANSI/CR só na exibição (o arquivo original fica intacto) e usa o
-`forward-logs/*.log` mais recente se `forward-run.log` não existir.
+`logs` strips ANSI/CR only on display (the original file stays intact) and uses the
+most recent `forward-logs/*.log` if `forward-run.log` does not exist.
 
-## Status pausado
+## Paused status
 
-`status --json` expõe `paused`. O serviço systemd continua `active` durante a
-pausa; use `paused`/`pause` para saber se o worker está parado no bloco.
+`status --json` exposes `paused`. The systemd service stays `active` during
+pause; use `paused`/`pause` to know whether the worker is paused at the block.
 
-## Reset com falha de delete
+## Reset with delete failure
 
-`reset-topic` aborta se o delete falhar. Use `--force` somente se aceitar
-recriar mesmo com o tópico antigo possivelmente presente. Se o create falhar
-após um delete, o mapping/estado do sid é removido; rode `bootstrap` para
-recriar e reprocessar.
+`reset-topic` aborts if the delete fails. Use `--force` only if you accept
+recreating even with the old topic possibly present. If create fails
+after a delete, the sid's mapping/state is removed; run `bootstrap` to
+recreate and reprocess.

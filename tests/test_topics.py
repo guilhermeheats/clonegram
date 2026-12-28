@@ -38,6 +38,6 @@ def test_create(tmp_path):
     state, failures = create(bot, manifest, str(tmp_path / "dest.json"), delay=0)
     assert state["10"]["thread_id"] == 11
     assert state["11"]["thread_id"] == 12
-    assert state["11"]["title"] == "Tópico 2"
-    assert bot.calls == ["A", "Tópico 2"]
+    assert state["11"]["title"] == "Topic 2"
+    assert bot.calls == ["A", "Topic 2"]
     assert failures == []

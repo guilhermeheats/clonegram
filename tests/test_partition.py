@@ -21,7 +21,7 @@ from clonegram.signatures import signature
 
 def test_is_filler():
     assert is_filler("\u3164\u200b")
-    assert not is_filler("oi")
+    assert not is_filler("hi")
 
 
 def test_media_size_photo_uses_largest_size():

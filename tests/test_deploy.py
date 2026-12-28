@@ -70,7 +70,7 @@ def test_deploy_container_requires_repo_dockerfile(tmp_path, monkeypatch, capsys
     ran = []
     monkeypatch.setattr(deploy, "_run", lambda cmd, dry: ran.append(cmd) or 0)
     assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
-    assert "checkout do repositório" in capsys.readouterr().out
+    assert "repository checkout" in capsys.readouterr().out
     assert ran == []
 
 
@@ -102,3 +102,47 @@ def test_deploy_stop_failure_aborts(tmp_path, monkeypatch):
     assert deploy.run(runtime="docker", tmp_mode="disk", yes=True) == 1
     assert calls["stop"] == 1
     assert len(ran) == 1 and ran[0][1] == "build"
+
+
+def test_deploy_confirmation_accepts_only_english_yes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(deploy.config, "load_env_file", lambda: None)
+    answers = {
+        "y": True,
+        "yes": True,
+        "Y": True,
+        "YES": True,
+        "n": False,
+        "no": False,
+        "N": False,
+        "NO": False,
+        "s": False,
+        "sim": False,
+        "não": False,
+        "nao": False,
+        "": False,
+    }
+    prompts = []
+    current = [""]
+
+    def fake_input(prompt):
+        prompts.append(prompt)
+        return current[0]
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    for answer, accepted in answers.items():
+        current[0] = answer
+        calls = _wire(monkeypatch, tmp_path)
+        ran = []
+        monkeypatch.setattr(
+            deploy, "_run", lambda cmd, dry, ran=ran: ran.append(cmd) or 0
+        )
+        assert deploy.run(runtime="docker", tmp_mode="disk", yes=False) == 0
+        if accepted:
+            assert calls == {"stop": 1, "start": 0}
+            assert len(ran) == 2
+        else:
+            assert calls == {"stop": 0, "start": 0}
+            assert len(ran) == 1
+        capsys.readouterr()
+    assert prompts
+    assert all(prompt.endswith("[y/N] ") for prompt in prompts)

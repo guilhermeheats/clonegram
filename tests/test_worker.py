@@ -117,7 +117,7 @@ def test_worker_marks_complete_state(tmp_path):
     env, _ = setup(tmp_path)
     res = run(env)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "clone concluído" in res.stdout
+    assert "clone complete" in res.stdout
     saved = json.loads((tmp_path / "worker-state.json").read_text())
     assert saved["state"] == "complete"
     manifest = tmp_path / "parts2-manifest.json"
@@ -130,7 +130,7 @@ def test_worker_marks_failed_exhausted_state(tmp_path):
     env["CLONEGRAM_RETRY_SLEEP"] = "1"
     res = run(env, timeout=15)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "tentativas esgotadas" in res.stdout
+    assert "exhausted attempts" in res.stdout
     saved = json.loads((tmp_path / "worker-state.json").read_text())
     assert saved["state"] == "failed_exhausted"
     manifest = tmp_path / "parts2-manifest.json"
@@ -150,7 +150,7 @@ def test_worker_auth_error_pauses_without_state(tmp_path):
     )
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "auth perdida" in res.stdout
+    assert "auth lost" in res.stdout
     assert "clonegram login" in res.stdout
     assert (tmp_path / "pause").exists()
     auth_marker = json.loads((tmp_path / "auth-paused").read_text(encoding="utf-8"))
@@ -189,7 +189,7 @@ def test_worker_invalid_tuning_uses_default(tmp_path):
     env["CLONEGRAM_TDL_THREADS"] = "99"
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "aviso: tuning" in (res.stdout + res.stderr)
+    assert "warning: tuning" in (res.stdout + res.stderr)
     assert "--threads 16" in marker.read_text()
     state = json.loads((tmp_path / "forward-state.json").read_text())
     assert state["100:001.json"]["tune"] == "16/16/200ms/2"
@@ -345,7 +345,7 @@ def test_worker_dry_run_stop_is_clean(tmp_path):
     proc.send_signal(signal.SIGTERM)
     out, _ = proc.communicate(timeout=10)
     assert proc.returncode == 0, out
-    assert "dry-run interrompido" in out
+    assert "dry-run interrupted" in out
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
 
 
@@ -362,10 +362,10 @@ def test_worker_marks_failed_when_tdl_missing(tmp_path):
 
 def test_worker_corrupt_state_fails_cleanly(tmp_path):
     env, _ = setup(tmp_path)
-    (tmp_path / "forward-state.json").write_text("{invalido", encoding="utf-8")
+    (tmp_path / "forward-state.json").write_text("{invalid", encoding="utf-8")
     res = run(env, "--once")
     assert res.returncode == 1
-    assert "JSON inválido" in (res.stdout + res.stderr)
+    assert "invalid JSON" in (res.stdout + res.stderr)
 
 
 def test_worker_fails_with_missing_thread(tmp_path):
@@ -373,7 +373,7 @@ def test_worker_fails_with_missing_thread(tmp_path):
     (tmp_path / "dest-topics.json").write_text("{}", encoding="utf-8")
     res = run(env, "--once")
     assert res.returncode == 1
-    assert "sem thread" in res.stdout
+    assert "without thread" in res.stdout
 
 
 def test_worker_retries_failed_part_within_pass(tmp_path):
@@ -498,7 +498,7 @@ def test_worker_stop_cancels_active_block_without_state(tmp_path):
     elapsed = time.monotonic() - started
     assert proc.returncode == 0, out
     assert elapsed < 5, out
-    assert "interrompido" in out
+    assert "block interrupted" in out
     assert json.loads((tmp_path / "forward-state.json").read_text()) == initial
     assert not (tmp_path / "worker-state.json").exists()
 
@@ -551,7 +551,7 @@ def test_worker_reloads_manifest_after_pause(tmp_path):
     pause.unlink()
     out, _ = proc.communicate(timeout=10)
     assert proc.returncode == 0, out
-    assert "manifesto recarregado" in out
+    assert "manifest reloaded" in out
     calls = marker.read_text()
     assert "002.json" in calls
     assert "001.json" not in calls
@@ -621,8 +621,8 @@ def test_worker_reloads_manifest_changed_mid_pass(tmp_path):
     env["CLONEGRAM_TEST_NEXT_MANIFEST"] = str(next_manifest)
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "manifesto alterado" in res.stdout
-    assert "manifesto recarregado" in res.stdout
+    assert "manifest changed" in res.stdout
+    assert "manifest reloaded" in res.stdout
     calls = marker.read_text()
     assert "001.json" in calls
     assert "003.json" in calls
@@ -674,8 +674,8 @@ def test_worker_reloads_manifest_changed_on_last_block_once(tmp_path):
     env["CLONEGRAM_TEST_NEXT_MANIFEST"] = str(next_manifest)
     res = run(env, "--once")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "manifesto alterado" in res.stdout
-    assert "manifesto recarregado" in res.stdout
+    assert "manifest changed" in res.stdout
+    assert "manifest reloaded" in res.stdout
     calls = marker.read_text()
     assert "001.json" in calls
     assert "002.json" in calls
@@ -725,18 +725,18 @@ def test_worker_auth_pause_wins_over_manifest_reload_once(tmp_path):
     env["CLONEGRAM_TEST_NEXT_MANIFEST"] = str(next_manifest)
     res = run(env, "--once", timeout=10)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "auth perdida" in res.stdout
+    assert "auth lost" in res.stdout
     assert (tmp_path / "pause").exists()
     assert json.loads((tmp_path / "forward-state.json").read_text()) == {}
-    assert "manifesto recarregado" not in res.stdout
+    assert "manifest reloaded" not in res.stdout
 
 
 def test_worker_dry_run_fails_when_tdl_fails(tmp_path):
     env, _ = setup(tmp_path, body="exit 3")
     res = run(env, "--dry-run")
     assert res.returncode == 3, res.stdout + res.stderr
-    assert "dry-run: tdl falhou (exit=3)" in res.stdout
-    assert "dry-run concluído" not in res.stdout
+    assert "dry-run: tdl failed (exit=3)" in res.stdout
+    assert "dry-run complete" not in res.stdout
 
 
 def test_worker_dry_run_timeout(tmp_path):
@@ -745,7 +745,7 @@ def test_worker_dry_run_timeout(tmp_path):
     res = run(env, "--dry-run")
     assert res.returncode == 124, res.stdout + res.stderr
     assert "dry-run: tdl timeout" in res.stdout
-    assert "dry-run concluído" not in res.stdout
+    assert "dry-run complete" not in res.stdout
 
 
 def test_worker_lock_conflict(tmp_path):
@@ -801,7 +801,7 @@ def test_worker_missing_manifest_preserves_state(tmp_path):
     (tmp_path / "parts2-manifest.json").unlink()
     res = run(env, "--once")
     assert res.returncode == 1
-    assert "ausente" in res.stdout
+    assert "missing" in res.stdout
     saved = json.loads((tmp_path / "worker-state.json").read_text())
     assert saved == {"state": "complete", "manifest": [1, 2, 3]}
 

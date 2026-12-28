@@ -21,17 +21,17 @@ RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)\s*$")
 
 
 def parse_size(text):
-    """Converte '2GiB', '2G', '512MiB' em bytes (G = GiB, binário)."""
+    """Convert '2GiB', '2G', '512MiB' to bytes (G = GiB, binary)."""
     match = RE.match(str(text or ""))
     if not match:
-        raise ValueError(f"tamanho inválido: {text!r}")
+        raise ValueError(f"invalid size: {text!r}")
     number = float(match.group(1).replace(",", "."))
     unit = match.group(2).lower()
     if unit not in FACTORS:
-        raise ValueError(f"unidade inválida: {match.group(2)!r}")
+        raise ValueError(f"invalid unit: {match.group(2)!r}")
     value = int(round(number * FACTORS[unit]))
     if value <= 0:
-        raise ValueError("tamanho deve ser > 0")
+        raise ValueError("size must be > 0")
     return value
 
 

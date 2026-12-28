@@ -146,7 +146,7 @@ def request_auth_pause():
 
 
 def auth_paused():
-    """Retorna {pid, ts} quando a pausa atual é por auth perdida."""
+    """Return {pid, ts} when the current pause is due to lost auth."""
     try:
         with open(paths.AUTH_PAUSED, encoding="utf-8") as f:
             data = json.load(f)
@@ -176,7 +176,7 @@ def auth_paused():
 
 
 def request_restart():
-    """Agenda restart sem bloquear. None quando a unit não existe."""
+    """Schedule a non-blocking restart. None when the unit does not exist."""
     if not systemd_installed():
         return None
     r = _run(["systemctl", "--user", "--no-block", "restart", UNIT])
@@ -184,7 +184,7 @@ def request_restart():
 
 
 def is_enabled():
-    """Estado de boot: enabled, disabled, masked, static, not-found..."""
+    """Boot state: enabled, disabled, masked, static, not-found..."""
     r = _run(["systemctl", "--user", "is-enabled", UNIT])
     if not r:
         return "unknown"
@@ -210,23 +210,23 @@ def linger_enabled():
 def enable(now=False):
     if not systemd_installed():
         print(
-            "erro: unit systemd não instalada; use clonegram install",
+            "error: systemd unit not installed; use clonegram install",
             file=sys.stderr,
         )
         return 1
     state = is_enabled()
     if state.startswith("enabled"):
-        print("já habilitado no boot")
+        print("already enabled at boot")
     else:
         r = _run(["systemctl", "--user", "enable", UNIT])
         if not r or r.returncode != 0:
-            detail = (r.stderr or r.stdout).strip() if r else "systemctl falhou"
-            print(f"erro: enable: {detail}", file=sys.stderr)
+            detail = (r.stderr or r.stdout).strip() if r else "systemctl failed"
+            print(f"error: enable: {detail}", file=sys.stderr)
             return 1
-        print("habilitado no boot")
+        print("enabled at boot")
     if linger_enabled() is False:
         print(
-            "aviso: linger desabilitado; o serviço só sobe após login",
+            "warning: linger disabled; the service only starts after login",
             file=sys.stderr,
         )
     if now:
@@ -237,24 +237,24 @@ def enable(now=False):
 def disable(now=False):
     if not systemd_installed():
         print(
-            "erro: unit systemd não instalada; use clonegram install", file=sys.stderr
+            "error: systemd unit not installed; use clonegram install", file=sys.stderr
         )
         return 1
     state = is_enabled()
     if state in ("disabled", "not-found"):
-        print("já desabilitado no boot")
+        print("already disabled at boot")
     else:
         r = _run(["systemctl", "--user", "disable", UNIT])
         if not r or r.returncode != 0:
-            detail = (r.stderr or r.stdout).strip() if r else "systemctl falhou"
-            print(f"erro: disable: {detail}", file=sys.stderr)
+            detail = (r.stderr or r.stdout).strip() if r else "systemctl failed"
+            print(f"error: disable: {detail}", file=sys.stderr)
             return 1
-        print("desabilitado no boot")
+        print("disabled at boot")
     if now:
         rc = stop()
         if rc != 0:
             print(
-                "aviso: desabilitado, mas o serviço não parou",
+                "warning: disabled, but the service did not stop",
                 file=sys.stderr,
             )
         return rc
@@ -273,13 +273,13 @@ def service_state():
 
 
 BOOT_LABELS = {
-    "enabled": "habilitado",
-    "enabled-runtime": "habilitado (runtime)",
-    "disabled": "desabilitado",
-    "masked": "mascarado",
-    "masked-runtime": "mascarado (runtime)",
-    "static": "estático",
-    "not-found": "não encontrado",
+    "enabled": "enabled",
+    "enabled-runtime": "enabled (runtime)",
+    "disabled": "disabled",
+    "masked": "masked",
+    "masked-runtime": "masked (runtime)",
+    "static": "static",
+    "not-found": "not found",
     "unknown": "?",
 }
 
@@ -328,7 +328,7 @@ def pause_timeout():
 
 
 def pause_and_wait(timeout=None):
-    """Pausa ao fim do bloco; devolve True se estava rodando."""
+    """Pause at the end of the block; return True if the worker was running."""
     if timeout is None:
         timeout = pause_timeout()
     if not running():
@@ -355,27 +355,29 @@ def pause_and_wait(timeout=None):
         ):
             return True
         time.sleep(2)
-    raise TimeoutError("timeout aguardando a pausa")
+    raise TimeoutError("timeout waiting for pause")
 
 
 def start():
     if not systemd_installed():
         print(
-            "erro: unit systemd não instalada; use clonegram install",
+            "error: systemd unit not installed; use clonegram install",
             file=sys.stderr,
         )
         return 1
     if systemd_active():
         return 0
     if tdl_running():
-        print("erro: já existe um tdl ativo; pare antes de iniciar", file=sys.stderr)
+        print(
+            "error: a tdl is already running; stop it before starting", file=sys.stderr
+        )
         return 1
     r = _run(["systemctl", "--user", "start", UNIT])
     if not r or r.returncode != 0:
         return 1
     time.sleep(1)
     if not systemd_active():
-        print("erro: serviço não ficou ativo após start", file=sys.stderr)
+        print("error: service did not become active after start", file=sys.stderr)
         return 1
     return 0
 

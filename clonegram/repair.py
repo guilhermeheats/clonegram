@@ -28,29 +28,29 @@ def run(sid, assume_yes=False, force_extras=False):
     dest = config.require("CLONEGRAM_DEST_ID", config.dest_id())
     data = verify.collect(sid)
     if data["pending"]:
-        print(f"blocos_pendentes={data['pending']}")
+        print(f"pending_blocks={data['pending']}")
         return 3
 
     missing, extra = data["missing"], data["extra"]
     print(
-        f"esperado={len(data['expected'])} encontrado={len(data['found'])} "
-        f"faltando={len(missing)} extra={len(extra)}"
+        f"expected={len(data['expected'])} found={len(data['found'])} "
+        f"missing={len(missing)} extra={len(extra)}"
     )
     if not missing and not extra:
-        print("nada a reparar")
+        print("nothing to repair")
         return 0
 
     if extra:
-        print("extras (não serão apagadas sem --force-extras):")
+        print("extras (will not be deleted without --force-extras):")
         for did in extra[:20]:
             print(f"  id={did}")
         if len(extra) > 20:
-            print(f"  ... e mais {len(extra) - 20}")
+            print(f"  ... and {len(extra) - 20} more")
 
     if not assume_yes and missing:
-        answer = input(f"reenviar {len(missing)} faltante(s)? [s/N] ")
-        if answer.strip().lower() not in ("s", "sim", "y", "yes"):
-            print("cancelado")
+        answer = input(f"resend {len(missing)} missing item(s)? [y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("canceled")
             return 0
 
     if extra and force_extras:
@@ -62,10 +62,10 @@ def run(sid, assume_yes=False, force_extras=False):
             if resp.get("ok"):
                 deleted += len(chunk)
             else:
-                print(f"erro delete: {resp.get('description')}")
-        print(f"apagadas={deleted}/{len(extra)}")
+                print(f"error: delete failed: {resp.get('description')}")
+        print(f"deleted={deleted}/{len(extra)}")
     elif extra:
-        print("extras mantidas; use --force-extras para apagar")
+        print("extras kept; use --force-extras to delete")
 
     if missing:
         env = dict(os.environ, TMPDIR=paths.TMP_DISK)
@@ -92,7 +92,7 @@ def run(sid, assume_yes=False, force_extras=False):
             else:
                 failed += len(chunk)
             os.remove(path)
-        print(f"reenviadas={sent}/{len(missing)} falhas={failed}")
+        print(f"resent={sent}/{len(missing)} failures={failed}")
 
-    print("reconferindo...")
+    print("rechecking...")
     return verify.report(verify.collect(sid))

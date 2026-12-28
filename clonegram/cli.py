@@ -102,9 +102,9 @@ def _load_manifest(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"erro: JSON inválido em {path}: {exc}") from exc
+        raise SystemExit(f"error: invalid JSON in {path}: {exc}") from exc
     except OSError as exc:
-        raise SystemExit(f"erro: não foi possível ler {path}: {exc}") from exc
+        raise SystemExit(f"error: could not read {path}: {exc}") from exc
 
 
 def _cached_manifest(path):
@@ -203,37 +203,37 @@ def collect_status():
         state = _cached_state(paths.STATE)
     except (SystemExit, OSError, ValueError) as exc:
         state = {}
-        state_error = str(exc) or "estado inválido"
-        if state_error.startswith("erro: "):
-            state_error = state_error[len("erro: ") :]
+        state_error = str(exc) or "invalid state"
+        if state_error.startswith("error: "):
+            state_error = state_error[len("error: ") :]
     if not isinstance(state, dict):
         state = {}
         if not state_error:
-            state_error = "estado inválido (esperado objeto)"
+            state_error = "invalid state (expected object)"
     elif not all(isinstance(rec, dict) for rec in state.values()):
         state = {}
         if not state_error:
-            state_error = "estado inválido (registros devem ser objetos)"
+            state_error = "invalid state (records must be objects)"
     elif not _valid_state_records(state):
         state = {}
         if not state_error:
-            state_error = "estado inválido (campos com tipo inválido)"
+            state_error = "invalid state (fields with invalid type)"
     manifest_error = ""
     try:
         manifest = _cached_manifest(paths.MANIFEST)
     except (SystemExit, OSError, ValueError) as exc:
         manifest = []
-        manifest_error = str(exc) or "manifesto inválido"
-        if manifest_error.startswith("erro: "):
-            manifest_error = manifest_error[len("erro: ") :]
+        manifest_error = str(exc) or "invalid manifest"
+        if manifest_error.startswith("error: "):
+            manifest_error = manifest_error[len("error: ") :]
     if not isinstance(manifest, list):
         manifest = []
         if not manifest_error:
-            manifest_error = "manifesto inválido (esperado lista)"
+            manifest_error = "invalid manifest (expected list)"
     elif not all(_valid_manifest_part(part) for part in manifest):
         manifest = []
         if not manifest_error:
-            manifest_error = "manifesto inválido (itens devem ter sid/name)"
+            manifest_error = "invalid manifest (items must have sid/name)"
     worker_state = valid_worker_state(
         _cached_json(paths.WORKER_STATE, {}),
         paths.MANIFEST,
@@ -363,22 +363,22 @@ def cmd_status(args):
         if st.get("error"):
             return 1
     elif st.get("error"):
-        print(f"erro: {st['error']}", file=sys.stderr)
+        print(f"error: {st['error']}", file=sys.stderr)
         return 1
     else:
         if st["running"]:
-            extra = f", há {st['uptime']}" if st["uptime"] else ""
-            state = "PAUSADO" if st["paused"] else "RODANDO"
+            extra = f", up {st['uptime']}" if st["uptime"] else ""
+            state = "PAUSED" if st["paused"] else "RUNNING"
             print(f"worker:   {state} ({st['manager']}{extra})")
         else:
-            print("worker:   PARADO")
+            print("worker:   STOPPED")
         if st["sid"] is not None:
             tmp = f" (temp: {st['tmp']})" if st["tmp"] else ""
-            print(f"parte:    sid {st['sid']} parte {st['part']}{tmp}")
+            print(f"part:     sid {st['sid']} part {st['part']}{tmp}")
         if st.get("block_percent") is not None:
             overall = st.get("block_overall_percent")
             bar_pct = overall if overall is not None else st["block_percent"]
-            line = f"bloco:    {progress.bar(bar_pct)} {bar_pct:5.1f}%"
+            line = f"block:    {progress.bar(bar_pct)} {bar_pct:5.1f}%"
             if st.get("block_current_item") and st.get("block_items_total"):
                 line += f" · item {st['block_current_item']}/{st['block_items_total']}"
             if st.get("block_eta"):
@@ -387,14 +387,14 @@ def cmd_status(args):
                 line += f" · {st['block_speed']}"
             print(line)
         print(
-            f"progresso: {st['done_parts']}/{st['total_parts']} partes "
+            f"progress: {st['done_parts']}/{st['total_parts']} parts "
             f"({st['percent']:.2f}%) | "
             f"{st['done_bytes'] / 1024**3:.2f} GiB / "
             f"{st['total_bytes'] / 1024**4:.2f} TiB"
         )
-        print(f"falhas:   {st['failed_parts']} partes")
+        print(f"failures: {st['failed_parts']} parts")
         if st.get("rate_mbps"):
-            print(f"taxa:     {st['rate_mbps']:.2f} MB/s | ETA {st['eta_hours']:.0f}h")
+            print(f"rate:     {st['rate_mbps']:.2f} MB/s | ETA {st['eta_hours']:.0f}h")
         boot = st.get("boot")
         if boot and boot != "unknown":
             print(f"boot:     {service.boot_label(boot)}")
@@ -404,24 +404,24 @@ def cmd_status(args):
             running = st.get("tune_running")
             if running and running != st["tune"]:
                 print(
-                    f"upload:   rodando {running} "
-                    f"({st.get('tune_block', '')}) — pendente de restart"
+                    f"upload:   running {running} "
+                    f"({st.get('tune_block', '')}) — pending restart"
                 )
         if st["last"]:
-            print(f"ultima:   {st['last']}")
+            print(f"last:     {st['last']}")
         worker_state = st.get("worker_state", "")
         if worker_state == "complete":
-            print("estado:   concluído (manifesto finalizado)")
+            print("state:    complete (manifest finished)")
         elif worker_state == "failed_exhausted":
-            print("estado:   bloqueado (tentativas esgotadas)")
+            print("state:    blocked (attempts exhausted)")
     return 0 if st["running"] else 1
 
 
 def _tune_origin(key):
     if tuning.ENV[key] in tuning.file_values():
-        return "arquivo"
+        return "file"
     if os.environ.get(tuning.ENV[key]):
-        return "ambiente"
+        return "environment"
     return "default"
 
 
@@ -430,16 +430,16 @@ def _tune_apply_or_report(restart):
         result = service.request_restart()
         if result is None:
             print(
-                "unit systemd ausente; reinicie o worker manualmente",
+                "error: systemd unit missing; restart the worker manually",
                 file=sys.stderr,
             )
             return 1
         if not result:
-            print("erro: não foi possível agendar o restart", file=sys.stderr)
+            print("error: could not schedule restart", file=sys.stderr)
             return 1
-        print("restart agendado; aplica após o bloco atual")
+        print("restart scheduled; applies after the current block")
         return 0
-    print("aplicar com: clonegram restart  (ou use --restart)")
+    print("apply with: clonegram restart  (or use --restart)")
     return 0
 
 
@@ -458,7 +458,7 @@ def cmd_tune(args):
                 data["restarted"] = bool(service.request_restart())
             print(json.dumps(data))
             return 0
-        print("tuning removido; defaults: " + tuning.label(tuning.DEFAULTS))
+        print("tuning removed; defaults: " + tuning.label(tuning.DEFAULTS))
         return _tune_apply_or_report(restart)
 
     changes = {
@@ -475,7 +475,7 @@ def cmd_tune(args):
         try:
             values = tuning.validate(values)
         except tuning.TuningError as exc:
-            print(f"erro: {exc}", file=sys.stderr)
+            print(f"error: {exc}", file=sys.stderr)
             return 1
         tuning.write_file(values)
         for key, value in values.items():
@@ -486,7 +486,7 @@ def cmd_tune(args):
                 data["restarted"] = bool(service.request_restart())
             print(json.dumps(data))
             return 0
-        print("salvo: " + tuning.label(values))
+        print("saved: " + tuning.label(values))
         return _tune_apply_or_report(restart)
 
     if restart:
@@ -512,13 +512,13 @@ def cmd_tune(args):
     print("config: " + tuning.label(values))
     for key in tuning.DEFAULTS:
         low, high = tuning.LIMITS.get(key, (0, 0))
-        limits = f"{low}..{high}" if key in tuning.LIMITS else "livre"
+        limits = f"{low}..{high}" if key in tuning.LIMITS else "free"
         print(
             f"  {key:<8} {str(values[key]):<8} {_tune_origin(key):<9} "
             f"{limits:<8} {tuning.ENV[key]}"
         )
     for problem in problems:
-        print(f"aviso: {problem}")
+        print(f"warning: {problem}")
     return 0
 
 
@@ -593,7 +593,7 @@ def cmd_bench(args):
         print(json.dumps(rows, ensure_ascii=False))
         return 0
     if not rows:
-        print("sem blocos concluídos com segundos registrados")
+        print("no completed blocks with recorded seconds")
         return 0
 
     header = (
@@ -621,21 +621,21 @@ def cmd_pause(args):
         try:
             paused = service.pause_and_wait()
         except TimeoutError as exc:
-            print(f"erro: {exc}", file=sys.stderr)
+            print(f"error: {exc}", file=sys.stderr)
             return 1
         if paused:
-            print("worker pausado")
+            print("worker paused")
         else:
-            print("worker não está rodando")
+            print("worker is not running")
         return 0
     service.request_pause()
-    print("pausa solicitada; o worker para após o bloco atual")
+    print("pause requested; the worker will stop after the current block")
     return 0
 
 
 def cmd_resume(_args):
     service.resume()
-    print("retomado")
+    print("resumed")
     return 0
 
 
@@ -682,12 +682,12 @@ def _with_pause(fn):
         paused = service.pause_and_wait()
         return fn()
     except TimeoutError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         if not was_paused:
             service.resume()
         return 1
     except KeyboardInterrupt:
-        print("cancelado", file=sys.stderr)
+        print("canceled", file=sys.stderr)
         if not paused and not was_paused:
             service.resume()
         return 130
@@ -715,12 +715,12 @@ def cmd_reset(args):
     try:
         paused = service.pause_and_wait()
     except TimeoutError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
+        print(f"error: {exc}", file=sys.stderr)
         if not was_paused and not getattr(args, "no_restart", False):
             service.resume()
         return 1
     except KeyboardInterrupt:
-        print("cancelado", file=sys.stderr)
+        print("canceled", file=sys.stderr)
         if not was_paused and not getattr(args, "no_restart", False):
             service.resume()
         return 130
@@ -740,23 +740,23 @@ def cmd_service(args):
     now = getattr(args, "now", False)
     if action == "status":
         if now:
-            print("erro: --now só vale para on/off", file=sys.stderr)
+            print("error: --now is only valid for on/off", file=sys.stderr)
             return 2
         state = service.service_state()
         print(f"unit:     {state['unit']}")
-        print("instalada: " + ("sim" if state["installed"] else "não"))
+        print("installed: " + ("yes" if state["installed"] else "no"))
         if not state["installed"]:
             return 1
-        print("ativo:    " + ("sim" if state["active"] else "não"))
+        print("active:    " + ("yes" if state["active"] else "no"))
         print(f"boot:     {service.boot_label(state['enabled'])}")
         linger = state["linger"]
-        print("linger:   " + ("sim" if linger else "não" if linger is False else "?"))
+        print("linger:   " + ("yes" if linger else "no" if linger is False else "?"))
         return 0
     if action == "on":
         return service.enable(now=now)
     if action == "off":
         return service.disable(now=now)
-    print(f"erro: ação inválida: {action}", file=sys.stderr)
+    print(f"error: invalid action: {action}", file=sys.stderr)
     return 2
 
 
@@ -782,19 +782,19 @@ def cmd_logs(args):
     if limit is None:
         limit = getattr(args, "n", 20)
     if limit is None or limit < 1:
-        print("erro: número de linhas deve ser >= 1", file=sys.stderr)
+        print("error: number of lines must be >= 1", file=sys.stderr)
         return 2
     grep = getattr(args, "grep", None)
     errors = getattr(args, "errors", False)
     level = getattr(args, "level", None)
     if errors and level and level != "error":
-        print("erro: use --errors ou --level, não ambos", file=sys.stderr)
+        print("error: use --errors or --level, not both", file=sys.stderr)
         return 2
     if errors:
         level = "error"
     path = logview.find_log(paths.LOG, paths.LOG_DIR)
     if not path:
-        print(f"erro: {paths.LOG} ausente", file=sys.stderr)
+        print(f"error: {paths.LOG} missing", file=sys.stderr)
         return 1
     follow = getattr(args, "follow", False)
     follower = logview.LogFollower(path) if follow else None
@@ -805,7 +805,7 @@ def cmd_logs(args):
                 path, limit=limit, grep=grep, level=level, max_bytes=max_bytes
             )
         except OSError as exc:
-            print(f"erro: {exc}", file=sys.stderr)
+            print(f"error: {exc}", file=sys.stderr)
             return 1
         for line in lines:
             print(line)
@@ -834,11 +834,11 @@ def cmd_prune_logs(args):
     install = getattr(args, "install", False)
     uninstall = getattr(args, "uninstall", False)
     if install and uninstall:
-        print("erro: use --install ou --uninstall, não ambos", file=sys.stderr)
+        print("error: use --install or --uninstall, not both", file=sys.stderr)
         return 2
     if getattr(args, "dry_run", False) and (install or uninstall):
         print(
-            "erro: --dry-run não combina com --install/--uninstall",
+            "error: --dry-run cannot be combined with --install/--uninstall",
             file=sys.stderr,
         )
         return 2
@@ -875,14 +875,14 @@ def cmd_alert_uninstall(_args):
 
 def cmd_backup_setup(args):
     if args.enable and args.disable:
-        print("erro: use --enable ou --disable, não ambos", file=sys.stderr)
+        print("error: use --enable or --disable, not both", file=sys.stderr)
         return 2
     if args.keep is not None and args.keep < 1:
-        print("erro: --keep deve ser >= 1", file=sys.stderr)
+        print("error: --keep must be >= 1", file=sys.stderr)
         return 2
     if getattr(args, "include_raw", False) and getattr(args, "no_include_raw", False):
         print(
-            "erro: use --include-raw ou --no-include-raw, não ambos",
+            "error: use --include-raw or --no-include-raw, not both",
             file=sys.stderr,
         )
         return 2
@@ -915,11 +915,11 @@ def cmd_backup_status(_args):
 def cmd_backup_list(_args):
     items = backup.list_backups()
     if not items:
-        print("nenhum backup")
+        print("no backups")
         return 0
     for item in items:
         stamp = datetime.fromtimestamp(item["mtime"]).strftime("%Y-%m-%d %H:%M")
-        sha = "sha" if item["sha"] else "sem-sha"
+        sha = "sha" if item["sha"] else "no-sha"
         print(f"{item['name']}  {item['size'] / 1024**2:7.1f} MiB  {stamp}  {sha}")
     return 0
 
@@ -958,7 +958,7 @@ def cmd_install(args):
 def cmd_bootstrap(args):
     size = getattr(args, "size", None)
     if size is not None and (args.block_gb is not None or args.block_mb is not None):
-        print("erro: use --size ou --block-gb/--block-mb, não ambos", file=sys.stderr)
+        print("error: use --size or --block-gb/--block-mb, not both", file=sys.stderr)
         return 2
     if getattr(args, "dry_run", False):
         return bootstrap.dry_run(
@@ -1013,12 +1013,12 @@ def cmd_doctor(_args):
         fails += 1
         print(f"[fail] {msg}")
 
-    print("== dependências ==")
+    print("== dependencies ==")
     if shutil.which("tdl"):
         r = _run(["tdl", "version"])
         ok("tdl: " + (r.stdout.splitlines()[0] if r and r.stdout else "ok"))
     else:
-        fail("tdl não encontrado no PATH")
+        fail("tdl not found in PATH")
     if sys.version_info >= (3, 10):
         ok(f"python3: {sys.version.split()[0]}")
     else:
@@ -1027,22 +1027,22 @@ def cmd_doctor(_args):
         if shutil.which(binary):
             ok(f"{binary} ok")
         else:
-            warn(f"{binary} ausente (opcional)")
+            warn(f"{binary} missing (optional)")
 
-    print("== configuração ==")
+    print("== configuration ==")
     env_file = config.env_file_path()
     token_file = os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
         HOME, ".config/clonegram/bot.token"
     )
     if os.path.exists(env_file):
         mode = oct(os.stat(env_file).st_mode & 0o777)[2:]
-        ok(f"env modo {mode}") if mode == "600" else warn(f"env modo {mode}")
+        ok(f"env mode {mode}") if mode == "600" else warn(f"env mode {mode}")
         if config.chat_id() and config.raw_chat_id():
-            ok("ids do destino configurados")
+            ok("destination ids configured")
         else:
-            fail(f"CLONEGRAM_CHAT_ID/CLONEGRAM_RAW_CHAT_ID vazios em {env_file}")
+            fail(f"CLONEGRAM_CHAT_ID/CLONEGRAM_RAW_CHAT_ID empty in {env_file}")
     else:
-        fail(f"env ausente: {env_file}")
+        fail(f"env missing: {env_file}")
 
     tune_values, tune_problems = tuning.effective(
         {**tuning.file_values(), **os.environ}
@@ -1056,10 +1056,10 @@ def cmd_doctor(_args):
     bot = None
     if os.path.exists(token_file) and os.path.getsize(token_file) > 0:
         mode = oct(os.stat(token_file).st_mode & 0o777)[2:]
-        ok(f"token modo {mode}") if mode == "600" else warn(f"token modo {mode}")
+        ok(f"token mode {mode}") if mode == "600" else warn(f"token mode {mode}")
         bot = Bot.from_file(token_file, config.chat_id())
     else:
-        fail(f"token do bot ausente: {token_file}")
+        fail(f"bot token missing: {token_file}")
 
     if bot and config.chat_id():
         me = bot.get_me()
@@ -1067,29 +1067,29 @@ def cmd_doctor(_args):
             ok(f"bot: @{me['result'].get('username')}")
             chat = bot.get_chat()
             if chat.get("ok") and chat["result"].get("is_forum"):
-                ok(f"destino: {chat['result'].get('title')} (fórum)")
+                ok(f"destination: {chat['result'].get('title')} (forum)")
             else:
-                fail("getChat do destino falhou ou não é fórum")
+                fail("destination getChat failed or is not a forum")
             member = bot.get_member(me["result"]["id"])
             status = (member.get("result") or {}).get("status")
             if status == "creator":
-                ok("bot é criador do destino")
+                ok("bot is the destination creator")
             elif status == "administrator":
                 result = member.get("result") or {}
                 if result.get("can_manage_topics"):
-                    ok("bot pode gerenciar tópicos")
+                    ok("bot can manage topics")
                 else:
-                    fail("bot sem can_manage_topics")
+                    fail("bot missing can_manage_topics")
                 if result.get("can_delete_messages"):
-                    ok("bot pode apagar mensagens")
+                    ok("bot can delete messages")
                 else:
-                    warn("bot sem can_delete_messages")
+                    warn("bot missing can_delete_messages")
             else:
-                fail("bot não é administrador do destino")
+                fail("bot is not a destination administrator")
         else:
-            fail("getMe falhou (token inválido?)")
+            fail("getMe failed (invalid token?)")
 
-    print("== dados ==")
+    print("== data ==")
     for name, path in (
         ("parts2-manifest.json", paths.MANIFEST),
         ("dest-topics.json", paths.TOPICS),
@@ -1097,33 +1097,33 @@ def cmd_doctor(_args):
         ("signatures.json", paths.SIGS),
     ):
         if not os.path.exists(path):
-            warn(f"{name} ausente")
+            warn(f"{name} missing")
         elif _valid_json(path):
             ok(name)
         else:
-            fail(f"{name} inválido")
+            fail(f"{name} invalid")
     if os.path.exists(paths.MANIFEST) and _valid_json(paths.MANIFEST):
         manifest = _json(paths.MANIFEST, [])
         if isinstance(manifest, list):
             semmax = sum(1 for p in manifest if p.get("max_bytes") is None)
             if semmax:
-                warn("manifesto sem max_bytes; rode bootstrap para regerar")
+                warn("manifest without max_bytes; run bootstrap to regenerate")
             else:
-                ok("max_bytes presente")
+                ok("max_bytes present")
     if os.path.exists(os.path.join(HOME, ".tdl", "data", "default")):
-        ok("sessão tdl presente")
+        ok("tdl session present")
     else:
-        warn("sessão tdl ausente (rode tdl login -T qr)")
+        warn("tdl session missing (run tdl login -T qr)")
 
-    print("== recursos ==")
+    print("== resources ==")
     try:
         free = shutil.disk_usage(paths.BASE).free // (1024**3)
-        ok(f"disco: {free} GiB livres") if free > 5 else warn(f"disco: {free} GiB")
+        ok(f"disk: {free} GiB free") if free > 5 else warn(f"disk: {free} GiB")
     except OSError as exc:
-        fail(f"disco: {exc}")
+        fail(f"disk: {exc}")
     try:
         shm = shutil.disk_usage("/dev/shm").free // (1024**2)
-        ok(f"shm: {shm} MiB livres") if shm > 200 else warn(f"shm: {shm} MiB")
+        ok(f"shm: {shm} MiB free") if shm > 200 else warn(f"shm: {shm} MiB")
     except OSError as exc:
         warn(f"shm: {exc}")
     try:
@@ -1132,42 +1132,40 @@ def cmd_doctor(_args):
             for line in f:
                 if line.startswith("MemAvailable:"):
                     mem = int(line.split()[1]) // 1024
-        ok(f"RAM: {mem} MiB disponíveis") if mem > 1536 else warn(f"RAM: {mem} MiB")
+        ok(f"RAM: {mem} MiB available") if mem > 1536 else warn(f"RAM: {mem} MiB")
     except OSError:
-        warn("não foi possível ler MemAvailable")
+        warn("could not read MemAvailable")
 
-    print("== execução ==")
+    print("== execution ==")
     enabled = _run(["systemctl", "--user", "is-enabled", UNIT])
     active = _run(["systemctl", "--user", "is-active", UNIT])
     linger = _run(
         ["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"]
     )
-    ok(
-        "systemd habilitado"
-    ) if enabled and enabled.stdout.strip() == "enabled" else warn(
-        "systemd não habilitado"
+    ok("systemd enabled") if enabled and enabled.stdout.strip() == "enabled" else warn(
+        "systemd not enabled"
     )
     ok(
-        "worker ativo (systemd)"
-    ) if active and active.stdout.strip() == "active" else warn("worker parado")
-    ok(
-        "linger habilitado (boot)"
-    ) if linger and linger.stdout.strip() == "yes" else warn("linger desabilitado")
+        "worker active (systemd)"
+    ) if active and active.stdout.strip() == "active" else warn("worker stopped")
+    ok("linger enabled (boot)") if linger and linger.stdout.strip() == "yes" else warn(
+        "linger disabled"
+    )
 
     try:
         with open(paths.LOCK, "w", encoding="utf-8") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        ok("lock livre")
+        ok("lock free")
     except OSError:
-        ok("lock em uso (worker ativo)")
+        ok("lock in use (worker active)")
     if _run(["pgrep", "-x", "tdl"]) and _run(["pgrep", "-x", "tdl"]).returncode == 0:
-        warn("há tdl em execução; login não verificado")
+        warn("tdl is running; login not verified")
 
     print()
     if fails:
-        print(f"resultado: {fails} falha(s), {warns} aviso(s)")
+        print(f"result: {fails} failure(s), {warns} warning(s)")
         return 1
-    print(f"resultado: ok ({warns} aviso(s))")
+    print(f"result: ok ({warns} warning(s))")
     return 0
 
 
@@ -1941,7 +1939,7 @@ def main(argv=None):
     if not argv:
         if not sys.stdin.isatty():
             print(
-                "uso: clonegram <comando>; o modo interativo exige um TTY",
+                "usage: clonegram <command>; interactive mode requires a TTY",
                 file=sys.stderr,
             )
             return 2

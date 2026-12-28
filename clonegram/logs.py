@@ -37,7 +37,7 @@ def _log_entries():
 
 
 def rotate_run_log(path=None, max_bytes=None, keep=None):
-    """Rotaciona forward-run.log com copytruncate preservando o fd do systemd."""
+    """Rotates forward-run.log with copytruncate preserving the systemd fd."""
     path = path or paths.LOG
     max_bytes = DEFAULT_RUN_LOG_MAX_BYTES if max_bytes is None else max_bytes
     keep = DEFAULT_RUN_LOG_KEEP if keep is None else keep
@@ -77,7 +77,7 @@ def rotate_run_log(path=None, max_bytes=None, keep=None):
 def _prune(days, assume_yes, dry_run):
     files = _log_entries()
     if not files:
-        print("nada a remover")
+        print("nothing to remove")
         return 0
     latest = max(files, key=lambda item: item[1])[0]
     cutoff = time.time() - days * 86400
@@ -85,24 +85,24 @@ def _prune(days, assume_yes, dry_run):
         (path, size) for path, mtime, size in files if mtime < cutoff and path != latest
     ]
     if not targets:
-        print("nada a remover")
+        print("nothing to remove")
         return 0
     total = sum(size for _, size in targets)
-    print(f"logs com mais de {days} dia(s): {len(targets)} ({total / 1024**2:.1f} MiB)")
+    print(f"logs older than {days} day(s): {len(targets)} ({total / 1024**2:.1f} MiB)")
     for path, _ in targets[:10]:
         print(f"  {os.path.basename(path)}")
     if len(targets) > 10:
-        print(f"  ... e mais {len(targets) - 10}")
+        print(f"  ... and {len(targets) - 10} more")
     if dry_run:
         return 0
     if not assume_yes:
         try:
-            answer = input(f"remover {len(targets)} log(s)? [s/N] ")
+            answer = input(f"remove {len(targets)} log(s)? [y/N] ")
         except EOFError:
-            print("use -y para confirmar sem TTY", file=sys.stderr)
+            print("use -y to confirm without a TTY", file=sys.stderr)
             return 2
-        if answer.strip().lower() not in ("s", "sim", "y", "yes"):
-            print("cancelado")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("canceled")
             return 0
     removed = 0
     freed = 0
@@ -112,14 +112,14 @@ def _prune(days, assume_yes, dry_run):
             removed += 1
             freed += size
         except OSError as exc:
-            print(f"erro: {path}: {exc}", file=sys.stderr)
-    print(f"removidos={removed} liberado={freed / 1024**2:.1f} MiB")
+            print(f"error: {path}: {exc}", file=sys.stderr)
+    print(f"removed={removed} freed={freed / 1024**2:.1f} MiB")
     return 0 if removed == len(targets) else 1
 
 
 def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
     if days < 1:
-        print("erro: --days deve ser >= 1", file=sys.stderr)
+        print("error: --days must be >= 1", file=sys.stderr)
         return 2
     if dry_run:
         return _prune(days, assume_yes, dry_run=True)
@@ -127,9 +127,9 @@ def prune(days=DEFAULT_DAYS, assume_yes=False, dry_run=False):
     lock = FileLock(lock_path)
     if not lock.acquire():
         if lock.busy:
-            print("erro: outro prune-logs em execução", file=sys.stderr)
+            print("error: another prune-logs is running", file=sys.stderr)
         else:
-            print(f"erro: lock do prune-logs: {lock.error}", file=sys.stderr)
+            print(f"error: prune-logs lock: {lock.error}", file=sys.stderr)
         return 1
     try:
         return _prune(days, assume_yes, dry_run=False)
@@ -166,7 +166,7 @@ def _unit_text(path, days=DEFAULT_DAYS):
 
 def install_timer(days=DEFAULT_DAYS, quiet=False):
     if days < 1:
-        _say("erro: --days deve ser >= 1", quiet, err=True)
+        _say("error: --days must be >= 1", quiet, err=True)
         return 2
     try:
         systemd_units.write_units(
@@ -179,13 +179,13 @@ def install_timer(days=DEFAULT_DAYS, quiet=False):
             paths.BASE,
         )
     except (OSError, ValueError) as exc:
-        _say(f"erro: instalar unit: {exc}", quiet, err=True)
+        _say(f"error: install unit: {exc}", quiet, err=True)
         return 1
     ok, detail = systemd_units.enable_timer(_systemctl, "clonegram-prune.timer")
     if not ok:
-        _say(f"erro: {detail}", quiet, err=True)
+        _say(f"error: {detail}", quiet, err=True)
         return 1
-    _say(f"timer de prune instalado (--days {days})", quiet)
+    _say(f"prune timer installed (--days {days})", quiet)
     return 0
 
 
@@ -193,7 +193,7 @@ def uninstall_timer(quiet=False):
     names = ("clonegram-prune.service", "clonegram-prune.timer")
     unit_paths = [os.path.join(UNIT_DIR, name) for name in names]
     if not any(os.path.exists(path) for path in unit_paths):
-        _say("timer de prune já ausente", quiet)
+        _say("prune timer already absent", quiet)
         return 0
     errors = systemd_units.remove_units(
         _systemctl,
@@ -203,7 +203,7 @@ def uninstall_timer(quiet=False):
     )
     if errors:
         for error in errors:
-            _say(f"erro: {error}", quiet, err=True)
+            _say(f"error: {error}", quiet, err=True)
         return 1
-    _say("timer de prune removido", quiet)
+    _say("prune timer removed", quiet)
     return 0

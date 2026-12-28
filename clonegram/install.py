@@ -32,14 +32,14 @@ def _deps():
         required.append("python3")
     missing = [b for b in required if not shutil.which(b)]
     if missing:
-        raise SystemExit("erro: ausente(s) no PATH: " + ", ".join(missing))
+        raise SystemExit("error: missing from PATH: " + ", ".join(missing))
 
 
 def _systemctl(*args):
     try:
         return subprocess.run(["systemctl", *args], capture_output=True, text=True)
     except FileNotFoundError as exc:
-        raise SystemExit("erro: systemctl não encontrado") from exc
+        raise SystemExit("error: systemctl not found") from exc
 
 
 def _set_unit(unit_name):
@@ -67,33 +67,33 @@ def _write_env(source, dest, chat):
 
 
 def _prompt_env():
-    source = input("CLONEGRAM_SOURCE_ID (origem, sem -100): ").strip()
-    dest = input("CLONEGRAM_DEST_ID (destino, sem -100): ").strip()
-    chat = input("CLONEGRAM_CHAT_ID (destino, -100...): ").strip()
+    source = input("CLONEGRAM_SOURCE_ID (source, without -100): ").strip()
+    dest = input("CLONEGRAM_DEST_ID (destination, without -100): ").strip()
+    chat = input("CLONEGRAM_CHAT_ID (destination, -100...): ").strip()
     if not source.isdigit() or not dest.isdigit():
-        raise SystemExit("erro: source/dest devem ser numéricos")
+        raise SystemExit("error: source/dest must be numeric")
     if not chat.startswith("-100") or not chat[4:].isdigit():
-        raise SystemExit("erro: chat deve começar com -100")
+        raise SystemExit("error: chat must start with -100")
     _write_env(source, dest, chat)
 
 
 def _validate_bot(chat_id):
     if not chat_id:
-        raise SystemExit("erro: CLONEGRAM_CHAT_ID vazio")
+        raise SystemExit("error: CLONEGRAM_CHAT_ID is empty")
     bot = Bot.from_file(paths.BOT_TOKEN, chat_id)
     me = bot.get_me()
     if not me.get("ok"):
-        raise SystemExit("erro: token inválido (getMe)")
+        raise SystemExit("error: invalid token (getMe)")
     chat = bot.get_chat()
     if not chat.get("ok") or not chat["result"].get("is_forum"):
-        raise SystemExit("erro: destino não é fórum")
+        raise SystemExit("error: destination is not a forum")
     member = bot.get_member(me["result"]["id"])
     result = member.get("result") or {}
     if not (
         result.get("status") == "creator"
         or (result.get("status") == "administrator" and result.get("can_manage_topics"))
     ):
-        raise SystemExit("erro: bot precisa ser admin com can_manage_topics")
+        raise SystemExit("error: bot must be admin with can_manage_topics")
     return me
 
 
@@ -126,7 +126,7 @@ def _local_bin_in_path():
 def _install_wrapper(dry_run=False):
     dest = _wrapper_path()
     if dry_run:
-        print("[dry] criaria ~/.local/bin/clonegram")
+        print("[dry] would create ~/.local/bin/clonegram")
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(str(dest), _wrapper_text(), mode=0o755)
@@ -139,7 +139,7 @@ def _is_checkout():
 
 def _unit_text(unit_name, tmp_mode):
     if tmp_mode not in ("auto", "tmpfs", "disk"):
-        raise ValueError("tmp_mode inválido")
+        raise ValueError("invalid tmp_mode")
     text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
     base_safe = systemd_units.escape_value(paths.BASE, "base")
     line = f"Environment=CLONEGRAM_DIR={base_safe}"
@@ -160,7 +160,7 @@ def run(
     alerts=True,
 ):
     if not _valid_unit_name(unit_name):
-        print(f"erro: unit-name inválido: {unit_name}", file=sys.stderr)
+        print(f"error: invalid unit-name: {unit_name}", file=sys.stderr)
         return 2
     config.load_env_file()
     _deps()
@@ -168,11 +168,11 @@ def run(
     env_path = config.env_file_path()
     if not os.path.exists(env_path) or force:
         if dry_run:
-            print(f"[dry] criaria {env_path}")
+            print(f"[dry] would create {env_path}")
         else:
             _prompt_env()
     else:
-        print(f"env existente: {env_path}")
+        print(f"existing env: {env_path}")
 
     if (
         not os.path.exists(paths.BOT_TOKEN)
@@ -180,52 +180,50 @@ def run(
         or force
     ):
         if dry_run:
-            print(f"[dry] pediria token e salvaria em {paths.BOT_TOKEN}")
+            print(f"[dry] would prompt for token and save it to {paths.BOT_TOKEN}")
         else:
             token = getpass.getpass("Bot token: ").strip()
             if not token:
-                raise SystemExit("erro: token vazio")
+                raise SystemExit("error: empty token")
             _write_token(paths.BOT_TOKEN, token)
-            print(f"token salvo: {paths.BOT_TOKEN}")
+            print(f"token saved: {paths.BOT_TOKEN}")
     else:
-        print(f"token existente: {paths.BOT_TOKEN}")
+        print(f"existing token: {paths.BOT_TOKEN}")
 
     if dry_run:
-        print(f"[dry] validaria bot e escreveria ~/.config/systemd/user/{unit_name}")
-        print("[dry] daemon-reload, enable e linger")
+        print(f"[dry] would validate bot and write ~/.config/systemd/user/{unit_name}")
+        print("[dry] daemon-reload, enable and linger")
         if _is_checkout():
             _install_wrapper(dry_run=True)
             if not _local_bin_in_path():
                 print(
-                    "aviso: ~/.local/bin não está no PATH; "
-                    "adicione-o para usar 'clonegram'",
+                    "warning: ~/.local/bin is not in PATH; add it to use 'clonegram'",
                     file=sys.stderr,
                 )
         else:
-            print("[dry] wrapper local não criado; usando console script do pacote")
+            print("[dry] local wrapper not created; using package console script")
         if alerts:
             print(
-                "[dry] alertas: timer 5 min; aviso para enviar /start ao bot "
-                "e rodar clonegram alert setup"
+                "[dry] alerts: 5 min timer; reminder to send /start to the bot "
+                "and run clonegram alert setup"
             )
         else:
-            print("[dry] alertas: desabilitados (--no-alerts)")
+            print("[dry] alerts: disabled (--no-alerts)")
         if start:
-            print("[dry] iniciaria o serviço")
+            print("[dry] would start the service")
         return 0
 
     me = _validate_bot(config.chat_id())
     if _is_checkout():
         wrapper = _install_wrapper()
-        print(f"wrapper instalado: {wrapper}")
+        print(f"wrapper installed: {wrapper}")
         if not _local_bin_in_path():
             print(
-                "aviso: ~/.local/bin não está no PATH; "
-                "adicione-o para usar 'clonegram'",
+                "warning: ~/.local/bin is not in PATH; add it to use 'clonegram'",
                 file=sys.stderr,
             )
     else:
-        print("wrapper local não criado; usando console script do pacote")
+        print("local wrapper not created; using package console script")
     os.makedirs(paths.BASE, exist_ok=True)
     unit_dir = Path(HOME) / ".config/systemd/user"
     unit_dir.mkdir(parents=True, exist_ok=True)
@@ -234,11 +232,11 @@ def run(
 
     reload = _systemctl("--user", "daemon-reload")
     if reload.returncode != 0:
-        print(f"erro: daemon-reload: {reload.stderr.strip()}")
+        print(f"error: daemon-reload: {reload.stderr.strip()}")
         return 1
     enable = _systemctl("--user", "enable", unit_name)
     if enable.returncode != 0:
-        print(f"erro: enable: {enable.stderr.strip()}")
+        print(f"error: enable: {enable.stderr.strip()}")
         return 1
     user = os.environ.get("USER", "")
     if user:
@@ -249,23 +247,23 @@ def run(
                 text=True,
             )
             if linger.returncode != 0:
-                print(f"aviso: linger: {linger.stderr.strip()}")
+                print(f"warning: linger: {linger.stderr.strip()}")
         except FileNotFoundError:
-            print("aviso: loginctl não encontrado; linger não habilitado")
+            print("warning: loginctl not found; linger not enabled")
 
     _set_unit(unit_name)
-    print(f"unit instalada: {unit_path}")
+    print(f"unit installed: {unit_path}")
     print(f"bot: @{me['result'].get('username')}")
 
     if alerts:
-        username = (me.get("result") or {}).get("username", "seu_bot")
-        print("alertas: timer a cada 5 min")
-        print(f"aviso: abra https://t.me/{username} e envie /start para receber")
-        print("       depois rode: clonegram alert setup")
+        username = (me.get("result") or {}).get("username", "your_bot")
+        print("alerts: timer every 5 min")
+        print(f"warning: open https://t.me/{username} and send /start to receive")
+        print("       then run: clonegram alert setup")
         if alert.install() != 0:
-            print("aviso: timer de alertas não instalado", file=sys.stderr)
+            print("warning: alerts timer not installed", file=sys.stderr)
     else:
-        print("alertas: desabilitados (--no-alerts)")
+        print("alerts: disabled (--no-alerts)")
 
     if start:
         return service.start()

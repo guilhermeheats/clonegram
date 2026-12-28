@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wrapper fino: toda a lógica vive no pacote clonegram.
+# Thin wrapper: all the logic lives in the clonegram package.
 set -euo pipefail
 cd "$(dirname "$0")"
 exec python3 -m clonegram "$@"

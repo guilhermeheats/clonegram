@@ -1,131 +1,131 @@
-# Refactor Python — main
+# Python Refactor — main
 
-Status: **merge e cutover concluídos** na `main`. O retry patch entrou em
-`fdd24f0` (`patch/retry`), CI verde; o primeiro retry real fechou com 0 falhas.
-Release atual: `v1.0.1`.
-Unit em `ExecStart=/usr/bin/python3 -u -m clonegram worker`. A janela de rollback
-foi encerrada e os artefatos antigos removidos; recuperação histórica fica no
+Status: **merge and cutover completed** on `main`. The retry patch landed in
+`fdd24f0` (`patch/retry`), CI green; the first real retry finished with 0 failures.
+Current release: `v1.0.1`.
+Unit with `ExecStart=/usr/bin/python3 -u -m clonegram worker`. The rollback
+window was closed and the old artifacts removed; historical recovery remains in
 git/tag `v1.0.0`.
 
-## Portado para o pacote
+## Ported to the package
 
 - `clonegram/`: `config`, `paths`, `state`, `lock`, `parts`, `signatures`, `pairing`.
-- `clonegram/telegram/`: `tdl` (forward/export/download/chat ls) e `bot` (getMe,
-  getChat, getChatMember, tópicos, delete).
-- `clonegram/worker.py`: fila, lock, pause, SIGTERM, timeout, híbrido RAM/disco,
-  `--once` e `--dry-run`.
-- `clonegram/service.py`: running, pause/resume, start/stop (systemd), stop rápido.
-- `clonegram/verify.py`: export do destino, pairing, relatório e exit codes 0/2/3.
-- `clonegram/repair.py`: apaga duplicadas via bot e reenvia faltantes via tdl.
-- `clonegram/deep.py`: download origem+destino e SHA-256.
-- `clonegram/reset.py`: apaga/recria o tópico e zera o estado do sid.
-- `clonegram/partition.py`: scan do export, partição com álbuns, max_bytes e manifesto de tópicos.
-- `clonegram/topics.py`: normalização de título e criação de tópicos com retry 429.
-- `clonegram/install.py`: env/token 600, validação do bot, unit, enable e linger.
-- `clonegram/bootstrap.py`: export, source-topics, assinaturas, blocos, max_bytes,
-  manifesto de tópicos e criação no destino.
-- `clonegram/tui.py`: TUI curses sobre o status/CLI do pacote.
-- `clonegram.sh`: wrapper fino (`python -m clonegram`) e template do unit com
+- `clonegram/telegram/`: `tdl` (forward/export/download/chat ls) and `bot` (getMe,
+  getChat, getChatMember, topics, delete).
+- `clonegram/worker.py`: queue, lock, pause, SIGTERM, timeout, RAM/disk hybrid,
+  `--once` and `--dry-run`.
+- `clonegram/service.py`: running, pause/resume, start/stop (systemd), fast stop.
+- `clonegram/verify.py`: destination export, pairing, report and exit codes 0/2/3.
+- `clonegram/repair.py`: deletes duplicates via bot and resends missing via tdl.
+- `clonegram/deep.py`: source+destination download and SHA-256.
+- `clonegram/reset.py`: deletes/recreates the topic and resets state for the sid.
+- `clonegram/partition.py`: export scan, partition with albums, max_bytes and topics manifest.
+- `clonegram/topics.py`: title normalization and topic creation with 429 retry.
+- `clonegram/install.py`: 600 env/token, bot validation, unit, enable and linger.
+- `clonegram/bootstrap.py`: export, source-topics, signatures, blocks, max_bytes,
+  topics manifest and creation on destination.
+- `clonegram/tui.py`: curses TUI over the package's status/CLI.
+- `clonegram.sh`: thin wrapper (`python -m clonegram`) and unit template with
   `ExecStart=python -u -m clonegram worker`.
 - `clonegram/cli.py`: `status [--json]`, `doctor`, `worker`, `start`, `stop`,
   `pause`, `resume`, `verify-topic`, `repair-topic`, `deep-verify`,
   `reset-topic`, `install`, `bootstrap`, `tui`.
 
-## Pós-merge
+## Post-merge
 
-- Cutover concluído para `python -m clonegram worker`; rollback testado e
-  removido após o retry fechar com 0 falhas.
-- Scripts Python antigos removidos do repo; recuperação histórica pelo git/tag
+- Cutover completed to `python -m clonegram worker`; rollback tested and
+  removed after the retry finished with 0 failures.
+- Old Python scripts removed from repo; historical recovery via git/tag
   `v1.0.0`.
-- `start`/`stop` do pacote já gerenciam o unit novo.
-- Tag/release `v1.0.0` publicada; CI publica imagem no GHCR.
+- Package `start`/`stop` already manage the new unit.
+- Tag/release `v1.0.0` published; CI publishes image to GHCR.
 
-## Container (validado)
+## Container (validated)
 
-- `Dockerfile` multi-stage (tdl v0.20.4 com checksum), `docker-compose.yml`,
-  `.dockerignore` e `docs/container.md`.
-- Partes resolvidas a partir de `CLONEGRAM_DIR` (`paths.part_path`), permitindo
-  montar o estado em `/data` sem depender dos caminhos absolutos do manifesto.
-- Validação: build ok; `status`/`doctor` ok; `worker --dry-run` ok (estado vazio);
-  bloco real em tópico de teste **100/100**, `exit=0`, 158s; scratch apagado e
-  produção retomada.
+- Multi-stage `Dockerfile` (tdl v0.20.4 with checksum), `docker-compose.yml`,
+  `.dockerignore` and `docs/container.md`.
+- Parts resolved from `CLONEGRAM_DIR` (`paths.part_path`), allowing
+  mounting state in `/data` without relying on absolute manifest paths.
+- Validation: build ok; `status`/`doctor` ok; `worker --dry-run` ok (empty state);
+  real block in test topic **100/100**, `exit=0`, 158s; scratch deleted and
+  production resumed.
 
-## Runtime e modo de temp
+## Runtime and temp mode
 
 - `CLONEGRAM_TMP_MODE=auto|tmpfs|disk`:
-  - `auto`: híbrido (RAM quando o maior arquivo cabe em `CLONEGRAM_TMP_RAM_MAX`
-    (default 1 GiB), `MemAvailable >= max_bytes + 1,5 GiB` e há espaço em
+  - `auto`: hybrid (RAM when the largest file fits in `CLONEGRAM_TMP_RAM_MAX`
+    (default 1 GiB), `MemAvailable >= max_bytes + 1.5 GiB` and there is space in
     `/dev/shm`);
-  - `tmpfs`: sempre RAM; bloco falha com `exit=126` se não couber;
-  - `disk`: sempre disco.
-- `clonegram deploy` pergunta runtime (systemd/Docker/Podman/LXC) e modo de temp;
-  Docker/Podman executam build+run; LXC exibe o guia; `--dry-run` mostra os comandos.
-- `./clonegram.sh` **sem argumentos** abre o seletor de runtime/temp; a TUI tem
-  "Escolher runtime / deploy" e "Bootstrap / blocos".
-- Bootstrap configurável: `--split --block-gb N --block-mb N` ou `--no-split`
-  (um bloco por tópico); interativo quando sem flags.
-- Docker validado nos três modos (`auto`→disco com RAM baixa, `tmpfs`→RAM,
-  `disk`→disco) e e2e `tmpfs` **100/100** (`tmp=ram`, 147s).
-- Podman **5.4.2 rootless** validado: build, status, doctor, dry-run e e2e
-  **100/100** (`tmp=ram`, 155s) com `--userns=keep-id`.
-- LXC privilegiado validado (Debian trixie): `status`, `doctor`, `dry-run` e
-  e2e **100/100** (`tmp=disk`, 156s). O Docker deixa `FORWARD` em `DROP`;
-  além do NAT do `lxc-net`, são necessárias regras de forward para `lxcbr0`
-  (documentadas em `docs/container.md`). O rootless continua bloqueado neste
-  host por AppArmor/sysfs/netns.
+  - `tmpfs`: always RAM; block fails with `exit=126` if it does not fit;
+  - `disk`: always disk.
+- `clonegram deploy` asks runtime (systemd/Docker/Podman/LXC) and temp mode;
+  Docker/Podman run build+run; LXC displays the guide; `--dry-run` shows the commands.
+- `./clonegram.sh` **with no arguments** opens the runtime/temp selector; the TUI has
+  "Choose runtime / deploy" and "Bootstrap / blocks".
+- Configurable bootstrap: `--split --block-gb N --block-mb N` or `--no-split`
+  (one block per topic); interactive when no flags.
+- Docker validated in all three modes (`auto`→disk with low RAM, `tmpfs`→RAM,
+  `disk`→disk) and `tmpfs` e2e **100/100** (`tmp=ram`, 147s).
+- **5.4.2 rootless** Podman validated: build, status, doctor, dry-run and e2e
+  **100/100** (`tmp=ram`, 155s) with `--userns=keep-id`.
+- Privileged LXC validated (Debian trixie): `status`, `doctor`, `dry-run` and
+  e2e **100/100** (`tmp=disk`, 156s). Docker leaves `FORWARD` in `DROP`;
+  besides `lxc-net` NAT, forward rules for `lxcbr0` are needed
+  (documented in `docs/container.md`). Rootless remains blocked on this
+  host by AppArmor/sysfs/netns.
 
-## Testes
+## Tests
 
 ```bash
 cd ~/Projects/clonegram
 ~/Projects/clonegram/.venv/bin/python -m pytest -q
 ```
 
-118 testes: worker (done/timeout/dry-run/lock/tmp-modes, falha/timeout do tdl,
-env file, estado obsoleto, missing thread), verify/report, repair payload e
-extras, reset atômico, service (PAUSED/PID, stop/kill, start active), state,
+118 tests: worker (done/timeout/dry-run/lock/tmp-modes, tdl failure/timeout,
+env file, stale state, missing thread), verify/report, repair payload and
+extras, atomic reset, service (PAUSED/PID, stop/kill, start active), state,
 lock, paths, parts, signatures, pairing, config, CLI (status, pause, logs,
-deep -y, start --dry-run, restart), partition (scan/álbuns/fotos/max_bytes),
-topics (falha), choose_tmp, deploy (build-first/rollback), install e TUI args.
-TUI/doctor: render em tmux e doctor do pacote validados manualmente.
-Plano: `docs/merge-checklist.md`; issues: milestone "Pre-merge hardening".
+deep -y, start --dry-run, restart), partition (scan/albums/photos/max_bytes),
+topics (failure), choose_tmp, deploy (build-first/rollback), install and TUI args.
+TUI/doctor: tmux render and package doctor validated manually.
+Plan: `docs/merge-checklist.md`; issues: milestone "Pre-merge hardening".
 
-Validação isolada (2026-11-30):
-- produção pausada em 169/5814 (2,31%);
-- status do pacote sobre a cópia: `done_parts=169`, `percent=2.31`, 0 falhas;
-- `worker --dry-run` na cópia: simulou `sid=43812 part=2`, sem gravar estado;
-- bloco real em tópico de teste (scratch 2772): `sid=31698 part=1`, 100 msgs,
-  worker do pacote `exit=0`, `err=0`, 160s; tópico com **100/100** mensagens;
-  tópico apagado e produção retomada;
-- produção retomada em 170/5814.
+Isolated validation (2026-11-30):
+- production paused at 169/5814 (2.31%);
+- package status on the copy: `done_parts=169`, `percent=2.31`, 0 failures;
+- `worker --dry-run` on the copy: simulated `sid=43812 part=2`, without writing state;
+- real block in test topic (scratch 2772): `sid=31698 part=1`, 100 msgs,
+  package worker `exit=0`, `err=0`, 160s; topic with **100/100** messages;
+  topic deleted and production resumed;
+- production resumed at 170/5814.
 
-## Critérios para merge
+## Merge criteria
 
-- [ ] paridade total de comandos e exit codes
-  (resta decidir fallback tmux e `worker --tmp-mode`)
-- [x] `status --json` com os mesmos campos + `paused`
-- [x] worker real processando bloco em tópico de teste
-- [x] 118 testes passando
-- [x] install/bootstrap portados
-- [x] TUI portada (render validado)
-- [x] wrapper e template do unit apontando para o pacote
-- [x] dry-run na cópia do estado, sem gravar
-- [x] bloco real em tópico de teste (100/100)
-- [x] container Docker validado (build, status, doctor, dry-run e e2e)
-- [x] modos de temp no Docker (`auto`, `tmpfs`, `disk`)
-- [x] Podman instalado e validado (rootless, e2e 100/100)
-- [x] LXC privilegiado validado (status/doctor/dry-run/e2e 100/100)
-- [x] CI/CD: matriz 3.10–3.13, ruff, coverage, Docker build, release GHCR
-- [ ] aprovação para merge
+- [ ] full command and exit code parity
+  (still need to decide tmux fallback and `worker --tmp-mode`)
+- [x] `status --json` with the same fields + `paused`
+- [x] real worker processing a block in a test topic
+- [x] 118 tests passing
+- [x] install/bootstrap ported
+- [x] TUI ported (render validated)
+- [x] wrapper and unit template pointing to the package
+- [x] dry-run on a state copy, without writing
+- [x] real block in test topic (100/100)
+- [x] Docker container validated (build, status, doctor, dry-run and e2e)
+- [x] temp modes in Docker (`auto`, `tmpfs`, `disk`)
+- [x] Podman installed and validated (rootless, e2e 100/100)
+- [x] privileged LXC validated (status/doctor/dry-run/e2e 100/100)
+- [x] CI/CD: 3.10–3.13 matrix, ruff, coverage, Docker build, GHCR release
+- [ ] approval to merge
 
-## Segurança
+## Security
 
-- Não rodar o worker desta branch contra o estado real enquanto o systemd
-  estiver ativo (o lock impede, mas evite).
-- Não fazer merge sem validação e aprovação.
+- Do not run the worker from this branch against real state while systemd
+  is active (the lock prevents it, but avoid it).
+- Do not merge without validation and approval.
 
-## Histórico
+## History
 
-- `0270cdd` pacote + worker + status/doctor.
+- `0270cdd` package + worker + status/doctor.
 - `f9cb282` verify/repair/deep/service.
-- `2c3e3ee` merge da main (inclui fix do peer de destino no repair).
+- `2c3e3ee` main merge (includes destination peer fix in repair).

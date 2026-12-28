@@ -87,7 +87,7 @@ def test_auth_error_line():
         "Error: not authorized. please login first"
     )
     assert tdl.auth_error_line("AUTH_KEY_UNREGISTERED") == "AUTH_KEY_UNREGISTERED"
-    assert tdl.auth_error_line("erro qualquer") == ""
+    assert tdl.auth_error_line("some error") == ""
     assert tdl.auth_error_line("") == ""
 
 

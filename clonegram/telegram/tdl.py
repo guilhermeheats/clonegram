@@ -17,7 +17,7 @@ TIMEOUT_GRACE = 1.0
 
 
 def auth_error_line(text):
-    """Devolve a linha que indica perda de autorização, se houver."""
+    """Returns the line indicating loss of authorization, if any."""
     for line in (text or "").splitlines():
         low = line.lower()
         if any(marker in low for marker in AUTH_MARKERS):
@@ -101,7 +101,7 @@ def forward(
     cancel=None,
     cancel_grace=CANCEL_GRACE,
 ):
-    """Executa tdl forward; devolve (returncode, timed_out, cancelled)."""
+    """Runs tdl forward; returns (returncode, timed_out, cancelled)."""
     opts = options or tuning.effective()[0]
     cmd = [
         "tdl",
@@ -152,7 +152,7 @@ def run(args, env=None, timeout=None):
 
 
 def _timeout_result(cmd, exc):
-    return subprocess.CompletedProcess(cmd, 124, "", f"timeout após {exc.timeout}s")
+    return subprocess.CompletedProcess(cmd, 124, "", f"timeout after {exc.timeout}s")
 
 
 def export_topic(chat_id, thread, out_path, timeout=600):

@@ -38,7 +38,7 @@ def test_render_unit_text_requires_days_placeholder(tmp_path):
     except ValueError as exc:
         assert "{{DAYS}}" in str(exc)
     else:
-        raise AssertionError("deveria exigir {{DAYS}}")
+        raise AssertionError("should require {{DAYS}}")
 
 
 def test_render_unit_text_rejects_newlines_and_escapes_percent(tmp_path):
@@ -143,7 +143,7 @@ def test_remove_units_ignores_missing_unit_and_reports_errors(tmp_path):
     assert calls[0] == ("disable", "--now", "x.timer")
     assert calls[-1] == ("daemon-reload",)
 
-    # Sem arquivos de unit, remove_units é idempotente e não chama systemctl.
+    # Without unit files, remove_units is idempotent and does not call systemctl.
     calls.clear()
     errors = systemd_units.remove_units(
         lambda *args: calls.append(args) or (False, "boom"),
