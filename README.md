@@ -392,9 +392,11 @@ shellcheck, ruff, pytest with minimum 70% coverage, Docker image build
 console script smoke test and artifact inspection.
 Release on tag `v*` builds wheel/sdist once, attaches them with `SHA256SUMS`
 to the GitHub Release, publishes the image to GHCR, creates the release and can
-optionally publish to PyPI via Trusted Publishing (`PYPI_PUBLISH=true`). Versioning,
-bump per release/tag and the mandatory checklist (**on every release/bump, update
-the release**) are in [docs/release.md](docs/release.md); history is in
+optionally publish to PyPI via Trusted Publishing (`PYPI_PUBLISH=true`). The
+standard release policy (SemVer + Conventional Commits + Keep a Changelog +
+protected Release PR workflow) and mandatory checklist (**on every
+release/bump, update the release**) are in
+[docs/release.md](docs/release.md); history is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation

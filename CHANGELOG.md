@@ -16,6 +16,9 @@ Versioning.
 
 ### Changed
 
+- Adopted the standard release flow: SemVer + Conventional Commits + Keep a
+  Changelog + protected Release PR (merge of the Release PR authorizes the
+  release); qualifying `feat`/`fix`/breaking changes are released promptly.
 - Translated the project documentation, CLI/core messages, bot alerts, prompts,
   workflow input description and internal docstrings/comments to English.
 - Prompt answers now accept only `y`/`yes`/`n`/`no` (case-insensitive); legacy
