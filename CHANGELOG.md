@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-29
+
 ### Added
 
 - `prune-logs` now compresses older block logs to `.log.gz`
