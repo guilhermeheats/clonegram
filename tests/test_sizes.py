@@ -28,6 +28,11 @@ def test_parse_size_invalid(text):
         parse_size(text)
 
 
+def test_parse_size_rejects_huge_values():
+    with pytest.raises(ValueError):
+        parse_size("9" * 400, allow_zero=True)
+
+
 def test_parse_size_allows_zero_when_requested():
     assert parse_size("0", allow_zero=True) == 0
     assert parse_size("0B", allow_zero=True) == 0

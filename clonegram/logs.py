@@ -159,6 +159,9 @@ def _cleanup_stale_temps(now):
             info = entry.stat(follow_symlinks=False)
             if not stat.S_ISREG(info.st_mode) or info.st_mtime >= cutoff:
                 continue
+            current = os.lstat(entry.path)
+            if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                continue
             os.unlink(entry.path)
         except OSError:
             continue
@@ -291,9 +294,12 @@ def _compress_entry(entry):
     except BaseException:
         source.close()
         raise
+    tmp_identity = None
     try:
         try:
             os.fchmod(tmp_fd, mode)
+            tmp_stat = os.fstat(tmp_fd)
+            tmp_identity = (tmp_stat.st_dev, tmp_stat.st_ino)
             raw = os.fdopen(tmp_fd, "wb")
         except BaseException:
             os.close(tmp_fd)
@@ -311,6 +317,12 @@ def _compress_entry(entry):
             raw.flush()
             os.fsync(raw.fileno())
         os.utime(tmp, (info.st_atime, info.st_mtime))
+        current_tmp = os.lstat(tmp)
+        if (
+            not stat.S_ISREG(current_tmp.st_mode)
+            or (current_tmp.st_dev, current_tmp.st_ino) != tmp_identity
+        ):
+            raise OSError("temporary file changed during compression")
         latest = os.lstat(entry.path)
         if not _same_identity(latest, entry.identity):
             raise OSError("log changed during compression")

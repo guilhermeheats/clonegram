@@ -16,7 +16,14 @@ def _tail_text(path, limit=TAIL_BYTES):
 def _log_filename(sid, part):
     if isinstance(sid, bool) or isinstance(part, bool):
         return None
-    if not str(sid).isdigit() or not str(part).isdigit():
+    sid_text = str(sid)
+    part_text = str(part)
+    if not (
+        sid_text.isascii()
+        and part_text.isascii()
+        and sid_text.isdigit()
+        and part_text.isdigit()
+    ):
         return None
     return f"{int(sid)}-{int(part)}.log"
 
@@ -30,7 +37,12 @@ def auth_failed_keys(state):
         if filename is None:
             continue
         base = os.path.join(paths.LOG_DIR, filename)
-        log_path = base if os.path.exists(base) else base + ".gz"
+        if logview.is_regular(base):
+            log_path = base
+        elif logview.is_regular(base + ".gz"):
+            log_path = base + ".gz"
+        else:
+            continue
         if auth_error_line(_tail_text(log_path)):
             keys.append(key)
     return sorted(keys)

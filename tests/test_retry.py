@@ -70,6 +70,21 @@ def test_retry_auth_ignores_invalid_sid_part_paths(tmp_path, monkeypatch):
     outside = tmp_path / "outside-1.log"
     outside.write_text("Error: not authorized\n", encoding="utf-8")
     assert retry.auth_failed_keys({"bad": _record("../outside", 1)}) == []
+    assert retry.auth_failed_keys({"bad": _record("²", 1)}) == []
+
+
+def test_retry_auth_ignores_symlink_log(tmp_path, monkeypatch):
+    _state_path, logs = _setup(
+        tmp_path,
+        monkeypatch,
+        {"1:001.json": _record(1, 1)},
+    )
+    outside = tmp_path / "outside.log"
+    outside.write_text("Error: not authorized\n", encoding="utf-8")
+    import os as _os
+
+    _os.symlink(outside, logs / "1-1.log")
+    assert retry.auth_failed_keys({"1:001.json": _record(1, 1)}) == []
 
 
 def test_retry_auth_dry_run_does_not_write_or_pause(tmp_path, monkeypatch):

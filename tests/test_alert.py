@@ -253,6 +253,15 @@ def test_auth_error_detects_latest_compressed_log(tmp_path, monkeypatch):
     assert "not authorized" in alert.auth_error()
 
 
+def test_auth_error_missing_logs_returns_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "missing-logs"))
+    monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "missing-pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "missing-paused"))
+    assert alert.auth_error() == ""
+    assert alert._last_line(paths.LOG) == ""
+
+
 def test_auth_error_ignores_symlinks_and_dangling_entries(tmp_path, monkeypatch):
     logs = tmp_path / "forward-logs"
     logs.mkdir()

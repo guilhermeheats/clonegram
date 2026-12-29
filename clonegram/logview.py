@@ -69,7 +69,7 @@ def log_files(log_dir):
 
 
 def tail_text(path, max_bytes):
-    if max_bytes is None or max_bytes <= 0:
+    if max_bytes is None or max_bytes <= 0 or not is_regular(path):
         return ""
     try:
         if not is_compressed(path):
@@ -95,9 +95,12 @@ def tail_text(path, max_bytes):
 
 
 def tail_lines(path, limit):
-    if limit is None or limit <= 0:
+    if limit is None or limit <= 0 or not is_regular(path):
         return []
-    return read_lines(path, limit=limit)
+    try:
+        return read_lines(path, limit=limit)
+    except READ_ERRORS:
+        return []
 
 
 def clean_line(line):
@@ -326,4 +329,6 @@ class LogFollower:
             lines.append(raw[pos : match.start()].decode("utf-8", "replace"))
             pos = match.end()
         self._pending = raw[pos:]
+        if len(self._pending) > MAX_LINE_BYTES:
+            self._pending = self._pending[-MAX_LINE_BYTES:]
         return [clean_line(line) for line in lines]

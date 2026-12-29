@@ -129,6 +129,18 @@ def test_corrupted_gzip_is_handled_without_traceback(tmp_path):
     assert logview.tail_text(str(bad), 1024) == ""
 
 
+def test_tail_helpers_return_empty_for_missing_or_symlink(tmp_path):
+    missing = tmp_path / "missing.log"
+    assert logview.tail_lines(str(missing), 10) == []
+    assert logview.tail_text(str(missing), 100) == ""
+    outside = tmp_path / "outside.log"
+    outside.write_text("external\n", encoding="utf-8")
+    link = tmp_path / "link.log"
+    os.symlink(outside, link)
+    assert logview.tail_lines(str(link), 10) == []
+    assert logview.tail_text(str(link), 100) == ""
+
+
 def test_log_follower_reads_appends_and_truncation(tmp_path):
     path = tmp_path / "run.log"
     path.write_text("old\n", encoding="utf-8")
