@@ -136,12 +136,12 @@ def test_security_packaging_invariants():
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )
-    assert release.count("${{ inputs.tag || github.ref_name }}") == 1
-    assert 'echo "value=${{ inputs.tag || github.ref_name }}"' not in release
+    assert "${{ inputs.tag || github.ref_name }}" not in release
+    assert "concurrency:\n  group: release\n  cancel-in-progress: false" in release
     assert release.count("INPUT_TAG: ${{ inputs.tag }}") == 1
     assert "  test:\n    needs: prepare" in release
     assert "  build:\n    needs: [prepare, test]" in release
-    assert "  image:\n    needs: [prepare, test]" in release
+    assert "  image:\n    needs: [prepare, test, build]" in release
     assert "  release:\n    needs: [prepare, build, image]" in release
     assert (
         "  pypi:\n"
@@ -152,8 +152,9 @@ def test_security_packaging_invariants():
     assert release.count("persist-credentials: false") == 4
     assert "sha256sum -- *.whl *.tar.gz > SHA256SUMS" in release
     assert "version mismatch:" in release
-    assert "actions/upload-artifact@v4" in release
-    assert release.count("actions/download-artifact@v4") == 2
+    assert release.count("actions/upload-artifact@v4") == 2
+    assert release.count("actions/download-artifact@v4") == 3
+    assert "name: checksums" in release
     assert (
         "files: |\n"
         "            dist/*.whl\n"
@@ -172,6 +173,8 @@ def test_security_packaging_invariants():
     assert "secrets." not in pypi
     assert "python -m build" not in pypi
     assert "actions/checkout" not in pypi
+    assert "name: packages" in pypi
+    assert "name: checksums" not in pypi
 
 
 def test_templates_are_packaged_resources(monkeypatch):

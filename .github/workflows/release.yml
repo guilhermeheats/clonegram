@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -106,11 +106,19 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: packages
-          path: dist/*
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+      - name: upload checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
           if-no-files-found: error
 
   image:
-    needs: [prepare, test]
+    needs: [prepare, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -149,6 +157,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: packages
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
           path: dist
       - name: extract changelog
         env:
