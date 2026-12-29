@@ -7,6 +7,12 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Release workflow now builds wheel/sdist, attaches them with `SHA256SUMS` to
+  the GitHub Release, and supports opt-in PyPI Trusted Publishing
+  (`PYPI_PUBLISH=true`).
+
 ### Changed
 
 - Translated the project documentation, CLI/core messages, bot alerts, prompts,

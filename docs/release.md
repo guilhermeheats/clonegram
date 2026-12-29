@@ -23,15 +23,21 @@ per release/tag, not on every PR.
    `ruff check clonegram tests`, `compileall` and `git diff --check`; the CI
    `package` job validates the wheel/sdist build and console script smoke test.
 5. Create the commit `chore(release): vX.Y.Z` and tag `vX.Y.Z`; push both.
-6. Follow `.github/workflows/release.yml`: tests, GHCR image publication
-   (`vX.Y.Z` and `latest`) and GitHub Release creation.
+6. Follow `.github/workflows/release.yml`: tests, wheel/sdist build and smoke,
+   attachment of `*.whl`, `*.tar.gz` and `SHA256SUMS` to the GitHub Release,
+   GHCR image publication (`vX.Y.Z` and `latest`) and GitHub Release creation.
 7. **On every release/bump, update the release:** the workflow automatically
    extracts the `[X.Y.Z]` section from `CHANGELOG.md` and sends it as the body of
-   GitHub Release `vX.Y.Z`. Check that the tag, notes and GHCR image
-   match the published version; if the workflow is rerun/manual, use
+   GitHub Release `vX.Y.Z`. Check that the tag, notes, wheel/sdist/checksums and
+   GHCR image match the published version; if the workflow is rerun/manual, use
    `gh release edit vX.Y.Z --notes-file <file>` to sync the notes.
-8. Validate `clonegram -v`/`clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
-   in the TUI and `"version": "X.Y.Z"` in the backup.
+8. Optional PyPI publication uses Trusted Publishing (no token): configure the
+   `pypi` environment and trusted publisher for the repository/workflow
+   `release.yml` on PyPI, then set the repository variable
+   `PYPI_PUBLISH=true`. The `pypi` job is skipped unless that variable is set.
+9. Validate `clonegram -v`/`clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
+   in the TUI and `"version": "X.Y.Z"` in the backup. After PyPI publication,
+   validate `pipx install clonegram` and `uv tool install clonegram`.
 
 ## Permanent rule
 

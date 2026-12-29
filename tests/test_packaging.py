@@ -141,7 +141,19 @@ def test_security_packaging_invariants():
     assert "  test:\n    needs: prepare" in release
     assert "  image:\n    needs: [prepare, test]" in release
     assert "  release:\n    needs: [prepare, image]" in release
-    assert release.count("ref: refs/tags/${{ needs.prepare.outputs.tag }}") == 3
+    assert (
+        "  pypi:\n    if: vars.PYPI_PUBLISH == 'true'\n    needs: [prepare, release]"
+    ) in release
+    assert release.count("ref: refs/tags/${{ needs.prepare.outputs.tag }}") == 4
+    assert "sha256sum *.whl *.tar.gz > SHA256SUMS" in release
+    assert (
+        "files: |\n"
+        "            dist/*.whl\n"
+        "            dist/*.tar.gz\n"
+        "            dist/SHA256SUMS"
+    ) in release
+    assert "pypa/gh-action-pypi-publish@release/v1" in release
+    assert "packages-dir: dist/" in release
     assert "permissions:\n  contents: read" in release
 
 

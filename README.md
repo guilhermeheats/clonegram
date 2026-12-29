@@ -60,8 +60,9 @@ clonegram --version
 clonegram install          # env/token, systemd unit, enable and linger
 ```
 
-After publication on PyPI, `pipx install clonegram`; `uv tool install .` also
-works. In a package installation, the `clonegram` command is the pipx/pip
+When PyPI publication is enabled (`PYPI_PUBLISH=true` with Trusted
+Publishing), `pipx install clonegram`; `uv tool install .` also works from the
+checkout. In a package installation, the `clonegram` command is the pipx/pip
 console script and `clonegram install` does not create/overwrite the local
 wrapper `~/.local/bin/clonegram` (the wrapper is only installed in a checkout
 with `clonegram.sh`). Unit templates live in `clonegram/templates/` inside the
