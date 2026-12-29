@@ -145,7 +145,7 @@ def test_security_packaging_invariants():
         "  pypi:\n    if: vars.PYPI_PUBLISH == 'true'\n    needs: [prepare, release]"
     ) in release
     assert release.count("ref: refs/tags/${{ needs.prepare.outputs.tag }}") == 4
-    assert "sha256sum *.whl *.tar.gz > SHA256SUMS" in release
+    assert "sha256sum ./*.whl ./*.tar.gz > SHA256SUMS" in release
     assert (
         "files: |\n"
         "            dist/*.whl\n"

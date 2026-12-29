@@ -108,7 +108,7 @@ jobs:
           python -m venv /tmp/release-venv
           /tmp/release-venv/bin/python -m pip install --no-deps dist/*.whl
           (cd /tmp && /tmp/release-venv/bin/clonegram --version && /tmp/release-venv/bin/clonegram --help >/dev/null)
-          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum ./*.whl ./*.tar.gz > SHA256SUMS)
       - name: extract changelog
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
