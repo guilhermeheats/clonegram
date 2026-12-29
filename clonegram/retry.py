@@ -1,7 +1,7 @@
 import os
 import sys
 
-from . import paths, service
+from . import logview, paths, service
 from .state import load as load_state
 from .state import save as save_state
 from .telegram.tdl import auth_error_line
@@ -10,14 +10,22 @@ TAIL_BYTES = 64 * 1024
 
 
 def _tail_text(path, limit=TAIL_BYTES):
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - limit))
-            return f.read().decode("utf-8", "replace")
-    except OSError:
-        return ""
+    return logview.tail_text(path, limit)
+
+
+def _log_filename(sid, part):
+    if isinstance(sid, bool) or isinstance(part, bool):
+        return None
+    sid_text = str(sid)
+    part_text = str(part)
+    if not (
+        sid_text.isascii()
+        and part_text.isascii()
+        and sid_text.isdigit()
+        and part_text.isdigit()
+    ):
+        return None
+    return f"{int(sid)}-{int(part)}.log"
 
 
 def auth_failed_keys(state):
@@ -25,11 +33,16 @@ def auth_failed_keys(state):
     for key, rec in state.items():
         if rec.get("status") != "failed":
             continue
-        sid = rec.get("sid")
-        part = rec.get("part")
-        if sid is None or part is None:
+        filename = _log_filename(rec.get("sid"), rec.get("part"))
+        if filename is None:
             continue
-        log_path = os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+        base = os.path.join(paths.LOG_DIR, filename)
+        if logview.is_regular(base):
+            log_path = base
+        elif logview.is_regular(base + ".gz"):
+            log_path = base + ".gz"
+        else:
+            continue
         if auth_error_line(_tail_text(log_path)):
             keys.append(key)
     return sorted(keys)

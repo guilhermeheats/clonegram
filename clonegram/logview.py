@@ -1,5 +1,9 @@
+import gzip
 import os
 import re
+import stat
+import struct
+import zlib
 from collections import deque
 
 ANSI_RE = re.compile(
@@ -20,6 +24,83 @@ WARN_RE = re.compile(r"\b(?:warn|warning|skip|retry|retrying)\b", re.IGNORECASE)
 LINE_BREAK_RE = re.compile(rb"\r\n|\r|\n")
 FOLLOW_INTERVAL = 0.25
 TAIL_FINGERPRINT = 64
+MAX_LINE_BYTES = 1 << 20
+MAX_GZIP_BYTES = 64 << 20
+READ_ERRORS = (OSError, EOFError, zlib.error, struct.error)
+
+
+def is_compressed(path):
+    return str(path).endswith(".gz")
+
+
+def is_regular(path):
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def open_binary(path):
+    if is_compressed(path):
+        return gzip.open(path, "rb")
+    return open(path, "rb")
+
+
+def log_files(log_dir):
+    try:
+        entries = list(os.scandir(log_dir))
+    except OSError:
+        return []
+    found = []
+    for entry in entries:
+        name = entry.name
+        if not (name.endswith(".log") or name.endswith(".log.gz")):
+            continue
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                continue
+        except OSError:
+            continue
+        found.append((entry.path, info.st_mtime))
+    return found
+
+
+def tail_text(path, max_bytes):
+    if max_bytes is None or max_bytes <= 0 or not is_regular(path):
+        return ""
+    try:
+        if not is_compressed(path):
+            with open(path, "rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                handle.seek(max(0, size - max_bytes))
+                return handle.read().decode("utf-8", "replace")
+        buffer = bytearray()
+        read_total = 0
+        with gzip.open(path, "rb") as handle:
+            while read_total < MAX_GZIP_BYTES:
+                chunk = handle.read(min(65536, MAX_GZIP_BYTES - read_total))
+                if not chunk:
+                    break
+                read_total += len(chunk)
+                buffer.extend(chunk)
+                if len(buffer) > max_bytes:
+                    del buffer[: len(buffer) - max_bytes]
+        return bytes(buffer).decode("utf-8", "replace")
+    except READ_ERRORS:
+        return ""
+
+
+def tail_lines(path, limit):
+    if limit is None or limit <= 0 or not is_regular(path):
+        return []
+    try:
+        return read_lines(path, limit=limit)
+    except READ_ERRORS:
+        return []
 
 
 def clean_line(line):
@@ -61,7 +142,9 @@ def read_lines(path, limit=None, grep=None, level=None, max_bytes=None):
         return []
     selected = deque(maxlen=limit) if limit is not None else []
     pending = b""
-    remaining = max_bytes
+    remaining = (
+        MAX_GZIP_BYTES if max_bytes is None and is_compressed(path) else max_bytes
+    )
 
     def consume(chunk):
         nonlocal pending
@@ -76,21 +159,26 @@ def read_lines(path, limit=None, grep=None, level=None, max_bytes=None):
                 selected.append(line)
             pos = match.end()
         pending = data[pos:]
+        if len(pending) > MAX_LINE_BYTES:
+            pending = pending[-MAX_LINE_BYTES:]
 
-    with open(path, "rb") as handle:
-        while True:
-            if remaining is not None:
-                if remaining <= 0:
+    try:
+        with open_binary(path) as handle:
+            while True:
+                if remaining is not None:
+                    if remaining <= 0:
+                        break
+                    size = min(65536, remaining)
+                else:
+                    size = 65536
+                chunk = handle.read(size)
+                if not chunk:
                     break
-                size = min(65536, remaining)
-            else:
-                size = 65536
-            chunk = handle.read(size)
-            if not chunk:
-                break
-            if remaining is not None:
-                remaining -= len(chunk)
-            consume(chunk)
+                if remaining is not None:
+                    remaining -= len(chunk)
+                consume(chunk)
+    except (gzip.BadGzipFile, EOFError, zlib.error, struct.error):
+        return list(selected)
     if pending:
         line = clean_line(pending.decode("utf-8", "replace"))
         if matches(line, grep=grep, level=level):
@@ -99,23 +187,15 @@ def read_lines(path, limit=None, grep=None, level=None, max_bytes=None):
 
 
 def find_log(primary, log_dir):
-    if os.path.isfile(primary):
+    if is_regular(primary):
         return primary
-    try:
-        names = os.listdir(log_dir)
-    except OSError:
-        return None
-    candidates = [
-        os.path.join(log_dir, name)
-        for name in names
-        if name.endswith(".log") and os.path.isfile(os.path.join(log_dir, name))
-    ]
+    candidates = log_files(log_dir)
     if not candidates:
         return None
-    try:
-        return max(candidates, key=os.path.getmtime)
-    except OSError:
-        return None
+    return max(
+        candidates,
+        key=lambda item: (item[1], not item[0].endswith(".gz")),
+    )[0]
 
 
 class LogFollower:
@@ -249,4 +329,6 @@ class LogFollower:
             lines.append(raw[pos : match.start()].decode("utf-8", "replace"))
             pos = match.end()
         self._pending = raw[pos:]
+        if len(self._pending) > MAX_LINE_BYTES:
+            self._pending = self._pending[-MAX_LINE_BYTES:]
         return [clean_line(line) for line in lines]

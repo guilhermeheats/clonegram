@@ -144,8 +144,10 @@ journalctl --user -u clonegram.service -f   # systemd
 docker logs -f clonegram                    # container
 ```
 
-`logs` strips ANSI/CR only on display (the original file stays intact) and uses the
-most recent `forward-logs/*.log` if `forward-run.log` does not exist.
+`logs` strips ANSI/CR only on display (the original file stays intact) and uses
+the most recent `forward-logs/*.log` or `forward-logs/*.log.gz` if
+`forward-run.log` does not exist (compressed logs are read transparently;
+`-f` follow requires a plain `.log`).
 
 ## Paused status
 

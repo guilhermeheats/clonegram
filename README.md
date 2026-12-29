@@ -169,7 +169,9 @@ In Logs, `/` searches (case-insensitive), `n`/`N` go to the next/previous one an
 `Esc` clears the search; `e`/`w` filter errors/warnings, `f` toggles follow, `r`
 refreshes, `g`/`G` go to top/bottom and `PgUp`/`PgDn` scroll pages. ANSI codes
 and `\r` are stripped only on display (the original log is preserved); without
-`forward-run.log`, it uses the most recent `forward-logs/*.log`. In the gutter, `!`
+`forward-run.log`, it uses the most recent `forward-logs/*.log` or
+`forward-logs/*.log.gz` (gzip-compressed block logs are read transparently).
+In the gutter, `!`
 marks an error and `~` a warning (including in the `mono` theme). The mouse selects tabs and
 action items, and the wheel scrolls the log.
 
@@ -329,8 +331,9 @@ the current block finishes and is saved before reload.
 ./clonegram.sh reset-topic <sid> --force --no-restart
 ./clonegram.sh retry --auth --dry-run          # list auth failures
 ./clonegram.sh retry --auth -y                 # reset attempts of those failures
-./clonegram.sh prune-logs --dry-run            # logs older than 3 days
-./clonegram.sh prune-logs --days 3 -y          # remove old logs
+./clonegram.sh prune-logs --dry-run            # list compress/remove actions
+./clonegram.sh prune-logs --days 3 --max-bytes 512MiB -y
+./clonegram.sh prune-logs --compress-after-days 1 --max-bytes 1GiB
 ./clonegram.sh prune-logs --install --days 3   # daily systemd timer (03:30)
 ./clonegram.sh prune-logs --uninstall
 ```
@@ -343,9 +346,14 @@ from the clone and not user conversations.
 parts whose last log has an auth error and resumes. Generic failures are not
 touched; use `--dry-run` to check the list first.
 
-`prune-logs` removes block logs older than `--days` (default 3) and always
-keeps the most recent one. `--dry-run` lists without deleting; `-y` confirms without a prompt.
-`--install [--days N]` installs/enables the daily systemd timer
+`prune-logs` removes block logs older than `--days` (default 3), always keeps
+the most recent log and the active block log, and compresses older logs to
+`.log.gz` after `--compress-after-days` (default 1). A total size cap
+`--max-bytes` (default `512MiB`; `0` disables) compresses and then removes the
+oldest unprotected logs until the directory fits; `CLONEGRAM_LOGS_MAX_BYTES` and
+`CLONEGRAM_LOGS_COMPRESS_AFTER_DAYS` provide the same defaults. `--dry-run`
+lists would-compress/would-remove without changing files; `-y` confirms without
+a prompt. `--install [--days N]` installs/enables the daily systemd timer
 (`clonegram-prune.timer`, 03:30, `Persistent=true`); `--uninstall` removes it.
 `forward-run.log` is rotated automatically by the worker (5 MiB, up to 3
 copies `.1..3`) so it does not grow indefinitely; `prune-logs` uses a lock so it

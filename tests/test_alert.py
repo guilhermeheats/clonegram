@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 import pytest
@@ -232,6 +233,46 @@ def test_auth_error_detects_latest_log(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "LOG_DIR", str(logs))
     monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
     assert "not authorized" in alert.auth_error()
+
+
+def test_auth_error_detects_latest_compressed_log(tmp_path, monkeypatch):
+    import gzip
+    import os
+
+    logs = tmp_path / "forward-logs"
+    logs.mkdir()
+    plain = logs / "1-1.log"
+    plain.write_text("ok\n", encoding="utf-8")
+    compressed = logs / "2-1.log.gz"
+    with gzip.open(compressed, "wb") as handle:
+        handle.write(b"Error: not authorized. please login first\n")
+    os.utime(plain, (100, 100))
+    os.utime(compressed, (200, 200))
+    monkeypatch.setattr(paths, "LOG_DIR", str(logs))
+    monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
+    assert "not authorized" in alert.auth_error()
+
+
+def test_auth_error_missing_logs_returns_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path / "missing-logs"))
+    monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
+    monkeypatch.setattr(paths, "PAUSE", str(tmp_path / "missing-pause"))
+    monkeypatch.setattr(paths, "PAUSED", str(tmp_path / "missing-paused"))
+    assert alert.auth_error() == ""
+    assert alert._last_line(paths.LOG) == ""
+
+
+def test_auth_error_ignores_symlinks_and_dangling_entries(tmp_path, monkeypatch):
+    logs = tmp_path / "forward-logs"
+    logs.mkdir()
+    outside = tmp_path / "outside.log"
+    outside.write_text("Error: not authorized\n", encoding="utf-8")
+    os.symlink(outside, logs / "evil.log.gz")
+    os.symlink(logs / "missing.log.gz", logs / "dangling.log")
+    (logs / "good.log").write_text("ok\n", encoding="utf-8")
+    monkeypatch.setattr(paths, "LOG_DIR", str(logs))
+    monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
+    assert alert.auth_error() == ""
 
 
 def test_auth_error_ignores_old_stdout_when_running(tmp_path, monkeypatch):

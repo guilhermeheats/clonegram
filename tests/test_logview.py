@@ -1,3 +1,4 @@
+import gzip
 import os
 
 from clonegram import logview
@@ -64,6 +65,80 @@ def test_find_log_prefers_primary_and_latest(tmp_path):
     assert logview.find_log(str(primary), str(log_dir)) == str(new)
     primary.write_text("main\n", encoding="utf-8")
     assert logview.find_log(str(primary), str(log_dir)) == str(primary)
+
+
+def test_read_lines_and_find_log_support_gzip_logs(tmp_path):
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    primary = tmp_path / "forward-run.log"
+    old = log_dir / "1-1.log"
+    new = log_dir / "2-1.log.gz"
+    old.write_text("old\n", encoding="utf-8")
+    raw = "\x1b[32mINFO\x1b[0m ready\rERROR auth timeout\nWARN SKIP retry\n"
+    with gzip.open(new, "wb") as handle:
+        handle.write(raw.encode("utf-8"))
+    os.utime(old, (100, 100))
+    os.utime(new, (200, 200))
+    assert logview.find_log(str(primary), str(log_dir)) == str(new)
+    assert logview.read_lines(new) == [
+        "INFO ready",
+        "ERROR auth timeout",
+        "WARN SKIP retry",
+    ]
+    assert logview.read_lines(new, limit=1) == ["WARN SKIP retry"]
+    assert logview.read_lines(new, grep="auth") == ["ERROR auth timeout"]
+    assert logview.read_lines(new, level="error") == ["ERROR auth timeout"]
+    primary.write_text("main\n", encoding="utf-8")
+    assert logview.find_log(str(primary), str(log_dir)) == str(primary)
+
+
+def test_find_log_tie_prefers_plain_log_and_tail_text_reads_gzip(tmp_path):
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    plain = log_dir / "1-1.log"
+    compressed = log_dir / "1-1.log.gz"
+    plain.write_text("plain\n", encoding="utf-8")
+    with gzip.open(compressed, "wb") as handle:
+        handle.write(b"line1\nlast line\n")
+    os.utime(plain, (50, 50))
+    os.utime(compressed, (50, 50))
+    assert logview.find_log(str(tmp_path / "missing.log"), str(log_dir)) == str(plain)
+    assert logview.tail_text(str(compressed), 10) == "last line\n"
+    assert "last line" in logview.tail_text(str(compressed), 4096)
+
+
+def test_find_log_ignores_symlinks_dangling_and_fifo(tmp_path):
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    outside = tmp_path / "outside.log"
+    outside.write_text("external secret\n", encoding="utf-8")
+    os.utime(outside, (300, 300))
+    os.symlink(outside, log_dir / "evil.log")
+    os.symlink(log_dir / "missing-target.log", log_dir / "dangling.log")
+    os.mkfifo(log_dir / "pipe.log")
+    good = log_dir / "good.log"
+    good.write_text("good\n", encoding="utf-8")
+    os.utime(good, (100, 100))
+    assert logview.find_log(str(tmp_path / "missing.log"), str(log_dir)) == str(good)
+
+
+def test_corrupted_gzip_is_handled_without_traceback(tmp_path):
+    bad = tmp_path / "bad.log.gz"
+    bad.write_bytes(b"not a gzip file")
+    assert logview.read_lines(bad) == []
+    assert logview.tail_text(str(bad), 1024) == ""
+
+
+def test_tail_helpers_return_empty_for_missing_or_symlink(tmp_path):
+    missing = tmp_path / "missing.log"
+    assert logview.tail_lines(str(missing), 10) == []
+    assert logview.tail_text(str(missing), 100) == ""
+    outside = tmp_path / "outside.log"
+    outside.write_text("external\n", encoding="utf-8")
+    link = tmp_path / "link.log"
+    os.symlink(outside, link)
+    assert logview.tail_lines(str(link), 10) == []
+    assert logview.tail_text(str(link), 100) == ""
 
 
 def test_log_follower_reads_appends_and_truncation(tmp_path):

@@ -95,11 +95,14 @@ Show the last N matching lines from
 .IR forward\-run.log ,
 or the latest
 .IR forward\-logs/*.log
+or
+.IR forward\-logs/*.log.gz
 when it is absent (default: 20). ANSI escapes are stripped for display; log
 files are kept intact.
 .TP
 .B \-f, \-\-follow
-Follow new log lines (filters also apply to new lines).
+Follow new log lines (filters also apply to new lines). Requires an
+uncompressed .log file; compressed .log.gz files can be read without \fB\-f\fR.
 .TP
 .B \-\-last N
 Show the last N matching lines (overrides N).
@@ -114,13 +117,22 @@ Minimum level filter: error, warn or info.
 Show only error/auth/timeout/failed lines (same as \-\-level error; not with
 another \-\-level).
 .SS prune-logs
-Prune old block logs.
+Compress or prune old block logs, protecting the latest log and the log of the
+active block.
 .TP
 .B \-\-days N
 Delete logs older than N days (default: 3).
 .TP
+.B \-\-compress\-after\-days N
+Compress logs older than N days to .log.gz before removal (default: 1;
+environment: CLONEGRAM_LOGS_COMPRESS_AFTER_DAYS).
+.TP
+.B \-\-max\-bytes SIZE
+Total size limit for block logs in bytes or KiB/MiB/GiB; 0 disables (default:
+512MiB; environment: CLONEGRAM_LOGS_MAX_BYTES).
+.TP
 .B \-\-dry-run
-List what would be removed without deleting.
+List what would be compressed or removed without changing files.
 .TP
 .B \-y, \-\-yes
 Confirm without prompting.

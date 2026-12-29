@@ -1,5 +1,7 @@
+import gzip
 import json
 import os
+import time
 from types import SimpleNamespace
 
 from clonegram import __version__, cli, progress, state
@@ -563,6 +565,22 @@ def test_tail_line_strips_ansi_and_cr(tmp_path):
         encoding="utf-8",
     )
     assert cli._tail_line(str(log)) == "last line"
+
+
+def test_cmd_logs_reads_gzip_fallback_and_tail(tmp_path, monkeypatch, capsys):
+    logs = tmp_path / "forward-logs"
+    logs.mkdir()
+    compressed = logs / "1-1.log.gz"
+    with gzip.open(compressed, "wb") as handle:
+        handle.write(b"INFO ready\nERROR boom\n")
+    monkeypatch.setattr(cli.paths, "LOG", str(tmp_path / "missing.log"))
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(logs))
+    assert cli.cmd_logs(args(n=10, follow=False)) == 0
+    out = capsys.readouterr().out
+    assert "ERROR boom" in out
+    assert cli._tail_line(str(compressed)) == "ERROR boom"
+    assert cli.cmd_logs(args(n=10, follow=True)) == 1
+    assert "compressed" in capsys.readouterr().err
 
 
 def test_cmd_logs_follow_emits_new_filtered_lines(monkeypatch, capsys, tmp_path):
@@ -1207,11 +1225,53 @@ def test_cmd_prune_logs(monkeypatch):
     monkeypatch.setattr(
         cli.logs,
         "prune",
-        lambda days, yes, dry_run: calls.append((days, yes, dry_run)) or 0,
+        lambda days, yes, dry_run, **kwargs: (
+            calls.append((days, yes, dry_run, kwargs)) or 0
+        ),
     )
     assert cli.cmd_prune_logs(args(days=7, yes=True, dry_run=False)) == 0
-    assert cli.cmd_prune_logs(args(days=3, yes=False, dry_run=True)) == 0
-    assert calls == [(7, True, False), (3, False, True)]
+    assert (
+        cli.cmd_prune_logs(
+            args(
+                days=3,
+                yes=False,
+                dry_run=True,
+                compress_after_days=2,
+                max_bytes=1024,
+            )
+        )
+        == 0
+    )
+    assert calls == [
+        (7, True, False, {"compress_after_days": None, "max_bytes": None}),
+        (3, False, True, {"compress_after_days": 2, "max_bytes": 1024}),
+    ]
+
+
+def test_cmd_prune_logs_dry_run_uses_new_flags(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(cli.logs, "_active_block_names", lambda: set())
+    old = tmp_path / "old.log"
+    old.write_text("old\n", encoding="utf-8")
+    os.utime(old, (time.time() - 2 * 86400,) * 2)
+    fresh = tmp_path / "new.log"
+    fresh.write_text("new\n", encoding="utf-8")
+    assert (
+        cli.cmd_prune_logs(
+            args(
+                days=3,
+                yes=False,
+                dry_run=True,
+                compress_after_days=1,
+                max_bytes=0,
+            )
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "would compress:" in out
+    assert "old.log" in out
+    assert old.exists() and fresh.exists()
 
 
 def test_cmd_prune_logs_install(monkeypatch):
@@ -1253,6 +1313,32 @@ def test_cmd_prune_logs_install(monkeypatch):
         == 2
     )
     assert calls == [("install", 7), ("uninstall",)]
+    assert (
+        cli.cmd_prune_logs(
+            args(
+                days=3,
+                yes=False,
+                dry_run=False,
+                install=True,
+                uninstall=False,
+                max_bytes=1024,
+            )
+        )
+        == 2
+    )
+    assert (
+        cli.cmd_prune_logs(
+            args(
+                days=3,
+                yes=False,
+                dry_run=False,
+                install=False,
+                uninstall=True,
+                compress_after_days=2,
+            )
+        )
+        == 2
+    )
 
 
 def test_cmd_backup_actions(monkeypatch, capsys):
