@@ -1,4 +1,3 @@
-import glob
 import json
 import os
 import shutil
@@ -45,10 +44,9 @@ def _last_line(path):
 
 def auth_error():
     lines = []
-    logs = glob.glob(os.path.join(paths.LOG_DIR, "*.log"))
-    logs += glob.glob(os.path.join(paths.LOG_DIR, "*.log.gz"))
+    logs = logview.log_files(paths.LOG_DIR)
     if logs:
-        latest = max(logs, key=lambda path: (os.path.getmtime(path), path))
+        latest = max(logs, key=lambda item: (item[1], item[0]))[0]
         lines += _tail(latest, 80)
     if os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED):
         lines += _tail(paths.LOG, 20)

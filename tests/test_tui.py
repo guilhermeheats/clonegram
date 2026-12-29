@@ -654,7 +654,7 @@ def test_log_lines_and_empty_reason_support_gzip(tmp_path, monkeypatch):
         handle.write(b"\x1b[31mERROR boom\x1b[0m\nINFO ok\n")
     monkeypatch.setattr(tui, "current_log", lambda: str(compressed))
     assert tui.log_lines() == ["ERROR boom", "INFO ok"]
-    assert tui.log_empty_reason() == "log file unavailable"
+    assert tui.log_empty_reason() == ""
     empty = tmp_path / "empty.log.gz"
     with gzip.open(empty, "wb") as handle:
         handle.write(b"")

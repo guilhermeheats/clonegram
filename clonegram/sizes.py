@@ -20,7 +20,7 @@ FACTORS = {
 RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)\s*$")
 
 
-def parse_size(text):
+def parse_size(text, allow_zero=False):
     """Convert '2GiB', '2G', '512MiB' to bytes (G = GiB, binary)."""
     match = RE.match(str(text or ""))
     if not match:
@@ -31,6 +31,8 @@ def parse_size(text):
         raise ValueError(f"invalid unit: {match.group(2)!r}")
     value = int(round(number * FACTORS[unit]))
     if value <= 0:
+        if allow_zero and value == 0:
+            return 0
         raise ValueError("size must be > 0")
     return value
 

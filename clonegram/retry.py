@@ -13,16 +13,23 @@ def _tail_text(path, limit=TAIL_BYTES):
     return logview.tail_text(path, limit)
 
 
+def _log_filename(sid, part):
+    if isinstance(sid, bool) or isinstance(part, bool):
+        return None
+    if not str(sid).isdigit() or not str(part).isdigit():
+        return None
+    return f"{int(sid)}-{int(part)}.log"
+
+
 def auth_failed_keys(state):
     keys = []
     for key, rec in state.items():
         if rec.get("status") != "failed":
             continue
-        sid = rec.get("sid")
-        part = rec.get("part")
-        if sid is None or part is None:
+        filename = _log_filename(rec.get("sid"), rec.get("part"))
+        if filename is None:
             continue
-        base = os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+        base = os.path.join(paths.LOG_DIR, filename)
         log_path = base if os.path.exists(base) else base + ".gz"
         if auth_error_line(_tail_text(log_path)):
             keys.append(key)

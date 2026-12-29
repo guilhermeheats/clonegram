@@ -360,6 +360,53 @@ def test_prune_gz_collision_keeps_newer_and_replaces_older(tmp_path, monkeypatch
     assert gzip.open(gz_old, "rb").read() == b"replacement\n"
 
 
+def test_prune_replaces_old_gz_scheduled_for_removal_without_conflict(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_active_block_names", lambda: set())
+    old_gz = _write_gz(tmp_path, "old.log.gz", b"stale\n", 10)
+    source = _write_bytes(tmp_path, "old.log", b"fresh content\n", 2)
+    latest = _write_bytes(tmp_path, "latest.log", b"live\n", 0)
+    assert (
+        logs.prune(
+            days=3,
+            compress_after_days=1,
+            max_bytes=0,
+            assume_yes=True,
+        )
+        == 0
+    )
+    err = capsys.readouterr().err
+    assert "error:" not in err
+    assert not source.exists()
+    assert old_gz.exists()
+    assert gzip.open(old_gz, "rb").read() == b"fresh content\n"
+    assert latest.exists()
+
+
+def test_prune_replacing_existing_gz_does_not_double_count_quota(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_active_block_names", lambda: set())
+    old_gz = _write_gz(tmp_path, "x.log.gz", os.urandom(1000), 5)
+    source = _write_bytes(tmp_path, "x.log", b"replacement\n" * 100, 4)
+    latest = _write_bytes(tmp_path, "latest.log", b"live\n", 0)
+    assert (
+        logs.prune(
+            days=10,
+            compress_after_days=1,
+            max_bytes=500,
+            assume_yes=True,
+        )
+        == 0
+    )
+    assert not source.exists()
+    assert old_gz.exists()
+    assert gzip.open(old_gz, "rb").read() == b"replacement\n" * 100
+    assert old_gz.stat().st_size <= 500
+    assert latest.exists()
+
+
 def test_prune_compression_failure_keeps_original_and_returns_one(
     tmp_path, monkeypatch, capsys
 ):
@@ -385,6 +432,56 @@ def test_prune_compression_failure_keeps_original_and_returns_one(
     assert new.exists()
     assert not (tmp_path / "old.log.gz").exists()
     assert "error:" in capsys.readouterr().err
+
+
+def test_prune_cleans_stale_compression_temps_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_active_block_names", lambda: set())
+    latest = _write_bytes(tmp_path, "latest.log", b"live\n", 0)
+    stale = tmp_path / ".old.log.gz.dead.tmp"
+    stale.write_bytes(b"old temp")
+    stale_mtime = time.time() - 5 * 3600
+    os.utime(stale, (stale_mtime, stale_mtime))
+    fresh = tmp_path / ".new.log.gz.live.tmp"
+    fresh.write_bytes(b"new temp")
+    assert logs.prune(days=3, max_bytes=0, dry_run=False, assume_yes=True) == 0
+    assert not stale.exists()
+    assert fresh.exists()
+    assert latest.exists()
+
+
+def test_prune_grace_protects_recent_non_latest_active_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_active_block_names", lambda: set())
+    active_recent = _write_bytes(tmp_path, "active.log", b"x" * 500, 20 / (24 * 60))
+    newer = _write_bytes(tmp_path, "newer.log", b"y" * 500, 0)
+    assert (
+        logs.prune(
+            days=3,
+            compress_after_days=1,
+            max_bytes=1,
+            assume_yes=True,
+        )
+        == 0
+    )
+    assert active_recent.exists()
+    assert newer.exists()
+    assert not (tmp_path / "active.log.gz").exists()
+
+
+def test_compress_entry_rejects_symlink_swap(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(logs, "_active_block_names", lambda: set())
+    source = _write_bytes(tmp_path, "swap.log", b"content\n", 2)
+    entry = logs._log_entries()[0]
+    outside = tmp_path.parent / "outside-swap.log"
+    outside.write_bytes(b"external\n")
+    source.unlink()
+    os.symlink(outside, source)
+    with pytest.raises(OSError):
+        logs._compress_entry(entry)
+    assert outside.read_bytes() == b"external\n"
+    assert not (tmp_path / "swap.log.gz").exists()
 
 
 def test_rotate_run_log_below_threshold(tmp_path):

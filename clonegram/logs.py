@@ -5,10 +5,11 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 
-from . import atomic, paths, service, systemd_units
+from . import atomic, config, paths, service, sizes, systemd_units
 from .lock import FileLock
 
 DEFAULT_DAYS = 3
@@ -17,6 +18,7 @@ DEFAULT_MAX_BYTES = 512 << 20
 ENV_COMPRESS_AFTER_DAYS = "CLONEGRAM_LOGS_COMPRESS_AFTER_DAYS"
 ENV_MAX_BYTES = "CLONEGRAM_LOGS_MAX_BYTES"
 ACTIVE_GRACE_SECONDS = 15 * 60
+STALE_TEMP_AGE = 4 * 3600
 DEFAULT_RUN_LOG_MAX_BYTES = 5 << 20
 DEFAULT_RUN_LOG_KEEP = 3
 HOME = os.path.expanduser("~")
@@ -24,20 +26,6 @@ UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICE_TEMPLATE = systemd_units.template("clonegram-prune.service")
 TIMER_TEMPLATE = systemd_units.template("clonegram-prune.timer")
-
-SIZE_UNITS = {
-    "": 1,
-    "b": 1,
-    "k": 1 << 10,
-    "kb": 1 << 10,
-    "kib": 1 << 10,
-    "m": 1 << 20,
-    "mb": 1 << 20,
-    "mib": 1 << 20,
-    "g": 1 << 30,
-    "gb": 1 << 30,
-    "gib": 1 << 30,
-}
 
 
 @dataclass(frozen=True)
@@ -59,14 +47,7 @@ def parse_size(value):
         return value
     if not isinstance(value, str):
         raise ValueError(f"invalid size: {value!r}")
-    text = value.strip()
-    match = re.fullmatch(r"(\d+)\s*([A-Za-z]*)", text)
-    if not match:
-        raise ValueError(f"invalid size: {value!r}")
-    unit = match.group(2).lower()
-    if unit not in SIZE_UNITS:
-        raise ValueError(f"invalid size unit: {value!r}")
-    return int(match.group(1)) * SIZE_UNITS[unit]
+    return sizes.parse_size(value, allow_zero=True)
 
 
 def _env_int(name, default):
@@ -158,6 +139,31 @@ def _active_block_names():
     return names
 
 
+def _active_grace_seconds():
+    return max(ACTIVE_GRACE_SECONDS, config.part_timeout())
+
+
+def _cleanup_stale_temps(now):
+    try:
+        entries = list(os.scandir(paths.LOG_DIR))
+    except OSError:
+        return
+    cutoff = now - STALE_TEMP_AGE
+    for entry in entries:
+        name = entry.name
+        if not (name.startswith(".") and ".log.gz." in name and name.endswith(".tmp")):
+            continue
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_mtime >= cutoff:
+                continue
+            os.unlink(entry.path)
+        except OSError:
+            continue
+
+
 def _protected_paths(entries, now):
     protected = set()
     if entries:
@@ -165,8 +171,9 @@ def _protected_paths(entries, now):
         plain = [entry for entry in entries if not entry.compressed]
         if plain:
             protected.add(max(plain, key=lambda item: (item.mtime, item.path)).path)
+            grace = _active_grace_seconds()
             for entry in plain:
-                if entry.mtime >= now - ACTIVE_GRACE_SECONDS:
+                if entry.mtime >= now - grace:
                     protected.add(entry.path)
     active = _active_block_names()
     for entry in entries:
@@ -189,20 +196,47 @@ class _CountingWriter:
         pass
 
 
+def _open_source(entry):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(entry.path, flags)
+    except OSError as exc:
+        raise OSError(f"open {entry.path}: {exc}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"not a regular file: {entry.path}")
+        if (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+        ) != entry.identity:
+            raise OSError("log changed during prune")
+        return fd, info
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def _estimate_compressed_size(entry):
     sink = _CountingWriter()
     try:
-        with (
-            open(entry.path, "rb") as source,
-            gzip.GzipFile(
+        fd, _info = _open_source(entry)
+        try:
+            source = os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with source:
+            with gzip.GzipFile(
                 filename="",
                 mode="wb",
                 fileobj=sink,
                 compresslevel=6,
                 mtime=int(entry.mtime),
-            ) as archive,
-        ):
-            shutil.copyfileobj(source, archive, 1 << 20)
+            ) as archive:
+                shutil.copyfileobj(source, archive, 1 << 20)
         return sink.size
     except OSError:
         return max(0, entry.size // 4)
@@ -216,20 +250,16 @@ def _has_newer_gzip(entry):
     return stat.S_ISREG(existing.st_mode) and existing.st_mtime >= entry.mtime
 
 
+def _same_identity(info, identity):
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+    ) == identity
+
+
 def _compress_entry(entry):
-    try:
-        current = os.lstat(entry.path)
-    except OSError as exc:
-        raise OSError(f"stat {entry.path}: {exc}") from exc
-    if not stat.S_ISREG(current.st_mode):
-        raise OSError("source is not a regular file")
-    if (
-        current.st_dev,
-        current.st_ino,
-        current.st_size,
-        current.st_mtime_ns,
-    ) != entry.identity:
-        raise OSError("log changed during prune")
     target = entry.path + ".gz"
     try:
         existing = os.lstat(target)
@@ -237,40 +267,71 @@ def _compress_entry(entry):
         existing = None
     except OSError as exc:
         raise OSError(f"stat {target}: {exc}") from exc
+    source_fd, info = _open_source(entry)
     if existing is not None:
         if not stat.S_ISREG(existing.st_mode):
+            os.close(source_fd)
             raise OSError("target is not a regular file")
-        if existing.st_mtime >= current.st_mtime:
+        if existing.st_mtime >= info.st_mtime:
+            os.close(source_fd)
             return None
-    mode = stat.S_IMODE(current.st_mode)
-    tmp = atomic.prepare_temp(target, mode=mode)
     try:
-        with open(entry.path, "rb") as source, open(tmp, "wb") as raw:
+        source = os.fdopen(source_fd, "rb")
+    except BaseException:
+        os.close(source_fd)
+        raise
+    mode = stat.S_IMODE(info.st_mode)
+    parent = os.path.dirname(os.path.abspath(target))
+    try:
+        tmp_fd, tmp = tempfile.mkstemp(
+            prefix=f".{os.path.basename(target)}.",
+            suffix=".tmp",
+            dir=parent,
+        )
+    except BaseException:
+        source.close()
+        raise
+    try:
+        try:
+            os.fchmod(tmp_fd, mode)
+            raw = os.fdopen(tmp_fd, "wb")
+        except BaseException:
+            os.close(tmp_fd)
+            raise
+        tmp_fd = None
+        with source, raw:
             with gzip.GzipFile(
                 filename="",
                 mode="wb",
                 fileobj=raw,
                 compresslevel=6,
-                mtime=int(current.st_mtime),
+                mtime=int(info.st_mtime),
             ) as archive:
                 shutil.copyfileobj(source, archive, 1 << 20)
             raw.flush()
             os.fsync(raw.fileno())
-        os.chmod(tmp, mode)
-        os.utime(tmp, (current.st_atime, current.st_mtime))
+        os.utime(tmp, (info.st_atime, info.st_mtime))
         latest = os.lstat(entry.path)
-        if (
-            latest.st_dev,
-            latest.st_ino,
-            latest.st_size,
-            latest.st_mtime_ns,
-        ) != entry.identity:
+        if not _same_identity(latest, entry.identity):
             raise OSError("log changed during compression")
-        atomic.commit_temp(tmp, target, mode=mode)
+        os.replace(tmp, target)
         tmp = None
+        atomic._fsync_dir(parent)
+        latest = os.lstat(entry.path)
+        if not _same_identity(latest, entry.identity):
+            raise OSError("log changed during compression")
         os.unlink(entry.path)
         return os.path.getsize(target)
     except BaseException:
+        try:
+            source.close()
+        except OSError:
+            pass
+        if tmp_fd is not None:
+            try:
+                os.close(tmp_fd)
+            except OSError:
+                pass
         if tmp is not None:
             try:
                 os.unlink(tmp)
@@ -283,6 +344,7 @@ def _plan_prune(entries, now, days, compress_after_days, max_bytes):
     protected = _protected_paths(entries, now)
     cutoff = now - days * 86400
     compress_cutoff = now - compress_after_days * 86400
+    by_path = {entry.path: entry for entry in entries}
     removals = []
     kept = []
     for entry in entries:
@@ -294,17 +356,34 @@ def _plan_prune(entries, now, days, compress_after_days, max_bytes):
             kept.append(entry)
     compressions = []
     compress_by_path = {}
+    replaced = {}
 
     def add_compression(entry):
-        if entry.path not in compress_by_path:
-            compress_by_path[entry.path] = entry
-            compressions.append(entry)
+        if entry.path in compress_by_path:
+            return True
+        target_path = entry.path + ".gz"
+        target = by_path.get(target_path)
+        if target is not None:
+            if target.path in protected:
+                return False
+            if target.mtime >= entry.mtime:
+                return False
+        if _has_newer_gzip(entry):
+            return False
+        if target is not None:
+            removals[:] = [item for item in removals if item.path != target_path]
+            replaced[entry.path] = target
+        compress_by_path[entry.path] = entry
+        compressions.append(entry)
+        return True
 
     for entry in kept:
         if entry.compressed or entry.path in protected:
             continue
-        if entry.mtime < compress_cutoff and not _has_newer_gzip(entry):
+        if entry.mtime < compress_cutoff:
             add_compression(entry)
+    replaced_paths = {target.path for target in replaced.values()}
+    kept = [entry for entry in kept if entry.path not in replaced_paths]
     items = []
     for entry in kept:
         if entry.path in compress_by_path:
@@ -346,9 +425,20 @@ def _plan_prune(entries, now, days, compress_after_days, max_bytes):
             if total <= max_bytes:
                 break
             entry = item["entry"]
+            target_path = entry.path + ".gz"
+            target_item = next(
+                (candidate for candidate in items if candidate["path"] == target_path),
+                None,
+            )
+            if target_item is not None and target_item["protected"]:
+                continue
+            if not add_compression(entry):
+                continue
+            if target_item is not None:
+                items.remove(target_item)
+                total -= target_item["size"]
             old_size = item["size"]
             new_size = _estimate_compressed_size(entry)
-            add_compression(entry)
             item["path"] = entry.path + ".gz"
             item["size"] = new_size
             item["compress"] = True
@@ -369,6 +459,9 @@ def _plan_prune(entries, now, days, compress_after_days, max_bytes):
                     if candidate.path != entry.path
                 ]
                 compress_by_path.pop(entry.path, None)
+                target = replaced.pop(entry.path, None)
+                if target is not None:
+                    removals.append(target)
             removals.append(entry)
             total -= item["size"]
             items.remove(item)
@@ -424,13 +517,16 @@ def _print_action_list(label, entries, detail=""):
 
 
 def _prune(days, assume_yes, dry_run, compress_after_days, max_bytes):
+    now = time.time()
+    if not dry_run:
+        _cleanup_stale_temps(now)
     files = _log_entries()
     if not files:
         print("nothing to remove")
         return 0
     compressions, removals, limit_exceeded = _plan_prune(
         files,
-        time.time(),
+        now,
         days,
         compress_after_days,
         max_bytes,

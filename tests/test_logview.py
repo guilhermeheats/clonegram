@@ -107,6 +107,21 @@ def test_find_log_tie_prefers_plain_log_and_tail_text_reads_gzip(tmp_path):
     assert "last line" in logview.tail_text(str(compressed), 4096)
 
 
+def test_find_log_ignores_symlinks_dangling_and_fifo(tmp_path):
+    log_dir = tmp_path / "forward-logs"
+    log_dir.mkdir()
+    outside = tmp_path / "outside.log"
+    outside.write_text("external secret\n", encoding="utf-8")
+    os.utime(outside, (300, 300))
+    os.symlink(outside, log_dir / "evil.log")
+    os.symlink(log_dir / "missing-target.log", log_dir / "dangling.log")
+    os.mkfifo(log_dir / "pipe.log")
+    good = log_dir / "good.log"
+    good.write_text("good\n", encoding="utf-8")
+    os.utime(good, (100, 100))
+    assert logview.find_log(str(tmp_path / "missing.log"), str(log_dir)) == str(good)
+
+
 def test_corrupted_gzip_is_handled_without_traceback(tmp_path):
     bad = tmp_path / "bad.log.gz"
     bad.write_bytes(b"not a gzip file")

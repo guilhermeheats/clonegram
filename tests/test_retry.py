@@ -61,6 +61,17 @@ def test_retry_auth_reads_compressed_block_log(tmp_path, monkeypatch):
     assert retry.auth_failed_keys({"1:001.json": _record(1, 1)}) == ["1:001.json"]
 
 
+def test_retry_auth_ignores_invalid_sid_part_paths(tmp_path, monkeypatch):
+    _state_path, _logs = _setup(
+        tmp_path,
+        monkeypatch,
+        {"bad": _record("../outside", 1)},
+    )
+    outside = tmp_path / "outside-1.log"
+    outside.write_text("Error: not authorized\n", encoding="utf-8")
+    assert retry.auth_failed_keys({"bad": _record("../outside", 1)}) == []
+
+
 def test_retry_auth_dry_run_does_not_write_or_pause(tmp_path, monkeypatch):
     state_path, logs = _setup(tmp_path, monkeypatch, {"1:001.json": _record(1, 1)})
     (logs / "1-1.log").write_text("Error: not authorized\n", encoding="utf-8")

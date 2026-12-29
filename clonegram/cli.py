@@ -795,7 +795,7 @@ def cmd_logs(args):
     follow = getattr(args, "follow", False)
     if follow and logview.is_compressed(path):
         print(
-            f"error: cannot follow compressed log {path}; use --last without -f",
+            f"error: cannot follow compressed log {path}; omit -f to read it",
             file=sys.stderr,
         )
         return 1
@@ -1471,7 +1471,7 @@ def build_parser():
         "-f",
         "--follow",
         action="store_true",
-        help="follow new log lines",
+        help="follow new log lines (requires an uncompressed .log)",
     )
     p.set_defaults(func=cmd_logs)
 

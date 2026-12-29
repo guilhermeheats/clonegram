@@ -101,7 +101,8 @@ when it is absent (default: 20). ANSI escapes are stripped for display; log
 files are kept intact.
 .TP
 .B \-f, \-\-follow
-Follow new log lines (filters also apply to new lines).
+Follow new log lines (filters also apply to new lines). Requires an
+uncompressed .log file; compressed .log.gz files can be read without \fB\-f\fR.
 .TP
 .B \-\-last N
 Show the last N matching lines (overrides N).

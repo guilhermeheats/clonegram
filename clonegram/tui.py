@@ -669,7 +669,7 @@ def log_empty_reason():
                 return "log is empty"
     except logview.READ_ERRORS:
         return "log file unavailable"
-    return "log file unavailable"
+    return ""
 
 
 def filter_log_lines(lines, level):
