@@ -60,8 +60,9 @@ clonegram --version
 clonegram install          # env/token, systemd unit, enable and linger
 ```
 
-After publication on PyPI, `pipx install clonegram`; `uv tool install .` also
-works. In a package installation, the `clonegram` command is the pipx/pip
+When PyPI publication is enabled (`PYPI_PUBLISH=true` with Trusted
+Publishing), `pipx install clonegram`; `uv tool install .` also works from the
+checkout. In a package installation, the `clonegram` command is the pipx/pip
 console script and `clonegram install` does not create/overwrite the local
 wrapper `~/.local/bin/clonegram` (the wrapper is only installed in a checkout
 with `clonegram.sh`). Unit templates live in `clonegram/templates/` inside the
@@ -389,7 +390,9 @@ CI in `.github/workflows/ci.yml`: Python 3.10–3.13 matrix, `compileall`,
 shellcheck, ruff, pytest with minimum 70% coverage, Docker image build
 (base image `python:3.13-slim`) and `package` job with wheel/sdist build,
 console script smoke test and artifact inspection.
-Release on tag `v*` publishes the image to GHCR and creates the release. Versioning,
+Release on tag `v*` builds wheel/sdist once, attaches them with `SHA256SUMS`
+to the GitHub Release, publishes the image to GHCR, creates the release and can
+optionally publish to PyPI via Trusted Publishing (`PYPI_PUBLISH=true`). Versioning,
 bump per release/tag and the mandatory checklist (**on every release/bump, update
 the release**) are in [docs/release.md](docs/release.md); history is in
 [CHANGELOG.md](CHANGELOG.md).

@@ -23,15 +23,28 @@ per release/tag, not on every PR.
    `ruff check clonegram tests`, `compileall` and `git diff --check`; the CI
    `package` job validates the wheel/sdist build and console script smoke test.
 5. Create the commit `chore(release): vX.Y.Z` and tag `vX.Y.Z`; push both.
-6. Follow `.github/workflows/release.yml`: tests, GHCR image publication
-   (`vX.Y.Z` and `latest`) and GitHub Release creation.
+6. Follow `.github/workflows/release.yml`: tests, a single unprivileged `build`
+   job (validates `__version__` against the tag, builds wheel/sdist, smoke-tests
+   the installed wheel, writes `SHA256SUMS` and uploads the package artifact),
+   GHCR image publication (`vX.Y.Z` and `latest`), and GitHub Release creation
+   with the same `*.whl`, `*.tar.gz` and `SHA256SUMS` attached.
 7. **On every release/bump, update the release:** the workflow automatically
    extracts the `[X.Y.Z]` section from `CHANGELOG.md` and sends it as the body of
-   GitHub Release `vX.Y.Z`. Check that the tag, notes and GHCR image
-   match the published version; if the workflow is rerun/manual, use
-   `gh release edit vX.Y.Z --notes-file <file>` to sync the notes.
-8. Validate `clonegram -v`/`clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
-   in the TUI and `"version": "X.Y.Z"` in the backup.
+   GitHub Release `vX.Y.Z`. Check that the tag, notes, wheel/sdist/checksums and
+   GHCR image match the published version. Assets use `overwrite_files: false`;
+   for a corrected release, prefer a new patch version/tag instead of mutating
+   an existing one, and use `gh release edit vX.Y.Z --notes-file <file>` only to
+   sync notes.
+8. Optional PyPI publication uses Trusted Publishing (no token): on PyPI,
+   configure the trusted publisher for the repository, workflow `release.yml`
+   and environment name `pypi` exactly; on GitHub, protect the `pypi`
+   environment with required reviewers and deployment tag rules, then set the
+   repository variable `PYPI_PUBLISH=true`. The `pypi` job consumes the same
+   `build` artifact (no rebuild/token) and is skipped unless that variable is
+   set.
+9. Validate `clonegram -v`/`clonegram --version`, `status --json` (`version`), `CloneGram vX.Y.Z`
+   in the TUI and `"version": "X.Y.Z"` in the backup. After PyPI publication,
+   validate `pipx install clonegram` and `uv tool install clonegram`.
 
 ## Permanent rule
 
