@@ -9,7 +9,8 @@ CloneGram follows the standard release stack:
   `## [X.Y.Z] - YYYY-MM-DD`.
 - **Release PR workflow**: compatible with the protected `main` branch (PR + 6
   required checks); the merge of the Release PR is the explicit release
-  authorization, and tag/push still require `Allow once`.
+  authorization, merging it still requires local confirmation (`ask`/Allow
+  once), and creating/pushing the tag also requires `Allow once`.
 
 ## Version mapping
 
@@ -18,7 +19,9 @@ CloneGram follows the standard release stack:
 | `fix:` (backward-compatible correction) | `PATCH` |
 | `feat:` (backward-compatible feature) | `MINOR` |
 | `BREAKING CHANGE:` footer or `!` after type/scope | `MAJOR` |
-| `docs`, `test`, `ci`, `style`, `refactor`, internal `chore` | no release by itself |
+| `perf:` (backward-compatible performance improvement) | `PATCH` |
+| `revert:` | bump matching the reverted change |
+| `docs`, `test`, `ci`, `style`, `refactor`, `build`, internal `chore` | no release by itself |
 | `chore` with user-visible/package behavior | classify as `feat`/`fix` (or equivalent) before release |
 
 Internal chores do not create empty release notes; if a chore changes behavior
@@ -65,7 +68,8 @@ trigger another release.
    `Allow once`; monitor `.github/workflows/release.yml`.
 8. Follow `.github/workflows/release.yml`: tests, a single unprivileged `build`
    job (validates `__version__` against the tag, builds wheel/sdist, smoke-tests
-   the installed wheel, writes `SHA256SUMS` and uploads the package artifact),
+   the installed wheel, writes `SHA256SUMS` and uploads the `packages` and
+   `checksums` artifacts),
    GHCR image publication (`vX.Y.Z` and `latest`), and GitHub Release creation
    with the same `*.whl`, `*.tar.gz` and `SHA256SUMS` attached.
 9. **On every release/bump, update/verify the release:** the workflow
@@ -80,8 +84,8 @@ trigger another release.
     and environment name `pypi` exactly; on GitHub, protect the `pypi`
     environment with required reviewers and deployment tag rules, then set the
     repository variable `PYPI_PUBLISH=true`. The `pypi` job consumes the same
-    `build` artifact (no rebuild/token) and is skipped unless that variable is
-    set.
+    `packages` artifact produced by the `build` job (no rebuild/token) and is
+    skipped unless `PYPI_PUBLISH=true`.
 11. Validate `clonegram -v`/`clonegram --version`, `status --json` (`version`),
     `CloneGram vX.Y.Z` in the TUI and `"version": "X.Y.Z"` in the backup. After
     PyPI publication, validate `pipx install clonegram` and
@@ -92,7 +96,8 @@ trigger another release.
 Before merging a Release PR:
 
 - SemVer bump matches commits since the previous tag (excluding merge commits
-  and previous `chore(release)` commits); changelog has the right section/date
+  and previous `chore(release): vX.Y.Z` release commits); changelog has the
+  right section/date
   and `[Unreleased]` is empty; `__version__` matches the target tag.
 - CI/required checks are green; reviewer plus release audit (and security audit
   when the release touches sensitive files/workflows) approved; Release PR has
