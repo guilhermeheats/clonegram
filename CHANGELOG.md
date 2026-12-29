@@ -9,9 +9,10 @@ Versioning.
 
 ### Added
 
-- Release workflow now builds wheel/sdist, attaches them with `SHA256SUMS` to
-  the GitHub Release, and supports opt-in PyPI Trusted Publishing
-  (`PYPI_PUBLISH=true`).
+- Release workflow now builds wheel/sdist once in an unprivileged `build` job,
+  validates the tag/version, attaches the packages with `SHA256SUMS` to the
+  GitHub Release, and supports opt-in PyPI Trusted Publishing
+  (`PYPI_PUBLISH=true`) using the same artifact.
 
 ### Changed
 

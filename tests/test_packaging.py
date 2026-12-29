@@ -136,25 +136,42 @@ def test_security_packaging_invariants():
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )
-    assert "${{ inputs.tag || github.ref_name }}" not in release
+    assert release.count("${{ inputs.tag || github.ref_name }}") == 1
+    assert 'echo "value=${{ inputs.tag || github.ref_name }}"' not in release
     assert release.count("INPUT_TAG: ${{ inputs.tag }}") == 1
     assert "  test:\n    needs: prepare" in release
+    assert "  build:\n    needs: [prepare, test]" in release
     assert "  image:\n    needs: [prepare, test]" in release
-    assert "  release:\n    needs: [prepare, image]" in release
+    assert "  release:\n    needs: [prepare, build, image]" in release
     assert (
-        "  pypi:\n    if: vars.PYPI_PUBLISH == 'true'\n    needs: [prepare, release]"
+        "  pypi:\n"
+        "    if: vars.PYPI_PUBLISH == 'true'\n"
+        "    needs: [prepare, build, release]"
     ) in release
     assert release.count("ref: refs/tags/${{ needs.prepare.outputs.tag }}") == 4
-    assert "sha256sum ./*.whl ./*.tar.gz > SHA256SUMS" in release
+    assert release.count("persist-credentials: false") == 4
+    assert "sha256sum -- *.whl *.tar.gz > SHA256SUMS" in release
+    assert "version mismatch:" in release
+    assert "actions/upload-artifact@v4" in release
+    assert release.count("actions/download-artifact@v4") == 2
     assert (
         "files: |\n"
         "            dist/*.whl\n"
         "            dist/*.tar.gz\n"
         "            dist/SHA256SUMS"
     ) in release
+    assert "overwrite_files: false" in release
+    assert "overwrite_files: true" not in release
     assert "pypa/gh-action-pypi-publish@release/v1" in release
     assert "packages-dir: dist/" in release
     assert "permissions:\n  contents: read" in release
+    pypi = release.split("  pypi:\n", 1)[1]
+    assert "environment:\n      name: pypi" in pypi
+    assert "id-token: write" in pypi
+    assert "contents: read" in pypi
+    assert "secrets." not in pypi
+    assert "python -m build" not in pypi
+    assert "actions/checkout" not in pypi
 
 
 def test_templates_are_packaged_resources(monkeypatch):
