@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-28
+
 ### Added
 
 - Release workflow now builds wheel/sdist once in an unprivileged `build` job,
