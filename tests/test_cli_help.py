@@ -488,6 +488,18 @@ def test_parser_preserves_compatibility_invariants():
     assert args.level is None
     assert args.errors is False
 
+    args = parser.parse_args(["prune-logs"])
+    assert args.days == 3
+    assert args.compress_after_days is None
+    assert args.max_bytes is None
+    args = parser.parse_args(
+        ["prune-logs", "--compress-after-days", "2", "--max-bytes", "1GiB"]
+    )
+    assert args.compress_after_days == 2
+    assert args.max_bytes == 1 << 30
+    with pytest.raises(SystemExit):
+        parser.parse_args(["prune-logs", "--max-bytes", "not-a-size"])
+
     args = parser.parse_args(["deep-verify", "7"])
     assert (args.sid, args.max_mb, args.limit) == (7, 200, 5)
     assert args.all is False
@@ -531,6 +543,10 @@ def test_man_page_roff_structure_and_defaults(monkeypatch, capsys):
     assert "default: 2GiB" in bootstrap
     logs = _flat(_help(monkeypatch, capsys, "logs", "--help"))
     assert "default: 20" in logs
+    prune = _flat(_help(monkeypatch, capsys, "prune-logs", "--help"))
+    assert "default: 1" in prune
+    assert "default: 512MiB" in prune
+    assert "default: 512MiB" in man_flat
     backup_setup = _flat(_help(monkeypatch, capsys, "backup", "setup", "--help"))
     assert "default: 14" in backup_setup
     assert "~/Projects/Backups/clonegram-backup" in backup_setup

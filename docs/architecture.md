@@ -231,8 +231,13 @@ requires running `clonegram install` again.
   pause from commands that pause the worker.
 - In systemd, stdout goes to `forward-run.log`; in a container, status uses the
   most recent `forward-logs/` log. `clonegram logs` and the TUI Logs tab
-  use `logview` (fallback to the most recent log, filters, ANSI stripping
-  only on display and incremental follow).
+  use `logview` (fallback to the most recent `.log`/`.log.gz`, filters, ANSI
+  stripping only on display and incremental follow; compressed logs are read
+  transparently, while `-f` requires a plain `.log`). `prune-logs` protects the
+  latest and active block logs, compresses old `.log` files to `.log.gz` after
+  `--compress-after-days`, and enforces `--max-bytes`/`CLONEGRAM_LOGS_MAX_BYTES`
+  (default 512MiB) with a lock; `--dry-run` separates would-compress and
+  would-remove actions.
 - `doctor` validates JSON, disk, `/dev/shm`, bot, unit and lock.
 - `alert check` and `prune-logs` (when not `--dry-run`) use non-blocking
   `flock` (`alert-state.json.lock` and `forward-logs.lock`) to avoid

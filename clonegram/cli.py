@@ -127,12 +127,8 @@ def _pid():
 
 def _tail_line(path):
     try:
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            f.seek(max(0, size - 4096))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-            return logview.clean_line(lines[-1]) if lines else ""
+        lines = logview.tail_text(path, 4096).splitlines()
+        return logview.clean_line(lines[-1]) if lines else ""
     except OSError:
         return ""
 
@@ -797,6 +793,12 @@ def cmd_logs(args):
         print(f"error: {paths.LOG} missing", file=sys.stderr)
         return 1
     follow = getattr(args, "follow", False)
+    if follow and logview.is_compressed(path):
+        print(
+            f"error: cannot follow compressed log {path}; use --last without -f",
+            file=sys.stderr,
+        )
+        return 1
     follower = logview.LogFollower(path) if follow else None
     try:
         try:
@@ -842,11 +844,28 @@ def cmd_prune_logs(args):
             file=sys.stderr,
         )
         return 2
+    compress_after_days = getattr(args, "compress_after_days", None)
+    max_bytes = getattr(args, "max_bytes", None)
+    if (install or uninstall) and (
+        compress_after_days is not None or max_bytes is not None
+    ):
+        print(
+            "error: --compress-after-days/--max-bytes cannot be combined with "
+            "--install/--uninstall",
+            file=sys.stderr,
+        )
+        return 2
     if install:
         return logs.install_timer(args.days)
     if uninstall:
         return logs.uninstall_timer()
-    return logs.prune(args.days, args.yes, args.dry_run)
+    return logs.prune(
+        args.days,
+        args.yes,
+        args.dry_run,
+        compress_after_days=compress_after_days,
+        max_bytes=max_bytes,
+    )
 
 
 def cmd_alert_check(args):
@@ -1232,6 +1251,13 @@ def _add_command(sub, name, summary, description=None, examples=None, usage=None
     )
 
 
+def _parse_size_arg(value):
+    try:
+        return logs.parse_size(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def build_parser():
     parser = _CloneGramArgumentParser(
         prog="clonegram",
@@ -1466,9 +1492,27 @@ def build_parser():
         help="delete logs older than this many days (default: 3)",
     )
     p.add_argument(
+        "--compress-after-days",
+        type=int,
+        default=None,
+        help=(
+            "compress logs older than this many days to .log.gz "
+            "(default: 1; env: CLONEGRAM_LOGS_COMPRESS_AFTER_DAYS)"
+        ),
+    )
+    p.add_argument(
+        "--max-bytes",
+        type=_parse_size_arg,
+        default=None,
+        help=(
+            "total size limit for block logs, e.g. 512MiB or 1GiB; 0 disables "
+            "(default: 512MiB; env: CLONEGRAM_LOGS_MAX_BYTES)"
+        ),
+    )
+    p.add_argument(
         "--dry-run",
         action="store_true",
-        help="list what would be removed",
+        help="list what would be compressed/removed",
     )
     p.add_argument(
         "-y",

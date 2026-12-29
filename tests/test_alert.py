@@ -234,6 +234,24 @@ def test_auth_error_detects_latest_log(tmp_path, monkeypatch):
     assert "not authorized" in alert.auth_error()
 
 
+def test_auth_error_detects_latest_compressed_log(tmp_path, monkeypatch):
+    import gzip
+    import os
+
+    logs = tmp_path / "forward-logs"
+    logs.mkdir()
+    plain = logs / "1-1.log"
+    plain.write_text("ok\n", encoding="utf-8")
+    compressed = logs / "2-1.log.gz"
+    with gzip.open(compressed, "wb") as handle:
+        handle.write(b"Error: not authorized. please login first\n")
+    os.utime(plain, (100, 100))
+    os.utime(compressed, (200, 200))
+    monkeypatch.setattr(paths, "LOG_DIR", str(logs))
+    monkeypatch.setattr(paths, "LOG", str(tmp_path / "missing.log"))
+    assert "not authorized" in alert.auth_error()
+
+
 def test_auth_error_ignores_old_stdout_when_running(tmp_path, monkeypatch):
     logs = tmp_path / "forward-logs"
     logs.mkdir()

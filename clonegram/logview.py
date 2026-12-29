@@ -1,5 +1,7 @@
+import gzip
 import os
 import re
+import zlib
 from collections import deque
 
 ANSI_RE = re.compile(
@@ -20,6 +22,57 @@ WARN_RE = re.compile(r"\b(?:warn|warning|skip|retry|retrying)\b", re.IGNORECASE)
 LINE_BREAK_RE = re.compile(rb"\r\n|\r|\n")
 FOLLOW_INTERVAL = 0.25
 TAIL_FINGERPRINT = 64
+READ_ERRORS = (OSError, EOFError, zlib.error)
+
+
+def is_compressed(path):
+    return str(path).endswith(".gz")
+
+
+def open_binary(path):
+    if is_compressed(path):
+        return gzip.open(path, "rb")
+    return open(path, "rb")
+
+
+def tail_text(path, max_bytes):
+    if max_bytes is None or max_bytes <= 0:
+        return ""
+    try:
+        if not is_compressed(path):
+            with open(path, "rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                handle.seek(max(0, size - max_bytes))
+                return handle.read().decode("utf-8", "replace")
+        buffer = bytearray()
+        with gzip.open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                buffer.extend(chunk)
+                if len(buffer) > max_bytes:
+                    del buffer[: len(buffer) - max_bytes]
+        return bytes(buffer).decode("utf-8", "replace")
+    except READ_ERRORS:
+        return ""
+
+
+def tail_lines(path, limit):
+    if limit is None or limit <= 0:
+        return []
+    try:
+        if not is_compressed(path):
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                return list(deque(handle, maxlen=limit))
+        lines = deque(maxlen=limit)
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                lines.append(line)
+        return list(lines)
+    except READ_ERRORS:
+        return []
 
 
 def clean_line(line):
@@ -77,20 +130,23 @@ def read_lines(path, limit=None, grep=None, level=None, max_bytes=None):
             pos = match.end()
         pending = data[pos:]
 
-    with open(path, "rb") as handle:
-        while True:
-            if remaining is not None:
-                if remaining <= 0:
+    try:
+        with open_binary(path) as handle:
+            while True:
+                if remaining is not None:
+                    if remaining <= 0:
+                        break
+                    size = min(65536, remaining)
+                else:
+                    size = 65536
+                chunk = handle.read(size)
+                if not chunk:
                     break
-                size = min(65536, remaining)
-            else:
-                size = 65536
-            chunk = handle.read(size)
-            if not chunk:
-                break
-            if remaining is not None:
-                remaining -= len(chunk)
-            consume(chunk)
+                if remaining is not None:
+                    remaining -= len(chunk)
+                consume(chunk)
+    except (gzip.BadGzipFile, EOFError, zlib.error):
+        return list(selected)
     if pending:
         line = clean_line(pending.decode("utf-8", "replace"))
         if matches(line, grep=grep, level=level):
@@ -108,12 +164,16 @@ def find_log(primary, log_dir):
     candidates = [
         os.path.join(log_dir, name)
         for name in names
-        if name.endswith(".log") and os.path.isfile(os.path.join(log_dir, name))
+        if (name.endswith(".log") or name.endswith(".log.gz"))
+        and os.path.isfile(os.path.join(log_dir, name))
     ]
     if not candidates:
         return None
     try:
-        return max(candidates, key=os.path.getmtime)
+        return max(
+            candidates,
+            key=lambda path: (os.path.getmtime(path), not path.endswith(".gz")),
+        )
     except OSError:
         return None
 

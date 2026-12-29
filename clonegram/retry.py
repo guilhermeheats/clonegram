@@ -1,7 +1,7 @@
 import os
 import sys
 
-from . import paths, service
+from . import logview, paths, service
 from .state import load as load_state
 from .state import save as save_state
 from .telegram.tdl import auth_error_line
@@ -10,14 +10,7 @@ TAIL_BYTES = 64 * 1024
 
 
 def _tail_text(path, limit=TAIL_BYTES):
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - limit))
-            return f.read().decode("utf-8", "replace")
-    except OSError:
-        return ""
+    return logview.tail_text(path, limit)
 
 
 def auth_failed_keys(state):
@@ -29,7 +22,8 @@ def auth_failed_keys(state):
         part = rec.get("part")
         if sid is None or part is None:
             continue
-        log_path = os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+        base = os.path.join(paths.LOG_DIR, f"{sid}-{part}.log")
+        log_path = base if os.path.exists(base) else base + ".gz"
         if auth_error_line(_tail_text(log_path)):
             keys.append(key)
     return sorted(keys)

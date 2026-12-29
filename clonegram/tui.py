@@ -664,10 +664,10 @@ def log_empty_reason():
     if not path or not os.path.exists(path):
         return "no log file found"
     try:
-        with open(path, "rb") as handle:
+        with logview.open_binary(path) as handle:
             if not handle.read(1):
                 return "log is empty"
-    except OSError:
+    except logview.READ_ERRORS:
         return "log file unavailable"
     return "log file unavailable"
 

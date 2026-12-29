@@ -7,6 +7,16 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `prune-logs` now compresses older block logs to `.log.gz`
+  (`--compress-after-days`/`CLONEGRAM_LOGS_COMPRESS_AFTER_DAYS`), enforces a
+  total size cap (`--max-bytes`/`CLONEGRAM_LOGS_MAX_BYTES`, default 512MiB,
+  `0` disables), protects the latest and active block logs, and lists
+  would-compress/would-remove separately in `--dry-run`.
+- `logs`, the TUI Logs tab, `status`, alerts and `retry --auth` read
+  gzip-compressed block logs transparently.
+
 ## [3.0.0] - 2026-12-28
 
 ### Added

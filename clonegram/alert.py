@@ -5,9 +5,8 @@ import shutil
 import subprocess
 import sys
 import time
-from collections import deque
 
-from . import auth, config, paths, service, systemd_units
+from . import auth, config, logview, paths, service, systemd_units
 from .atomic import atomic_write_json
 from .lock import FileLock
 from .state import load as load_state
@@ -36,11 +35,7 @@ DISK_PCT_MIN = 10.0
 
 
 def _tail(path, n):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return list(deque(f, maxlen=n))
-    except OSError:
-        return []
+    return logview.tail_lines(path, n)
 
 
 def _last_line(path):
@@ -51,8 +46,9 @@ def _last_line(path):
 def auth_error():
     lines = []
     logs = glob.glob(os.path.join(paths.LOG_DIR, "*.log"))
+    logs += glob.glob(os.path.join(paths.LOG_DIR, "*.log.gz"))
     if logs:
-        latest = max(logs, key=os.path.getmtime)
+        latest = max(logs, key=lambda path: (os.path.getmtime(path), path))
         lines += _tail(latest, 80)
     if os.path.exists(paths.PAUSE) or os.path.exists(paths.PAUSED):
         lines += _tail(paths.LOG, 20)
