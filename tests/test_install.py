@@ -164,6 +164,9 @@ def test_install_dry_run_reports_wrapper_without_writing(tmp_path, monkeypatch, 
     (repo / "clonegram.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.setattr(install, "HOME", str(tmp_path))
     monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(
+        install.paths, "user_unit_dir", lambda: str(tmp_path / "systemd-user")
+    )
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: tmp_path / "env")
@@ -189,6 +192,9 @@ def test_install_run_creates_wrapper(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(install, "HOME", str(home))
     monkeypatch.setattr(install, "REPO", str(repo))
     monkeypatch.setattr(install.paths, "BASE", str(tmp_path / "data"))
+    monkeypatch.setattr(
+        install.paths, "user_unit_dir", lambda: str(tmp_path / "systemd-user")
+    )
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: env_path)
@@ -234,6 +240,9 @@ def test_install_package_mode_preserves_pipx_launcher(tmp_path, monkeypatch, cap
     monkeypatch.setattr(install, "HOME", str(home))
     monkeypatch.setattr(install, "REPO", str(repo))
     monkeypatch.setattr(install.paths, "BASE", str(tmp_path / "data"))
+    monkeypatch.setattr(
+        install.paths, "user_unit_dir", lambda: str(tmp_path / "systemd-user")
+    )
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: env_path)
@@ -272,6 +281,9 @@ def test_install_package_mode_dry_run_does_not_touch_launcher(
     launcher.write_text("sentinel", encoding="utf-8")
     monkeypatch.setattr(install, "HOME", str(home))
     monkeypatch.setattr(install, "REPO", str(repo))
+    monkeypatch.setattr(
+        install.paths, "user_unit_dir", lambda: str(tmp_path / "systemd-user")
+    )
     monkeypatch.setattr(install.config, "load_env_file", lambda: None)
     monkeypatch.setattr(install, "_deps", lambda: None)
     monkeypatch.setattr(install.config, "env_file_path", lambda: tmp_path / "env")

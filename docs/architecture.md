@@ -205,7 +205,8 @@ requires running `clonegram install` again.
 
 ## Security
 
-- IDs and token stay outside the repo (`~/.config/clonegram`, mode 600).
+- IDs and token stay outside the repo (`$XDG_CONFIG_HOME/clonegram`, default
+  `~/.config/clonegram`, mode 600).
 - The repo contains only code.
 - The account only needs member access to the source and admin on the destination.
 - The bot needs `can_manage_topics`; `can_delete_messages` for repair.
@@ -229,6 +230,16 @@ requires running `clonegram install` again.
 - `_with_pause` catches `TimeoutError` (clears the pending pause when there was no
   manual pause), and `KeyboardInterrupt`/TUI cancellation also remove pending
   pause from commands that pause the worker.
+- Paths follow XDG defaults: config in `$XDG_CONFIG_HOME/clonegram`, data in
+  `$XDG_DATA_HOME/clonegram`, cache in `$XDG_CACHE_HOME/clonegram`; explicit
+  `CLONEGRAM_*` overrides win. Legacy `~/Projects/clonegram` data (and legacy
+  `~/.config/clonegram` when `XDG_CONFIG_HOME` is customized) remains the
+  writable fallback only when legacy markers exist and XDG data does not; new
+  installs never create `~/Projects`. `clonegram migrate-xdg` moves known
+  data/config/cache/legacy backups and updates env/units without touching code
+  or `.git`, with dry-run, validation, rollback and `--keep-legacy`. Tests
+  isolate `HOME`, `XDG_*`, `CLONEGRAM_*` and systemd unit dirs via
+  `tests/conftest.py`.
 - In systemd, stdout goes to `forward-run.log`; in a container, status uses the
   most recent `forward-logs/` log. `clonegram logs` and the TUI Logs tab
   use `logview` (fallback to the most recent `.log`/`.log.gz`, filters, ANSI

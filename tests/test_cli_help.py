@@ -25,6 +25,7 @@ COMMANDS = [
     "alert",
     "backup",
     "install",
+    "migrate-xdg",
     "bootstrap",
     "deploy",
     "tune",
@@ -54,6 +55,7 @@ SUMMARIES = {
     "alert": "Telegram alert notifications",
     "backup": "Backup configuration, archives and verification",
     "install": "Install env, token, local wrapper, systemd unit and linger",
+    "migrate-xdg": "Migrate legacy data/config paths to XDG directories",
     "bootstrap": "Export source, build signatures/blocks",
     "deploy": "Deploy or configure a runtime",
     "tune": "Show or change tdl upload tuning",
@@ -509,6 +511,12 @@ def test_parser_preserves_compatibility_invariants():
     assert args.tmp_mode == "auto"
     assert args.unit_name == "clonegram.service"
 
+    args = parser.parse_args(["migrate-xdg"])
+    assert args.dry_run is False
+    assert args.yes is False
+    assert args.keep_legacy is False
+    assert args.func is cli.cmd_migrate_xdg
+
     args = parser.parse_args(["backup", "setup"])
     assert args.dir is None
     assert args.keep is None
@@ -549,7 +557,7 @@ def test_man_page_roff_structure_and_defaults(monkeypatch, capsys):
     assert "default: 512MiB" in man_flat
     backup_setup = _flat(_help(monkeypatch, capsys, "backup", "setup", "--help"))
     assert "default: 14" in backup_setup
-    assert "~/Projects/Backups/clonegram-backup" in backup_setup
+    assert "$XDG_DATA_HOME/clonegram-backups" in backup_setup
     install = _flat(_help(monkeypatch, capsys, "install", "--help"))
     assert "default: auto" in install
     deep = _flat(_help(monkeypatch, capsys, "deep-verify", "--help"))
@@ -561,4 +569,4 @@ def test_man_page_roff_structure_and_defaults(monkeypatch, capsys):
     assert "does not prompt" in man
     assert "default: 2GiB" in man
     assert "default: auto" in man
-    assert "~/Projects/Backups/clonegram-backup" in man
+    assert "$XDG_DATA_HOME/clonegram-backups" in man

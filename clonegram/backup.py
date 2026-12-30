@@ -19,11 +19,10 @@ from . import paths, systemd_units
 from .atomic import atomic_write_json
 from .state import part_matches
 
-HOME = os.path.expanduser("~")
-CONFIG_DIR = os.path.join(HOME, ".config/clonegram")
-SETTINGS_PATH = os.path.join(CONFIG_DIR, "backup.json")
-DEFAULT_DIR = os.path.join(HOME, "Projects/Backups/clonegram-backup")
-UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
+CONFIG_DIR = paths.config_dir()
+SETTINGS_PATH = paths.backup_file()
+DEFAULT_DIR = paths.backup_dir()
+UNIT_DIR = paths.user_unit_dir()
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICE_TEMPLATE = systemd_units.template("clonegram-backup.service")
 TIMER_TEMPLATE = systemd_units.template("clonegram-backup.timer")
@@ -53,7 +52,7 @@ LOCK_NAME = ".clonegram-backup.lock"
 ARCHIVE_RE = re.compile(r"^clonegram-backup-\d{8}-\d{6}\.tar\.gz$")
 META_NAME = "backup-meta.json"
 EXCLUDED = (
-    "~/.config/clonegram (token, env, tui.json)",
+    "XDG config dir (token, env, tui.json, backup.json)",
     "bot.token",
     "env",
     ".env",
@@ -64,7 +63,7 @@ EXCLUDED = (
 
 
 def settings_path():
-    return os.environ.get("CLONEGRAM_BACKUP_FILE") or SETTINGS_PATH
+    return paths.backup_file()
 
 
 def _int(value, default):
@@ -75,12 +74,21 @@ def _int(value, default):
     return number if number >= 1 else default
 
 
+def _default_dir():
+    legacy_config = paths.legacy_config_dir()
+    if paths.config_dir() == legacy_config:
+        settings = os.path.join(legacy_config, "backup.json")
+        if not os.path.lexists(settings):
+            return paths.legacy_backup_dir()
+    return DEFAULT_DIR
+
+
 def _normalize(data):
     data = data if isinstance(data, dict) else {}
-    directory = str(data.get("dir") or DEFAULTS["dir"]).strip()
+    directory = str(data.get("dir") or _default_dir()).strip()
     return {
         "enabled": bool(data.get("enabled", DEFAULTS["enabled"])),
-        "dir": os.path.abspath(os.path.expanduser(directory or DEFAULTS["dir"])),
+        "dir": os.path.abspath(os.path.expanduser(directory or _default_dir())),
         "keep": _int(data.get("keep"), DEFAULTS["keep"]),
         "include_raw": bool(data.get("include_raw", DEFAULTS["include_raw"])),
     }

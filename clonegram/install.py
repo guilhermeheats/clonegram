@@ -105,6 +105,10 @@ def _local_bin_dir():
     return Path(HOME) / ".local" / "bin"
 
 
+def _unit_dir():
+    return Path(paths.user_unit_dir())
+
+
 def _wrapper_path():
     return _local_bin_dir() / "clonegram"
 
@@ -166,6 +170,8 @@ def run(
     _deps()
 
     env_path = config.env_file_path()
+    if not dry_run:
+        paths.ensure_private_dir(paths.config_dir())
     if not os.path.exists(env_path) or force:
         if dry_run:
             print(f"[dry] would create {env_path}")
@@ -191,7 +197,7 @@ def run(
         print(f"existing token: {paths.BOT_TOKEN}")
 
     if dry_run:
-        print(f"[dry] would validate bot and write ~/.config/systemd/user/{unit_name}")
+        print(f"[dry] would validate bot and write {_unit_dir() / unit_name}")
         print("[dry] daemon-reload, enable and linger")
         if _is_checkout():
             _install_wrapper(dry_run=True)
@@ -224,8 +230,8 @@ def run(
             )
     else:
         print("local wrapper not created; using package console script")
-    os.makedirs(paths.BASE, exist_ok=True)
-    unit_dir = Path(HOME) / ".config/systemd/user"
+    paths.ensure_private_dir(paths.BASE)
+    unit_dir = _unit_dir()
     unit_dir.mkdir(parents=True, exist_ok=True)
     unit_path = unit_dir / unit_name
     atomic_write_text(str(unit_path), _unit_text(unit_name, tmp_mode), mode=0o644)

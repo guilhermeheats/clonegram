@@ -1,15 +1,12 @@
 import os
 
-from . import atomic
+from . import atomic, xdg_paths
 
-HOME = os.path.expanduser("~")
 UNIT_ENV_MARKER = "CLONEGRAM_UNIT_ENV"
 
 
 def env_file_path():
-    return os.environ.get("CLONEGRAM_ENV_FILE") or os.path.join(
-        HOME, ".config/clonegram/env"
-    )
+    return xdg_paths.env_file()
 
 
 def load_env_file(path=None):
@@ -42,6 +39,11 @@ def _line_key(line):
 def update_env(updates, remove=(), path=None):
     """Write keys to the env file preserving comments and unknown keys."""
     path = path or env_file_path()
+    parent = os.path.dirname(os.path.abspath(path))
+    if os.path.abspath(parent) == os.path.abspath(xdg_paths.config_dir()):
+        xdg_paths.ensure_private_dir(parent)
+    else:
+        os.makedirs(parent, mode=0o700, exist_ok=True)
     lines = []
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -96,7 +98,7 @@ def alert_thread_id():
 
 def require(name, value):
     if not value:
-        raise SystemExit(f"error: set {name} in ~/.config/clonegram/env")
+        raise SystemExit(f"error: set {name} in the CloneGram env file")
     return value
 
 

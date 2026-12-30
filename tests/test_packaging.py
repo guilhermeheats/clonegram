@@ -95,7 +95,16 @@ def test_entrypoint_loads_env_file_before_cli_imports(tmp_path):
         encoding="utf-8",
     )
     env = os.environ.copy()
-    for name in ("CLONEGRAM_DIR", "CLONEGRAM_UNIT", "CLONEGRAM_ENV_FILE"):
+    for name in (
+        "CLONEGRAM_DIR",
+        "CLONEGRAM_UNIT",
+        "CLONEGRAM_ENV_FILE",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+    ):
         env.pop(name, None)
     env["HOME"] = str(tmp_path)
     env["PYTHONPATH"] = str(ROOT)
