@@ -145,8 +145,8 @@ def _unit_text(unit_name, tmp_mode):
     if tmp_mode not in ("auto", "tmpfs", "disk"):
         raise ValueError("invalid tmp_mode")
     text = systemd_units.render_unit_text(UNIT_TEMPLATE, REPO, paths.BASE)
-    base_safe = systemd_units.escape_value(paths.BASE, "base")
-    line = f"Environment=CLONEGRAM_DIR={base_safe}"
+    assignment = systemd_units.env_assignment("CLONEGRAM_DIR", paths.BASE, "base")
+    line = f"Environment={assignment}"
     text = text.replace(
         line,
         f"{line}\nEnvironment=CLONEGRAM_TMP_MODE={tmp_mode}",

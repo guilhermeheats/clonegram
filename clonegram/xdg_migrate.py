@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import shutil
@@ -33,6 +34,7 @@ DATA_FILES = (
     "excluded-filler.json",
 )
 DATA_DIRS = ("parts2", "forward-logs")
+CORE_DATA_FILES = ("forward-state.json", "parts2-manifest.json")
 CACHE_NAMES = ("parts2-units.json",)
 JSON_STATE_FILES = (
     "forward-state.json",
@@ -70,8 +72,10 @@ def _is_data_file(name):
 def _entries(directory, matcher):
     try:
         entries = list(os.scandir(directory))
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise OSError(f"cannot read directory {directory}: {exc}") from exc
     result = []
     for entry in entries:
         if not matcher(entry.name):
@@ -166,13 +170,61 @@ def _unit_value_matches(value, old_base, old_escaped, allow_suffix=False):
     return False
 
 
-def _unit_needs_update(text, old_base):
+def _unit_env_assignment(line):
+    if not line.startswith("Environment="):
+        return None
+    raw = line[len("Environment=") :]
+    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
+        raw = raw[1:-1]
+    raw = raw.replace('\\"', '"').replace("\\\\", "\\")
+    key, sep, value = raw.partition("=")
+    if not sep:
+        return None
+    return key.strip(), value
+
+
+def _unit_env_targets(old_base, new_base):
+    old_config = paths.legacy_config_dir()
+    new_config = paths.xdg_config_dir()
+    pairs = {
+        "CLONEGRAM_DIR": (old_base, new_base),
+        "CLONEGRAM_ENV_FILE": (
+            os.path.join(old_config, "env"),
+            os.path.join(new_config, "env"),
+        ),
+        "CLONEGRAM_BOT_TOKEN_FILE": (
+            os.path.join(old_config, "bot.token"),
+            os.path.join(new_config, "bot.token"),
+        ),
+        "CLONEGRAM_TUI_FILE": (
+            os.path.join(old_config, "tui.json"),
+            os.path.join(new_config, "tui.json"),
+        ),
+        "CLONEGRAM_BACKUP_FILE": (
+            os.path.join(old_config, "backup.json"),
+            os.path.join(new_config, "backup.json"),
+        ),
+    }
+    targets = {}
+    for key, (old_value, new_value) in pairs.items():
+        old_abs = os.path.abspath(old_value)
+        new_abs = os.path.abspath(new_value)
+        if old_abs != new_abs:
+            targets[key] = (old_abs, new_abs)
+    return targets
+
+
+def _unit_needs_update(text, old_base, new_base):
     old_escaped = _escape(old_base)
+    targets = _unit_env_targets(old_base, new_base)
     for line in text.splitlines():
-        if line.startswith("Environment=CLONEGRAM_DIR="):
-            value = line[len("Environment=CLONEGRAM_DIR=") :]
-            if _unit_value_matches(value, old_base, old_escaped):
-                return True
+        assignment = _unit_env_assignment(line)
+        if assignment is not None:
+            key, value = assignment
+            if key in targets:
+                old_value, _new_value = targets[key]
+                if _unit_value_matches(value, old_value, _escape(old_value)):
+                    return True
         elif line.startswith("StandardOutput=append:"):
             value = line[len("StandardOutput=append:") :]
             if _unit_value_matches(value, old_base, old_escaped, True):
@@ -185,17 +237,22 @@ def _unit_needs_update(text, old_base):
 
 
 def _unit_actions(old_base, new_base):
-    if not old_base or old_base == new_base:
-        return []
     _escape(old_base)
     _escape(new_base)
+    targets = _unit_env_targets(old_base, new_base)
+    if not targets and old_base == new_base:
+        return []
     actions = []
     seen = set()
+    legacy_dir = os.path.join(paths.home_dir(), ".config", "systemd", "user")
+    current_dir = paths.user_unit_dir()
     for directory in _unit_dirs():
         try:
             entries = list(os.scandir(directory))
-        except OSError:
+        except FileNotFoundError:
             continue
+        except OSError as exc:
+            raise OSError(f"cannot read unit directory {directory}: {exc}") from exc
         for entry in entries:
             if not entry.name.endswith(".service"):
                 continue
@@ -211,13 +268,19 @@ def _unit_actions(old_base, new_base):
                 continue
             if "clonegram" not in text.lower():
                 continue
-            if not _unit_needs_update(text, old_base):
+            if not _unit_needs_update(text, old_base, new_base):
                 continue
+            target = path
+            if directory == legacy_dir and current_dir != legacy_dir:
+                target = os.path.join(current_dir, entry.name)
+                if os.path.lexists(target):
+                    raise OSError(f"unit conflict: both {path} and {target} exist")
             seen.add(path)
             actions.append(
                 {
                     "kind": "unit",
-                    "path": path,
+                    "path": target,
+                    "source_path": path,
                     "old": old_base,
                     "new": new_base,
                     "mode": stat.S_IMODE(info.st_mode),
@@ -284,7 +347,7 @@ def _env_action(old_base, config_actions):
     xdg_env = os.path.join(paths.xdg_config_dir(), "env")
     if legacy_env in moved:
         candidates.append((legacy_env, moved[legacy_env]))
-    elif os.path.isfile(legacy_env):
+    elif _regular_file(legacy_env):
         candidates.append((legacy_env, legacy_env))
     if xdg_env != legacy_env and _regular_file(xdg_env):
         candidates.append((xdg_env, xdg_env))
@@ -314,24 +377,120 @@ def _env_action(old_base, config_actions):
     return actions
 
 
+def _read_backup_settings(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return False, None
+    if not isinstance(data, dict):
+        return False, None
+    raw = data.get("dir")
+    if isinstance(raw, str) and raw.strip():
+        return True, os.path.abspath(os.path.expanduser(raw.strip()))
+    return False, None
+
+
+def _backup_plan(old_config, new_config, config_actions):
+    legacy_backup = paths.legacy_backup_dir()
+    new_backup = paths.backup_dir()
+    if not (os.path.isdir(legacy_backup) and not os.path.islink(legacy_backup)):
+        return []
+    legacy_abs = os.path.abspath(legacy_backup)
+    new_abs = os.path.abspath(new_backup)
+    settings_path = None
+    parse_path = None
+    backup_action = next(
+        (
+            action
+            for action in config_actions
+            if os.path.basename(action["source"]) == "backup.json"
+        ),
+        None,
+    )
+    if backup_action is not None:
+        parse_path = backup_action["source"]
+        settings_path = backup_action["dest"]
+    else:
+        for candidate in (
+            os.path.join(new_config, "backup.json"),
+            os.path.join(old_config, "backup.json"),
+        ):
+            if _regular_file(candidate):
+                parse_path = candidate
+                settings_path = candidate
+                break
+    valid, configured = (
+        _read_backup_settings(parse_path) if parse_path is not None else (False, None)
+    )
+    actions = []
+    if valid and configured is not None:
+        if configured == legacy_abs:
+            actions.append(_action(legacy_backup, new_backup, "backup"))
+            info = _regular_file(parse_path) if parse_path is not None else None
+            if settings_path is not None and info is not None:
+                actions.append(
+                    {
+                        "kind": "backup_config",
+                        "path": settings_path,
+                        "old_dir": legacy_abs,
+                        "new_dir": new_abs,
+                        "mode": stat.S_IMODE(info.st_mode),
+                    }
+                )
+        return actions
+    actions.append(_action(legacy_backup, new_backup, "backup"))
+    return actions
+
+
 def plan():
     old_base = paths.legacy_data_dir()
     new_base = paths.xdg_data_dir()
+    old_config = paths.legacy_config_dir()
+    new_config = paths.xdg_config_dir()
+    for root in (old_base, old_config, new_base, new_config):
+        if os.path.islink(root):
+            raise OSError(f"symbolic link not supported: {root}")
+    for config_root in (old_config, new_config):
+        env_path = os.path.join(config_root, "env")
+        if os.path.islink(env_path):
+            raise OSError(f"symbolic link not supported: {env_path}")
+    if (
+        old_base != new_base
+        and paths.has_legacy_data(old_base)
+        and paths.has_xdg_data(new_base)
+    ):
+        raise OSError(
+            "conflict: both legacy and XDG data directories exist: "
+            f"{old_base} and {new_base}"
+        )
+
     actions = []
     if old_base != new_base and os.path.isdir(old_base):
         if paths.has_legacy_data(old_base):
-            for source in _entries(old_base, _is_data_file):
+            entries = _entries(old_base, _is_data_file)
+            regular = [
+                source
+                for source in entries
+                if os.path.basename(source) not in CORE_DATA_FILES
+            ]
+            core = [
+                source
+                for source in entries
+                if os.path.basename(source) in CORE_DATA_FILES
+            ]
+            for source in regular:
                 dest = os.path.join(new_base, os.path.basename(source))
                 actions.append(_action(source, dest, "data"))
             for source in _entries(old_base, lambda name: name in DATA_DIRS):
+                dest = os.path.join(new_base, os.path.basename(source))
+                actions.append(_action(source, dest, "data"))
+            for source in core:
                 dest = os.path.join(new_base, os.path.basename(source))
                 actions.append(_action(source, dest, "data"))
         for source in _entries(old_base, lambda name: name in CACHE_NAMES):
             dest = os.path.join(paths.xdg_cache_dir(), os.path.basename(source))
             actions.append(_action(source, dest, "cache"))
 
-    old_config = paths.legacy_config_dir()
-    new_config = paths.xdg_config_dir()
     config_actions = []
     if old_config != new_config and os.path.isdir(old_config):
         for source in _entries(old_config, lambda name: name in CONFIG_NAMES):
@@ -340,26 +499,56 @@ def plan():
             actions.append(action)
             config_actions.append(action)
 
-    legacy_backup = paths.legacy_backup_dir()
-    new_backup = paths.backup_dir()
-    if (
-        os.path.isdir(legacy_backup)
-        and not os.path.islink(legacy_backup)
-        and not os.path.lexists(os.path.join(old_config, "backup.json"))
-        and not os.path.lexists(os.path.join(new_config, "backup.json"))
-    ):
-        actions.append(_action(legacy_backup, new_backup, "backup"))
-
+    actions.extend(_backup_plan(old_config, new_config, config_actions))
     actions.extend(_env_action(old_base, config_actions))
     actions.extend(_unit_actions(old_base, new_base))
     return actions
 
 
+def _pid_file_running(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            value = int(handle.read().strip())
+    except (OSError, ValueError):
+        return False
+    return value > 0 and service.is_worker_pid(value)
+
+
+def _lock_held(path):
+    if not os.path.exists(path):
+        return False
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except OSError:
+        return True
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
 def _worker_running():
     try:
-        return bool(service.pid())
-    except Exception:
+        bases = {
+            paths.legacy_data_dir(),
+            paths.xdg_data_dir(),
+            os.path.dirname(paths.PID),
+        }
+        for base in bases:
+            if _pid_file_running(os.path.join(base, "worker.pid")):
+                return True
+            if _lock_held(os.path.join(base, "worker.lock")):
+                return True
+        if service.systemd_active() or service.tmux_active():
+            return True
         return False
+    except Exception:
+        return True
 
 
 def _daemon_reload():
@@ -420,30 +609,28 @@ def _remove_path(path):
         os.unlink(path)
 
 
-def _unique_staging(dest):
+def _make_staging_dir(dest):
     parent = os.path.dirname(dest)
-    fd, path = tempfile.mkstemp(
+    return tempfile.mkdtemp(
         prefix=f".{os.path.basename(dest)}.migrate-",
         suffix=".tmp",
         dir=parent,
     )
-    os.close(fd)
-    os.unlink(path)
-    return path
 
 
 def _ensure_dest_parent(action):
     dest = action["dest"]
     parent = os.path.dirname(dest)
     group = action["group"]
-    if group == "config":
-        paths.ensure_private_dir(parent)
-    elif group == "data":
-        paths.ensure_private_dir(parent)
-    elif group == "cache":
+    if group in ("config", "data", "cache"):
         paths.ensure_private_dir(parent)
     else:
-        os.makedirs(parent, exist_ok=True)
+        if not os.path.isdir(parent):
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+            try:
+                os.chmod(parent, 0o700)
+            except OSError:
+                pass
 
 
 def _apply_target_mode(path, action):
@@ -452,13 +639,15 @@ def _apply_target_mode(path, action):
         os.chmod(path, target_mode)
 
 
-def _copy_to_staging(source, staging, action):
+def _copy_to_staging(source, staging_dir, action):
+    payload = os.path.join(staging_dir, "payload")
     if os.path.isdir(source) and not os.path.islink(source):
-        shutil.copytree(source, staging, symlinks=True)
+        shutil.copytree(source, payload, symlinks=True)
     else:
-        shutil.copy2(source, staging)
-    _apply_target_mode(staging, action)
-    _validate_dest(staging, action)
+        shutil.copy2(source, payload)
+    _apply_target_mode(payload, action)
+    _validate_dest(payload, action)
+    return payload
 
 
 def _move_back(path, target):
@@ -468,17 +657,17 @@ def _move_back(path, target):
     except OSError:
         pass
     os.makedirs(os.path.dirname(target), exist_ok=True)
-    staging = _unique_staging(target)
+    staging_dir = _make_staging_dir(target)
+    payload = os.path.join(staging_dir, "payload")
     try:
         if os.path.isdir(path) and not os.path.islink(path):
-            shutil.copytree(path, staging, symlinks=True)
+            shutil.copytree(path, payload, symlinks=True)
         else:
-            shutil.copy2(path, staging)
-        os.replace(staging, target)
-    except BaseException:
-        if os.path.lexists(staging):
-            _remove_path(staging)
-        raise
+            shutil.copy2(path, payload)
+        os.replace(payload, target)
+    finally:
+        if os.path.lexists(staging_dir):
+            _remove_path(staging_dir)
     _remove_path(path)
 
 
@@ -491,22 +680,24 @@ def _move_action(action, keep_legacy):
         "group": action.get("group"),
         "copied": False,
         "tombstone": None,
+        "tombstone_dir": None,
         "snapshot": action.get("snapshot"),
     }
     if keep_legacy:
-        staging = _unique_staging(dest)
+        staging_dir = _make_staging_dir(dest)
         installed = False
         try:
-            _copy_to_staging(source, staging, action)
-            os.replace(staging, dest)
+            payload = _copy_to_staging(source, staging_dir, action)
+            os.replace(payload, dest)
             installed = True
             _validate_dest(dest, action)
         except BaseException:
-            if os.path.lexists(staging):
-                _remove_path(staging)
             if installed and os.path.lexists(dest):
                 _remove_path(dest)
             raise
+        finally:
+            if os.path.lexists(staging_dir):
+                _remove_path(staging_dir)
         record["copied"] = True
         return record
 
@@ -529,28 +720,32 @@ def _move_action(action, keep_legacy):
             raise
         return record
 
-    staging = _unique_staging(dest)
+    staging_dir = _make_staging_dir(dest)
+    holder_dir = None
     installed = False
     try:
-        _copy_to_staging(source, staging, action)
-        os.replace(staging, dest)
+        payload = _copy_to_staging(source, staging_dir, action)
+        os.replace(payload, dest)
         installed = True
         _validate_dest(dest, action)
-        fd, tombstone = tempfile.mkstemp(
+        holder_dir = tempfile.mkdtemp(
             prefix=f".{os.path.basename(source)}.migrate-",
             suffix=".old",
             dir=os.path.dirname(source),
         )
-        os.close(fd)
-        os.unlink(tombstone)
+        tombstone = os.path.join(holder_dir, "payload")
         os.replace(source, tombstone)
     except BaseException:
-        if os.path.lexists(staging):
-            _remove_path(staging)
         if installed and os.path.lexists(dest):
             _remove_path(dest)
+        if holder_dir is not None and os.path.lexists(holder_dir):
+            _remove_path(holder_dir)
         raise
+    finally:
+        if os.path.lexists(staging_dir):
+            _remove_path(staging_dir)
     record["tombstone"] = tombstone
+    record["tombstone_dir"] = holder_dir
     return record
 
 
@@ -575,6 +770,9 @@ def _rollback_moves(done):
                         f"rollback conflict for {source}: "
                         "both source and tombstone exist"
                     )
+                holder = record.get("tombstone_dir")
+                if holder and os.path.lexists(holder):
+                    _remove_path(holder)
             elif os.path.lexists(dest) and not os.path.lexists(source):
                 _move_back(dest, source)
             snapshot = record.get("snapshot")
@@ -600,19 +798,36 @@ def _cleanup_tombstones(done):
         tombstone = record.get("tombstone")
         if not tombstone:
             continue
+        holder = record.get("tombstone_dir")
         try:
-            if os.path.lexists(tombstone):
+            if holder and os.path.lexists(holder):
+                _remove_path(holder)
+            elif os.path.lexists(tombstone):
                 _remove_path(tombstone)
         except OSError as exc:
             errors.append(f"could not remove temporary {tombstone}: {exc}")
     return errors
 
 
+def _read_regular_text(path):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"not a regular file: {path}")
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            return handle.read(), info
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _update_env(action):
     path = action["path"]
     try:
-        original = Path(path).read_text(encoding="utf-8")
-        info = os.lstat(path)
+        original, info = _read_regular_text(path)
     except (OSError, UnicodeError):
         return None
     targets = _env_targets(action["legacy_base"])
@@ -635,26 +850,72 @@ def _update_env(action):
     return original, stat.S_IMODE(info.st_mode)
 
 
-def _update_unit(action):
+def _update_backup_config(action):
     path = action["path"]
     try:
-        previous = Path(path).read_text(encoding="utf-8")
-    except OSError:
+        original, info = _read_regular_text(path)
+        data = json.loads(original)
+    except (OSError, UnicodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("dir")
+    if not isinstance(raw, str):
+        return None
+    current = os.path.abspath(os.path.expanduser(raw.strip()))
+    if current != action["old_dir"]:
+        return None
+    data["dir"] = action["new_dir"]
+    atomic.atomic_write_json(
+        path,
+        data,
+        mode=0o600,
+        indent=2,
+        ensure_ascii=False,
+    )
+    return original, stat.S_IMODE(info.st_mode)
+
+
+def _restore_update(kind, action, previous, mode):
+    path = action["path"]
+    if kind == "unit":
+        source_path = action.get("source_path", path)
+        if source_path != path:
+            os.makedirs(os.path.dirname(source_path), exist_ok=True)
+            atomic.atomic_write_text(source_path, previous, mode=mode)
+            if os.path.lexists(path):
+                os.unlink(path)
+            return
+    atomic.atomic_write_text(path, previous, mode=mode)
+
+
+def _update_unit(action):
+    path = action["path"]
+    source_path = action.get("source_path", path)
+    try:
+        previous, info = _read_regular_text(source_path)
+    except (OSError, UnicodeError):
         return None
     old_base = action["old"]
     new_base = action["new"]
     old_escaped = _escape(old_base)
     new_escaped = _escape(new_base)
-    if not _unit_needs_update(previous, old_base):
+    if not _unit_needs_update(previous, old_base, new_base):
         return None
+    targets = _unit_env_targets(old_base, new_base)
     lines = []
     for line in previous.splitlines(True):
         ending = "\n" if line.endswith("\n") else ""
         body = line[:-1] if ending else line
-        if body.startswith("Environment=CLONEGRAM_DIR="):
-            value = body[len("Environment=CLONEGRAM_DIR=") :]
-            if _unit_value_matches(value, old_base, old_escaped):
-                body = f"Environment=CLONEGRAM_DIR={new_escaped}"
+        assignment = _unit_env_assignment(body)
+        if assignment is not None:
+            key, value = assignment
+            if key in targets:
+                old_value, new_value = targets[key]
+                if _unit_value_matches(value, old_value, _escape(old_value)):
+                    body = "Environment=" + systemd_units.env_assignment(
+                        key, new_value, key
+                    )
         elif body.startswith("StandardOutput=append:"):
             value = body[len("StandardOutput=append:") :]
             replaced = _replace_unit_path(value, old_base, old_escaped, new_escaped)
@@ -666,12 +927,29 @@ def _update_unit(action):
             if replaced is not None:
                 body = f"StandardError=append:{replaced}"
         lines.append(body + ending)
-    atomic.atomic_write_text(path, "".join(lines), mode=action["mode"])
-    try:
-        mode = stat.S_IMODE(os.lstat(path).st_mode)
-    except OSError:
-        mode = action["mode"]
-    return previous, mode
+    text = "".join(lines)
+    if source_path != path:
+        parent = os.path.dirname(path)
+        if not os.path.isdir(parent):
+            os.makedirs(parent, mode=0o755, exist_ok=True)
+            try:
+                os.chmod(parent, 0o755)
+            except OSError:
+                pass
+        if os.path.lexists(path):
+            raise OSError(f"unit conflict: both {source_path} and {path} exist")
+        atomic.atomic_write_text(path, text, mode=action["mode"])
+        try:
+            os.unlink(source_path)
+        except OSError:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            raise
+    else:
+        atomic.atomic_write_text(path, text, mode=action["mode"])
+    return previous, stat.S_IMODE(info.st_mode)
 
 
 def _replace_unit_path(value, old_base, old_escaped, new_escaped):
@@ -683,15 +961,52 @@ def _replace_unit_path(value, old_base, old_escaped, new_escaped):
     return None
 
 
+def _leftover_migration_artifacts():
+    roots = {
+        paths.legacy_data_dir(),
+        paths.legacy_config_dir(),
+        paths.xdg_data_dir(),
+        paths.xdg_config_dir(),
+        paths.xdg_cache_dir(),
+        paths.data_home(),
+        os.path.dirname(paths.legacy_backup_dir()),
+    }
+    found = []
+    for root in sorted(roots):
+        if not os.path.isdir(root) or os.path.islink(root):
+            continue
+        try:
+            entries = list(os.scandir(root))
+        except OSError:
+            continue
+        for entry in entries:
+            if ".migrate-" in entry.name and entry.name.endswith((".tmp", ".old")):
+                found.append(entry.path)
+    return sorted(found)
+
+
 def _print_actions(actions, dry_run):
     prefix = "would migrate" if dry_run else "migrate"
     print(f"{prefix}: {len(actions)} item(s)")
     for action in actions:
-        if action.get("kind") == "unit":
-            print(f"  {action['path']} (update {action['old']} -> {action['new']})")
-        elif action.get("kind") == "env":
+        kind = action.get("kind")
+        if kind == "unit":
+            source_path = action.get("source_path", action["path"])
+            if source_path != action["path"]:
+                print(
+                    f"  {source_path} -> {action['path']} "
+                    f"(update {action['old']} -> {action['new']})"
+                )
+            else:
+                print(f"  {action['path']} (update {action['old']} -> {action['new']})")
+        elif kind == "env":
             keys = ", ".join(action.get("keys") or ("CLONEGRAM_DIR",))
             print(f"  {action['path']} (remove legacy env path overrides: {keys})")
+        elif kind == "backup_config":
+            print(
+                f"  {action['path']} (backup dir "
+                f"{action['old_dir']} -> {action['new_dir']})"
+            )
         else:
             print(f"  {action['source']} -> {action['dest']}")
 
@@ -703,6 +1018,14 @@ def run(dry_run=False, assume_yes=False, keep_legacy=False):
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    leftovers = _leftover_migration_artifacts()
+    if leftovers:
+        print(
+            "error: incomplete previous migration artifacts found: "
+            + ", ".join(leftovers),
+            file=sys.stderr,
+        )
+        return 1
     try:
         actions = plan()
     except OSError as exc:
@@ -740,34 +1063,31 @@ def run(dry_run=False, assume_yes=False, keep_legacy=False):
             print("canceled")
             return 0
     moved = []
-    env_backups = []
-    unit_backups = []
+    updates = []
     try:
         for action in actions:
-            if action.get("kind") in ("env", "unit"):
+            if action.get("kind") in ("env", "unit", "backup_config"):
                 continue
             moved.append(_move_action(action, keep_legacy))
         for action in actions:
-            if action.get("kind") == "env":
+            kind = action.get("kind")
+            if kind == "env":
                 backup = _update_env(action)
-                if backup is not None:
-                    env_backups.append((action["path"], backup[0], backup[1]))
-            elif action.get("kind") == "unit":
+            elif kind == "backup_config":
+                backup = _update_backup_config(action)
+            elif kind == "unit":
                 backup = _update_unit(action)
-                if backup is not None:
-                    unit_backups.append((action["path"], backup[0], backup[1]))
+            else:
+                continue
+            if backup is not None:
+                updates.append((kind, action, backup[0], backup[1]))
     except BaseException as exc:
         rollback_errors = []
-        for path, previous, mode in reversed(unit_backups):
+        for kind, action, previous, mode in reversed(updates):
             try:
-                atomic.atomic_write_text(path, previous, mode=mode)
+                _restore_update(kind, action, previous, mode)
             except OSError as error:
-                rollback_errors.append(f"restore {path} failed: {error}")
-        for path, previous, mode in reversed(env_backups):
-            try:
-                atomic.atomic_write_text(path, previous, mode=mode)
-            except OSError as error:
-                rollback_errors.append(f"restore {path} failed: {error}")
+                rollback_errors.append(f"restore {action['path']} failed: {error}")
         rollback_errors.extend(_rollback_moves(moved))
         for action in actions:
             if action.get("group") in ("config", "data", "cache"):
@@ -783,7 +1103,7 @@ def run(dry_run=False, assume_yes=False, keep_legacy=False):
         raise
     for message in _cleanup_tombstones(moved):
         print(f"warning: {message}", file=sys.stderr)
-    if unit_backups:
+    if any(kind == "unit" for kind, _action, _prev, _mode in updates):
         ok, detail = _daemon_reload()
         if not ok:
             print(

@@ -25,7 +25,7 @@ os.environ["XDG_DATA_HOME"] = os.path.join(_SESSION_TMP, "data")
 os.environ["XDG_STATE_HOME"] = os.path.join(_SESSION_TMP, "state")
 os.environ["XDG_CACHE_HOME"] = os.path.join(_SESSION_TMP, "cache")
 os.environ["XDG_RUNTIME_DIR"] = os.path.join(_SESSION_TMP, "run")
-os.umask(0o077)
+os.umask(0o022)
 
 
 @pytest.fixture(autouse=True)

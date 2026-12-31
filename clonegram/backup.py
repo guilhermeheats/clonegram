@@ -38,7 +38,6 @@ OPTIONAL_FILES = (
     "dest-topics.json",
     "source-topics.json",
     "topics-manifest.json",
-    "parts2-units.json",
     "chats.json",
     "signatures.json",
     "topic-sizes.json",
@@ -75,12 +74,17 @@ def _int(value, default):
 
 
 def _default_dir():
-    legacy_config = paths.legacy_config_dir()
-    if paths.config_dir() == legacy_config:
-        settings = os.path.join(legacy_config, "backup.json")
-        if not os.path.lexists(settings):
+    if paths.data_source() == "legacy":
+        settings = os.path.join(paths.legacy_config_dir(), "backup.json")
+        try:
+            with open(settings, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            data = {}
+        raw = data.get("dir") if isinstance(data, dict) else None
+        if not (isinstance(raw, str) and raw.strip()):
             return paths.legacy_backup_dir()
-    return DEFAULT_DIR
+    return paths.backup_dir()
 
 
 def _normalize(data):

@@ -16,9 +16,11 @@ Versioning.
   markers exist until migration.
 - `clonegram migrate-xdg [--dry-run] [-y] [--keep-legacy]` migrates known
   legacy data/config/cache/backups and updates env/units while preserving the
-  source checkout, code files and `.git`; backup default is
-  `$XDG_DATA_HOME/clonegram-backups` (configurable; legacy installs without
-  `backup.json` keep the legacy destination until migration/setup).
+  source checkout, code files and `.git`; rejects symlink roots/env and
+  incomplete migration artifacts, rewrites legacy `backup.json` destinations,
+  moves custom-XDG units, and rolls back cross-filesystem copies safely.
+  Backup default is `$XDG_DATA_HOME/clonegram-backups` (configurable; legacy
+  installs using legacy data keep the legacy destination until migration/setup).
 
 ## [3.1.0] - 2026-12-29
 

@@ -22,11 +22,15 @@ working until migrated. To migrate:
 ./clonegram.sh migrate-xdg -y            # or -y --keep-legacy to copy
 ```
 
-Stop the worker first; conflicts abort without overwriting. `migrate-xdg`
-moves known data/config/legacy backups, updates `CLONEGRAM_DIR` overrides and
-systemd unit paths, and reloads the user manager. Keep `WorkingDirectory` and
+Stop the worker first; conflicts (including both legacy and XDG data
+directories) abort without overwriting. `migrate-xdg` moves known
+data/config/legacy backups, rewrites legacy `backup.json` destinations, updates
+`CLONEGRAM_*` path overrides and systemd units (moving units from
+`~/.config/systemd/user` to `$XDG_CONFIG_HOME/systemd/user` when customized),
+and reloads the user manager. Symlinks in legacy roots/env or leftover
+`.migrate-*` artifacts abort with a clear error. Keep `WorkingDirectory` and
 the repository checkout untouched. `doctor` warns when both legacy and XDG
-data exist; resolve the conflict before proceeding.
+data/config exist; resolve the conflict before proceeding.
 
 ## Worker does not start
 

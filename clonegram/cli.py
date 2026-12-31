@@ -1065,7 +1065,9 @@ def cmd_doctor(_args):
     elif source == "legacy":
         warn("using legacy data directory; run clonegram migrate-xdg --dry-run")
     ok(f"config: {paths.config_dir()}")
-    if (
+    if paths.config_conflict():
+        warn("legacy and XDG config directories exist; run clonegram migrate-xdg")
+    elif (
         paths.config_dir() == paths.legacy_config_dir()
         and paths.xdg_config_dir() != paths.legacy_config_dir()
     ):

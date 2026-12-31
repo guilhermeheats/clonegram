@@ -228,9 +228,11 @@ Migrate legacy data under
 and legacy config under
 .IR ~/.config/clonegram
 to the XDG directories, preserving the source repository and code files.
-Known legacy backup archives (when no backup.json is configured) are moved to
-the XDG backup destination; env path overrides and systemd unit paths are
-updated and systemd is reloaded. Stop the worker before migrating.
+Known legacy backup archives are moved to the XDG backup destination when no
+custom non-legacy `dir` is configured (an explicit legacy `dir` in
+`backup.json` is rewritten); env path overrides and systemd unit paths are
+updated (legacy units are moved to `$XDG_CONFIG_HOME/systemd/user`) and
+systemd is reloaded. Stop the worker before migrating.
 .TP
 .B \-\-dry\-run
 List what would be migrated without changing files.

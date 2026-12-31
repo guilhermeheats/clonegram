@@ -1,6 +1,10 @@
 import os
+import pwd
+import stat
 
 CONFIG_MARKERS = ("env", "bot.token", "tui.json", "backup.json")
+CONFIG_CORE_MARKERS = ("env", "bot.token")
+CORE_DATA_MARKERS = ("forward-state.json", "parts2-manifest.json")
 DATA_MARKERS = (
     "forward-state.json",
     "parts2-manifest.json",
@@ -15,7 +19,16 @@ DATA_DIR_MARKERS = ("parts2",)
 
 
 def home_dir():
-    return os.path.expanduser("~")
+    home = os.path.expanduser("~")
+    if home and os.path.isabs(home):
+        return os.path.normpath(home)
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except (KeyError, OSError):
+        home = ""
+    if not home or not os.path.isabs(home):
+        raise OSError("cannot resolve an absolute home directory")
+    return os.path.normpath(home)
 
 
 def _xdg_dir(name, *default_parts):
@@ -112,10 +125,17 @@ def _dir_has_file(directory):
     return False
 
 
+def _regular_marker(path):
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
 def _has_markers(directory, names, dirs=()):
     try:
         for name in names:
-            if os.path.lexists(os.path.join(directory, name)):
+            if _regular_marker(os.path.join(directory, name)):
                 return True
         for name in dirs:
             path = os.path.join(directory, name)
@@ -125,6 +145,10 @@ def _has_markers(directory, names, dirs=()):
     except OSError:
         return False
     return False
+
+
+def _has_all_markers(directory, names):
+    return all(_regular_marker(os.path.join(directory, name)) for name in names)
 
 
 def has_legacy_data(path=None):
@@ -146,17 +170,51 @@ def has_xdg_data(path=None):
 def config_dir():
     legacy = legacy_config_dir()
     xdg = xdg_config_dir()
-    if xdg != legacy and not _has_markers(xdg, CONFIG_MARKERS):
-        if _has_markers(legacy, CONFIG_MARKERS):
-            return legacy
+    if xdg == legacy:
+        return xdg
+    xdg_any = _has_markers(xdg, CONFIG_MARKERS)
+    legacy_any = _has_markers(legacy, CONFIG_MARKERS)
+    if not xdg_any:
+        return legacy if legacy_any else xdg
+    if not legacy_any:
+        return xdg
+    xdg_core = _has_markers(xdg, CONFIG_CORE_MARKERS)
+    legacy_core = _has_markers(legacy, CONFIG_CORE_MARKERS)
+    if legacy_core and not xdg_core:
+        return legacy
     return xdg
+
+
+def _config_file(name, env_name):
+    override = os.environ.get(env_name)
+    if override:
+        return override
+    xdg = os.path.join(xdg_config_dir(), name)
+    legacy = os.path.join(legacy_config_dir(), name)
+    if xdg != legacy and not _regular_marker(xdg) and _regular_marker(legacy):
+        return legacy
+    return xdg
+
+
+def _xdg_data_selected():
+    xdg_any = has_xdg_data()
+    legacy_any = has_legacy_data()
+    if xdg_any and legacy_any:
+        if _has_all_markers(xdg_data_dir(), CORE_DATA_MARKERS):
+            return True
+        if _has_all_markers(legacy_data_dir(), CORE_DATA_MARKERS):
+            return False
+        return True
+    if xdg_any:
+        return True
+    return False
 
 
 def resolve_data_dir():
     override = os.environ.get("CLONEGRAM_DIR")
     if override:
         return os.path.abspath(os.path.expanduser(override))
-    if has_xdg_data():
+    if _xdg_data_selected():
         return xdg_data_dir()
     if has_legacy_data():
         return legacy_data_dir()
@@ -166,7 +224,7 @@ def resolve_data_dir():
 def data_source():
     if os.environ.get("CLONEGRAM_DIR"):
         return "override"
-    if has_xdg_data():
+    if _xdg_data_selected():
         return "xdg"
     if has_legacy_data():
         return "legacy"
@@ -177,26 +235,30 @@ def data_conflict():
     return has_legacy_data() and has_xdg_data()
 
 
+def config_conflict():
+    legacy = legacy_config_dir()
+    xdg = xdg_config_dir()
+    return (
+        xdg != legacy
+        and _has_markers(xdg, CONFIG_MARKERS)
+        and _has_markers(legacy, CONFIG_MARKERS)
+    )
+
+
 def env_file():
-    return os.environ.get("CLONEGRAM_ENV_FILE") or os.path.join(config_dir(), "env")
+    return _config_file("env", "CLONEGRAM_ENV_FILE")
 
 
 def bot_token():
-    return os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
-        config_dir(), "bot.token"
-    )
+    return _config_file("bot.token", "CLONEGRAM_BOT_TOKEN_FILE")
 
 
 def tui_file():
-    return os.environ.get("CLONEGRAM_TUI_FILE") or os.path.join(
-        config_dir(), "tui.json"
-    )
+    return _config_file("tui.json", "CLONEGRAM_TUI_FILE")
 
 
 def backup_file():
-    return os.environ.get("CLONEGRAM_BACKUP_FILE") or os.path.join(
-        config_dir(), "backup.json"
-    )
+    return _config_file("backup.json", "CLONEGRAM_BACKUP_FILE")
 
 
 def user_unit_dir():

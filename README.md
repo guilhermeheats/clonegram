@@ -281,9 +281,10 @@ clonegram backup install|uninstall       # aliases for enable/disable
 
 The default destination is `$XDG_DATA_HOME/clonegram-backups`
 (`~/.local/share/clonegram-backups` when unset), and can be changed with
-`backup setup --dir`/`backup.json`. Legacy installs without `backup.json`
-keep the legacy backup destination until `backup setup` or `migrate-xdg`.
-Backup generates
+`backup setup --dir`/`backup.json`. Legacy installs still using legacy data
+keep the legacy backup destination until `backup setup` or `migrate-xdg`;
+`migrate-xdg` moves legacy backups (and rewrites an explicit legacy `dir` in
+`backup.json` to the XDG destination). Backup generates
 `clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` with state, manifest,
 `parts2/`, metadata and `full-raw.json` (optional). Default retention keeps the
 14 most recent. The daily systemd timer (`clonegram-backup.timer`, 03:00) is only
