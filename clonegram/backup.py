@@ -112,6 +112,9 @@ def save_settings(values, path=None):
     current.update({key: values[key] for key in DEFAULTS if key in values})
     data = _normalize(current)
     target = path or settings_path()
+    parent = os.path.dirname(os.path.abspath(target))
+    if parent == os.path.abspath(paths.config_dir()):
+        paths.ensure_private_dir(parent)
     atomic_write_json(
         target,
         data,

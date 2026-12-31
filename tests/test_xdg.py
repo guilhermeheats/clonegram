@@ -437,6 +437,14 @@ def test_migrate_xdg_permissions_overrides_and_custom_unit(isolated_home, monkey
     )
     unrelated = unit_dir / "other.service"
     unrelated.write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
+    legacy_unit_dir = legacy_unit.parent
+    legacy_timer = legacy_unit_dir / "clonegram-backup.timer"
+    legacy_timer.write_text(
+        "[Timer]\nUnit=clonegram-backup.service\n", encoding="utf-8"
+    )
+    legacy_wants = legacy_unit_dir / "timers.target.wants"
+    legacy_wants.mkdir()
+    (legacy_wants / "clonegram-backup.timer").symlink_to("../clonegram-backup.timer")
     assert xdg_migrate.run(assume_yes=True) == 0
     data = isolated_home / "xdg-data" / "clonegram"
     config = isolated_home / "xdg-config" / "clonegram"
@@ -467,6 +475,13 @@ def test_migrate_xdg_permissions_overrides_and_custom_unit(isolated_home, monkey
     assert not legacy_unit.exists()
     moved_text = moved.read_text(encoding="utf-8")
     assert f"Environment=CLONEGRAM_DIR={data}" in moved_text
+    moved_timer = unit_dir / "clonegram-backup.timer"
+    assert moved_timer.is_file()
+    assert not legacy_timer.exists()
+    moved_link = unit_dir / "timers.target.wants" / "clonegram-backup.timer"
+    assert moved_link.is_symlink()
+    assert os.readlink(moved_link) == "../clonegram-backup.timer"
+    assert not (legacy_wants / "clonegram-backup.timer").exists()
 
 
 def test_migrate_unit_update_escapes_percent(tmp_path):
@@ -598,6 +613,51 @@ def test_migrate_backup_json_explicit_legacy_dir_is_rewritten(
     )
     assert settings["dir"] == str(new_backup)
     assert settings["keep"] == 3
+
+
+def test_migrate_backup_json_explicit_legacy_dir_without_dir(
+    isolated_home, monkeypatch
+):
+    _legacy, legacy_config, _env_file, _unit = _make_legacy(isolated_home)
+    legacy_backup = isolated_home / "Projects" / "Backups" / "clonegram-backup"
+    (legacy_config / "backup.json").write_text(
+        json.dumps({"dir": str(legacy_backup)}),
+        encoding="utf-8",
+    )
+    _set_xdg(monkeypatch, isolated_home)
+    monkeypatch.setattr(xdg_migrate, "_worker_running", lambda: False)
+    monkeypatch.setattr(xdg_migrate, "_daemon_reload", lambda: (True, ""))
+    assert xdg_migrate.run(assume_yes=True) == 0
+    new_backup = isolated_home / "xdg-data" / "clonegram-backups"
+    settings = json.loads(
+        (isolated_home / "xdg-config" / "clonegram" / "backup.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert settings["dir"] == str(new_backup)
+    assert not legacy_backup.exists()
+
+
+def test_migrate_unreadable_unit_aborts(isolated_home, monkeypatch, capsys):
+    legacy, legacy_config, _env_file, _unit = _make_legacy(isolated_home)
+    unit_dir = isolated_home / ".config" / "systemd" / "user"
+    broken = unit_dir / "clonegram-broken.service"
+    broken.write_text("[Service]\nExecStart=/bin/true\n", encoding="utf-8")
+    _set_xdg(monkeypatch, isolated_home)
+    monkeypatch.setattr(xdg_migrate, "_worker_running", lambda: False)
+    original = xdg_migrate.Path.read_text
+
+    def fail_read(path, *args, **kwargs):
+        if str(path) == str(broken):
+            raise OSError("permission denied")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(xdg_migrate.Path, "read_text", fail_read)
+    assert xdg_migrate.run(assume_yes=True) == 1
+    assert "cannot read unit" in capsys.readouterr().err.lower()
+    assert (legacy / "parts2-manifest.json").is_file()
+    assert not (isolated_home / "xdg-data" / "clonegram").exists()
+    assert "CLONEGRAM_DIR=" in (legacy_config / "env").read_text(encoding="utf-8")
 
 
 def test_migrate_backup_json_custom_dir_is_preserved(isolated_home, monkeypatch):
@@ -769,3 +829,37 @@ def test_tui_and_backup_settings_create_private_dirs(tmp_path):
         os.umask(old)
     assert stat.S_IMODE(tui_path.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(backup_path.parent.stat().st_mode) == 0o700
+
+
+def test_default_config_dir_permissions_are_tightened(isolated_home, monkeypatch):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    config_dir = isolated_home / ".config" / "clonegram"
+    config_dir.mkdir(parents=True)
+    os.chmod(config_dir, 0o755)
+    tui_config.save_settings({"theme": "light"})
+    assert stat.S_IMODE(config_dir.stat().st_mode) == 0o700
+    os.chmod(config_dir, 0o755)
+    backup.save_settings({"dir": str(isolated_home / "b")})
+    assert stat.S_IMODE(config_dir.stat().st_mode) == 0o700
+
+
+def test_rollback_conflict_preserves_tombstone_holder(tmp_path):
+    source = tmp_path / "source"
+    holder = tmp_path / "holder"
+    holder.mkdir()
+    tombstone = holder / "payload"
+    tombstone.write_text("original", encoding="utf-8")
+    source.write_text("newer", encoding="utf-8")
+    dest = tmp_path / "dest"
+    record = {
+        "source": str(source),
+        "dest": str(dest),
+        "copied": False,
+        "tombstone": str(tombstone),
+        "tombstone_dir": str(holder),
+        "snapshot": None,
+    }
+    errors = xdg_migrate._rollback_moves([record])
+    assert errors and "rollback conflict" in errors[0]
+    assert tombstone.read_text(encoding="utf-8") == "original"
+    assert holder.is_dir()

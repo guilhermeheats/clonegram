@@ -46,6 +46,9 @@ def save_settings(values, path=None):
     data.setdefault("density", DEFAULT)
     data.setdefault("theme", DEFAULT_THEME)
     path = path or config_path()
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent == os.path.abspath(xdg_paths.config_dir()):
+        xdg_paths.ensure_private_dir(parent)
     atomic_write_json(path, data)
     return data
 

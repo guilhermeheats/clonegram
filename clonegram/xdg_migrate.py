@@ -246,6 +246,8 @@ def _unit_actions(old_base, new_base):
     seen = set()
     legacy_dir = os.path.join(paths.home_dir(), ".config", "systemd", "user")
     current_dir = paths.user_unit_dir()
+    moving = current_dir != legacy_dir
+    moved_names = set()
     for directory in _unit_dirs():
         try:
             entries = list(os.scandir(directory))
@@ -254,7 +256,7 @@ def _unit_actions(old_base, new_base):
         except OSError as exc:
             raise OSError(f"cannot read unit directory {directory}: {exc}") from exc
         for entry in entries:
-            if not entry.name.endswith(".service"):
+            if not entry.name.endswith((".service", ".timer")):
                 continue
             path = entry.path
             if path in seen:
@@ -263,18 +265,27 @@ def _unit_actions(old_base, new_base):
                 info = os.lstat(path)
                 if not stat.S_ISREG(info.st_mode):
                     continue
+            except OSError as exc:
+                raise OSError(f"cannot read unit {path}: {exc}") from exc
+            try:
                 text = Path(path).read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            if "clonegram" not in text.lower():
-                continue
-            if not _unit_needs_update(text, old_base, new_base):
+            except (OSError, UnicodeError) as exc:
+                raise OSError(f"cannot read unit {path}: {exc}") from exc
+            needs_update = _unit_needs_update(text, old_base, new_base)
+            related = (
+                entry.name.lower().startswith("clonegram")
+                or "clonegram" in text.lower()
+            )
+            if not related and not needs_update:
                 continue
             target = path
-            if directory == legacy_dir and current_dir != legacy_dir:
+            if directory == legacy_dir and moving:
                 target = os.path.join(current_dir, entry.name)
                 if os.path.lexists(target):
                     raise OSError(f"unit conflict: both {path} and {target} exist")
+                moved_names.add(entry.name)
+            elif not needs_update:
+                continue
             seen.add(path)
             actions.append(
                 {
@@ -284,9 +295,46 @@ def _unit_actions(old_base, new_base):
                     "old": old_base,
                     "new": new_base,
                     "mode": stat.S_IMODE(info.st_mode),
+                    "update": needs_update,
                 }
             )
-    return sorted(actions, key=lambda item: item["path"])
+    if moving and moved_names and os.path.isdir(legacy_dir):
+        try:
+            wants_entries = list(os.scandir(legacy_dir))
+        except OSError as exc:
+            raise OSError(f"cannot read unit directory {legacy_dir}: {exc}") from exc
+        for wants in sorted(wants_entries, key=lambda item: item.name):
+            if not wants.is_dir(follow_symlinks=False):
+                continue
+            if not wants.name.endswith(".wants"):
+                continue
+            try:
+                links = list(os.scandir(wants.path))
+            except OSError as exc:
+                raise OSError(
+                    f"cannot read unit directory {wants.path}: {exc}"
+                ) from exc
+            for link in links:
+                if not link.is_symlink():
+                    continue
+                try:
+                    link_target = os.readlink(link.path)
+                except OSError as exc:
+                    raise OSError(f"cannot read unit link {link.path}: {exc}") from exc
+                if os.path.basename(link_target) not in moved_names:
+                    continue
+                dest = os.path.join(current_dir, wants.name, link.name)
+                if os.path.lexists(dest):
+                    raise OSError(f"unit conflict: both {link.path} and {dest} exist")
+                actions.append(
+                    {
+                        "kind": "unit_link",
+                        "source": link.path,
+                        "dest": dest,
+                        "link_target": link_target,
+                    }
+                )
+    return sorted(actions, key=lambda item: item.get("path") or item["dest"])
 
 
 def _env_targets(old_base):
@@ -393,8 +441,9 @@ def _read_backup_settings(path):
 def _backup_plan(old_config, new_config, config_actions):
     legacy_backup = paths.legacy_backup_dir()
     new_backup = paths.backup_dir()
-    if not (os.path.isdir(legacy_backup) and not os.path.islink(legacy_backup)):
-        return []
+    if os.path.islink(legacy_backup):
+        raise OSError(f"symbolic link not supported: {legacy_backup}")
+    legacy_exists = os.path.isdir(legacy_backup)
     legacy_abs = os.path.abspath(legacy_backup)
     new_abs = os.path.abspath(new_backup)
     settings_path = None
@@ -425,7 +474,8 @@ def _backup_plan(old_config, new_config, config_actions):
     actions = []
     if valid and configured is not None:
         if configured == legacy_abs:
-            actions.append(_action(legacy_backup, new_backup, "backup"))
+            if legacy_exists:
+                actions.append(_action(legacy_backup, new_backup, "backup"))
             info = _regular_file(parse_path) if parse_path is not None else None
             if settings_path is not None and info is not None:
                 actions.append(
@@ -438,7 +488,8 @@ def _backup_plan(old_config, new_config, config_actions):
                     }
                 )
         return actions
-    actions.append(_action(legacy_backup, new_backup, "backup"))
+    if legacy_exists:
+        actions.append(_action(legacy_backup, new_backup, "backup"))
     return actions
 
 
@@ -763,15 +814,17 @@ def _rollback_moves(done):
             elif tombstone:
                 if os.path.lexists(dest):
                     _remove_path(dest)
+                conflict = False
                 if os.path.lexists(tombstone) and not os.path.lexists(source):
                     os.replace(tombstone, source)
                 elif os.path.lexists(tombstone):
+                    conflict = True
                     errors.append(
                         f"rollback conflict for {source}: "
                         "both source and tombstone exist"
                     )
                 holder = record.get("tombstone_dir")
-                if holder and os.path.lexists(holder):
+                if not conflict and holder and os.path.lexists(holder):
                     _remove_path(holder)
             elif os.path.lexists(dest) and not os.path.lexists(source):
                 _move_back(dest, source)
@@ -900,7 +953,7 @@ def _update_unit(action):
     new_base = action["new"]
     old_escaped = _escape(old_base)
     new_escaped = _escape(new_base)
-    if not _unit_needs_update(previous, old_base, new_base):
+    if not _unit_needs_update(previous, old_base, new_base) and source_path == path:
         return None
     targets = _unit_env_targets(old_base, new_base)
     lines = []
@@ -961,6 +1014,30 @@ def _replace_unit_path(value, old_base, old_escaped, new_escaped):
     return None
 
 
+def _move_unit_link(action):
+    source = action["source"]
+    dest = action["dest"]
+    link_target = action["link_target"]
+    parent = os.path.dirname(dest)
+    if not os.path.isdir(parent):
+        os.makedirs(parent, mode=0o755, exist_ok=True)
+        try:
+            os.chmod(parent, 0o755)
+        except OSError:
+            pass
+    if os.path.lexists(dest):
+        raise OSError(f"unit conflict: both {source} and {dest} exist")
+    os.symlink(link_target, dest)
+    try:
+        os.unlink(source)
+    except OSError:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise
+
+
 def _leftover_migration_artifacts():
     roots = {
         paths.legacy_data_dir(),
@@ -993,12 +1070,16 @@ def _print_actions(actions, dry_run):
         if kind == "unit":
             source_path = action.get("source_path", action["path"])
             if source_path != action["path"]:
-                print(
-                    f"  {source_path} -> {action['path']} "
-                    f"(update {action['old']} -> {action['new']})"
+                detail = (
+                    f"update {action['old']} -> {action['new']}"
+                    if action.get("update")
+                    else "move"
                 )
+                print(f"  {source_path} -> {action['path']} ({detail})")
             else:
                 print(f"  {action['path']} (update {action['old']} -> {action['new']})")
+        elif kind == "unit_link":
+            print(f"  {action['source']} -> {action['dest']} (enable link)")
         elif kind == "env":
             keys = ", ".join(action.get("keys") or ("CLONEGRAM_DIR",))
             print(f"  {action['path']} (remove legacy env path overrides: {keys})")
@@ -1063,10 +1144,15 @@ def run(dry_run=False, assume_yes=False, keep_legacy=False):
             print("canceled")
             return 0
     moved = []
+    link_moves = []
     updates = []
     try:
         for action in actions:
-            if action.get("kind") in ("env", "unit", "backup_config"):
+            kind = action.get("kind")
+            if kind in ("env", "unit", "backup_config", "unit_link"):
+                if kind == "unit_link":
+                    _move_unit_link(action)
+                    link_moves.append(action)
                 continue
             moved.append(_move_action(action, keep_legacy))
         for action in actions:
@@ -1088,6 +1174,18 @@ def run(dry_run=False, assume_yes=False, keep_legacy=False):
                 _restore_update(kind, action, previous, mode)
             except OSError as error:
                 rollback_errors.append(f"restore {action['path']} failed: {error}")
+        for action in reversed(link_moves):
+            source = action["source"]
+            dest = action["dest"]
+            try:
+                if os.path.lexists(dest):
+                    os.unlink(dest)
+                parent = os.path.dirname(source)
+                if not os.path.isdir(parent):
+                    os.makedirs(parent, exist_ok=True)
+                os.symlink(action["link_target"], source)
+            except OSError as error:
+                rollback_errors.append(f"restore {source} failed: {error}")
         rollback_errors.extend(_rollback_moves(moved))
         for action in actions:
             if action.get("group") in ("config", "data", "cache"):
