@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-31
+
 ### Added
 
 - XDG Base Directory support: config in `$XDG_CONFIG_HOME/clonegram`, data in
