@@ -18,10 +18,10 @@ Required mounts:
 
 | Host | Container | Mode |
 |---|---|---|
-| `~/Projects/clonegram` | `/data` | rw |
+| `$XDG_DATA_HOME/clonegram` (default `~/.local/share/clonegram`; legacy `~/Projects/clonegram` until `migrate-xdg`) | `/data` | rw |
 | `~/.tdl` | `/home/clonegram/.tdl` | rw |
-| `~/.config/clonegram/env` | `/config/env` | ro |
-| `~/.config/clonegram/bot.token` | `/config/bot.token` | ro |
+| `$XDG_CONFIG_HOME/clonegram/env` (default `~/.config/clonegram/env`) | `/config/env` | ro |
+| `$XDG_CONFIG_HOME/clonegram/bot.token` (default `~/.config/clonegram/bot.token`) | `/config/bot.token` | ro |
 
 ```bash
 docker run -d --name clonegram \
@@ -34,10 +34,10 @@ docker run -d --name clonegram \
   -e CLONEGRAM_ENV_FILE=/config/env \
   -e CLONEGRAM_BOT_TOKEN_FILE=/config/bot.token \
   -e HOME=/home/clonegram \
-  -v "$HOME/Projects/clonegram:/data" \
+  -v "${XDG_DATA_HOME:-$HOME/.local/share}/clonegram:/data" \
   -v "$HOME/.tdl:/home/clonegram/.tdl" \
-  -v "$HOME/.config/clonegram/env:/config/env:ro" \
-  -v "$HOME/.config/clonegram/bot.token:/config/bot.token:ro" \
+  -v "${XDG_CONFIG_HOME:-$HOME/.config}/clonegram/env:/config/env:ro" \
+  -v "${XDG_CONFIG_HOME:-$HOME/.config}/clonegram/bot.token:/config/bot.token:ro" \
   --tmpfs /dev/shm:size=512m \
   clonegram:local worker
 ```
@@ -59,9 +59,11 @@ docker compose logs -f
 docker compose exec clonegram python -m clonegram status --json
 ```
 
-Compose uses `${HOME}` and the host groups; adjust `CLONEGRAM_UID`/`CLONEGRAM_GID`
-if needed (default 1000/1000). It also sets `stop_grace_period: 120s` and the
-60s healthcheck.
+Compose uses `${HOME}`/`XDG_*` and the host groups; adjust
+`CLONEGRAM_UID`/`CLONEGRAM_GID` if needed (default 1000/1000). It also sets
+`stop_grace_period: 120s` and the 60s healthcheck. Existing installations
+still storing data in `~/Projects/clonegram` must run `clonegram migrate-xdg`
+on the host or mount that legacy directory explicitly.
 
 ## Standalone commands
 
@@ -70,10 +72,10 @@ docker run --rm --user "$(id -u):$(id -g)" \
   -e CLONEGRAM_DIR=/data \
   -e CLONEGRAM_ENV_FILE=/config/env \
   -e CLONEGRAM_BOT_TOKEN_FILE=/config/bot.token \
-  -v "$HOME/Projects/clonegram:/data" \
+  -v "${XDG_DATA_HOME:-$HOME/.local/share}/clonegram:/data" \
   -v "$HOME/.tdl:/home/clonegram/.tdl" \
-  -v "$HOME/.config/clonegram/env:/config/env:ro" \
-  -v "$HOME/.config/clonegram/bot.token:/config/bot.token:ro" \
+  -v "${XDG_CONFIG_HOME:-$HOME/.config}/clonegram/env:/config/env:ro" \
+  -v "${XDG_CONFIG_HOME:-$HOME/.config}/clonegram/bot.token:/config/bot.token:ro" \
   clonegram:local status --json
 
 docker run --rm ... clonegram:local doctor
@@ -163,9 +165,9 @@ In `/var/lib/lxc/clonegram-lxc/config`, mount repo, `tdl`, data, session and con
 ```
 lxc.mount.entry = /home/guilherme-heats/Projects/clonegram opt/clonegram none bind,ro,create=dir 0 0
 lxc.mount.entry = /home/guilherme-heats/.local/bin/tdl usr/local/bin/tdl none bind,ro,create=file 0 0
-lxc.mount.entry = /path/to/data data none bind,create=dir 0 0
+lxc.mount.entry = /path/to/xdg-data/clonegram data none bind,create=dir 0 0
 lxc.mount.entry = /home/guilherme-heats/.tdl home/clonegram/.tdl none bind,create=dir 0 0
-lxc.mount.entry = /home/guilherme-heats/.config/clonegram config none bind,ro,create=dir 0 0
+lxc.mount.entry = /path/to/xdg-config/clonegram config none bind,ro,create=dir 0 0
 ```
 
 Docker leaves the `FORWARD` policy in `DROP`. Besides the default `lxc-net` NAT,

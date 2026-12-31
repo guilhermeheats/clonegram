@@ -18,9 +18,7 @@ def peer(dest_id, thread):
 
 
 def _token_file():
-    return os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
-        os.path.expanduser("~"), ".config/clonegram/bot.token"
-    )
+    return paths.bot_token()
 
 
 def run(sid, assume_yes=False, force_extras=False):

@@ -71,6 +71,14 @@ and `man ./docs/clonegram.1` still require the repository checkout.
 
 ### Manual configuration
 
+Paths follow XDG: config in `$XDG_CONFIG_HOME/clonegram` (default
+`~/.config/clonegram`), data in `$XDG_DATA_HOME/clonegram` (default
+`~/.local/share/clonegram`) and cache in `$XDG_CACHE_HOME/clonegram`; explicit
+`CLONEGRAM_*` overrides still win. Existing installations with data in
+`~/Projects/clonegram` keep using that legacy directory until migrated with
+`clonegram migrate-xdg` (`--dry-run` first, worker stopped). New installations
+never create `~/Projects`. The examples below show the default config path.
+
 1. Log in to tdl:
 
    ```bash
@@ -162,8 +170,9 @@ density in any main tab: `full` shows full diagnostics, borders and tail;
 `essential` removes borders/secondary diagnostics and frees more useful lines
 in actions, System, Logs and modals. `t` (on the Dashboard) toggles the
 theme (`dark`/`light`/`mono`); density and theme are stored in
-`~/.config/clonegram/tui.json` (defaults via `CLONEGRAM_TUI_DENSITY`,
-`CLONEGRAM_TUI_THEME` and file via `CLONEGRAM_TUI_FILE`). `l` opens the log.
+`$XDG_CONFIG_HOME/clonegram/tui.json` (default `~/.config/clonegram/tui.json`;
+defaults via `CLONEGRAM_TUI_DENSITY`, `CLONEGRAM_TUI_THEME` and file via
+`CLONEGRAM_TUI_FILE`). `l` opens the log.
 
 In Logs, `/` searches (case-insensitive), `n`/`N` go to the next/previous one and
 `Esc` clears the search; `e`/`w` filter errors/warnings, `f` toggles follow, `r`
@@ -270,7 +279,12 @@ clonegram backup enable|disable          # enable/disable automatic + timer
 clonegram backup install|uninstall       # aliases for enable/disable
 ```
 
-The default destination is `~/Projects/Backups/clonegram-backup`. Backup generates
+The default destination is `$XDG_DATA_HOME/clonegram-backups`
+(`~/.local/share/clonegram-backups` when unset), and can be changed with
+`backup setup --dir`/`backup.json`. Legacy installs still using legacy data
+keep the legacy backup destination until `backup setup` or `migrate-xdg`;
+`migrate-xdg` moves legacy backups (and rewrites an explicit legacy `dir` in
+`backup.json` to the XDG destination). Backup generates
 `clonegram-backup-YYYYMMDD-HHMMSS.tar.gz` + `.sha256` with state, manifest,
 `parts2/`, metadata and `full-raw.json` (optional). Default retention keeps the
 14 most recent. The daily systemd timer (`clonegram-backup.timer`, 03:00) is only
@@ -303,7 +317,10 @@ requires `-y`, above 4 GiB is rejected. Topics larger than the target are split
 into more blocks; albums remain whole and may exceed the target.
 
 `--dry-run` shows blocks, min/median/max, largest blocks and how many `done`
-would be redone; it does not change manifest/parts/state. Without `--content-aware`,
+would be redone; it does not change manifest/parts/state.
+Migration: `clonegram migrate-xdg --dry-run` lists legacy data/config/backup
+and unit changes; run `clonegram migrate-xdg -y` with the worker stopped (or
+`--keep-legacy` to copy instead of move). Conflicts abort before writing. Without `--content-aware`,
 re-splitting with progress requires `-y` and resends what was already sent. With
 `--content-aware`, old `done` blocks are preserved (payloads and state) and
 only pending content is repacked into new blocks; the preview shows

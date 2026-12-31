@@ -38,6 +38,15 @@ def escape_value(value, label="value"):
     return text.replace("%", "%%")
 
 
+def env_assignment(key, value, label="value"):
+    text = str(value)
+    escaped = escape_value(text, label)
+    if any(char.isspace() or char in '"\\' for char in text):
+        quoted = escaped.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{key}={quoted}"'
+    return f"{key}={escaped}"
+
+
 def render_unit_text(path, repo, base, days=None, python=None):
     text = read_template(path)
     repo_safe = escape_value(repo, "repo")
@@ -48,7 +57,7 @@ def render_unit_text(path, repo, base, days=None, python=None):
     )
     text = text.replace(
         "Environment=CLONEGRAM_DIR=%h/Projects/clonegram",
-        f"Environment=CLONEGRAM_DIR={base_safe}",
+        f"Environment={env_assignment('CLONEGRAM_DIR', base, 'base')}",
     )
     text = text.replace(
         "StandardOutput=append:%h/Projects/clonegram",

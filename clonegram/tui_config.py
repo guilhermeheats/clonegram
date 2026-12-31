@@ -1,9 +1,9 @@
 import json
 import os
 
+from . import xdg_paths
 from .atomic import atomic_write_json
 
-HOME = os.path.expanduser("~")
 VALID = ("full", "essential")
 DEFAULT = "full"
 THEMES = ("dark", "light", "mono")
@@ -11,9 +11,7 @@ DEFAULT_THEME = "dark"
 
 
 def config_path():
-    return os.environ.get("CLONEGRAM_TUI_FILE") or os.path.join(
-        HOME, ".config/clonegram/tui.json"
-    )
+    return xdg_paths.tui_file()
 
 
 def _read(path=None):
@@ -48,6 +46,9 @@ def save_settings(values, path=None):
     data.setdefault("density", DEFAULT)
     data.setdefault("theme", DEFAULT_THEME)
     path = path or config_path()
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent == os.path.abspath(xdg_paths.config_dir()):
+        xdg_paths.ensure_private_dir(parent)
     atomic_write_json(path, data)
     return data
 

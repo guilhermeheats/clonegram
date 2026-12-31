@@ -12,10 +12,10 @@ services:
       HOME: /home/clonegram
       CLONEGRAM_TMP_MODE: ${CLONEGRAM_TMP_MODE:-auto}
     volumes:
-      - "${HOME}/Projects/clonegram:/data"
+      - "${XDG_DATA_HOME:-${HOME}/.local/share}/clonegram:/data"
       - "${HOME}/.tdl:/home/clonegram/.tdl"
-      - "${HOME}/.config/clonegram/env:/config/env:ro"
-      - "${HOME}/.config/clonegram/bot.token:/config/bot.token:ro"
+      - "${XDG_CONFIG_HOME:-${HOME}/.config}/clonegram/env:/config/env:ro"
+      - "${XDG_CONFIG_HOME:-${HOME}/.config}/clonegram/bot.token:/config/bot.token:ro"
     tmpfs:
       - /dev/shm:size=512m
     healthcheck:

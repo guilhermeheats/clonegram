@@ -13,8 +13,7 @@ from .state import valid_worker_state
 from .telegram.bot import Bot
 from .telegram.tdl import auth_error_line
 
-HOME = os.path.expanduser("~")
-UNIT_DIR = os.path.join(HOME, ".config/systemd/user")
+UNIT_DIR = paths.user_unit_dir()
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICE_TEMPLATE = systemd_units.template("clonegram-alert.service")
 TIMER_TEMPLATE = systemd_units.template("clonegram-alert.timer")

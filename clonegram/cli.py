@@ -33,6 +33,7 @@ from . import (
     tuning,
     verify,
     worker,
+    xdg_migrate,
 )
 from .state import is_done, valid_worker_state
 from .state import load as load_state
@@ -974,6 +975,14 @@ def cmd_install(args):
     )
 
 
+def cmd_migrate_xdg(args):
+    return xdg_migrate.run(
+        dry_run=getattr(args, "dry_run", False),
+        assume_yes=getattr(args, "yes", False),
+        keep_legacy=getattr(args, "keep_legacy", False),
+    )
+
+
 def cmd_bootstrap(args):
     size = getattr(args, "size", None)
     if size is not None and (args.block_gb is not None or args.block_mb is not None):
@@ -1048,11 +1057,25 @@ def cmd_doctor(_args):
         else:
             warn(f"{binary} missing (optional)")
 
+    print("== paths ==")
+    source = paths.data_source()
+    ok(f"data: {paths.BASE} ({source})")
+    if paths.data_conflict():
+        warn("legacy and XDG data directories exist; run clonegram migrate-xdg")
+    elif source == "legacy":
+        warn("using legacy data directory; run clonegram migrate-xdg --dry-run")
+    ok(f"config: {paths.config_dir()}")
+    if paths.config_conflict():
+        warn("legacy and XDG config directories exist; run clonegram migrate-xdg")
+    elif (
+        paths.config_dir() == paths.legacy_config_dir()
+        and paths.xdg_config_dir() != paths.legacy_config_dir()
+    ):
+        warn("using legacy config directory; run clonegram migrate-xdg --dry-run")
+
     print("== configuration ==")
     env_file = config.env_file_path()
-    token_file = os.environ.get("CLONEGRAM_BOT_TOKEN_FILE") or os.path.join(
-        HOME, ".config/clonegram/bot.token"
-    )
+    token_file = paths.bot_token()
     if os.path.exists(env_file):
         mode = oct(os.stat(env_file).st_mode & 0o777)[2:]
         ok(f"env mode {mode}") if mode == "600" else warn(f"env mode {mode}")
@@ -1596,8 +1619,7 @@ def build_parser():
     sp.add_argument(
         "--dir",
         help=(
-            "backup destination directory "
-            "(default: ~/Projects/Backups/clonegram-backup)"
+            "backup destination directory (default: $XDG_DATA_HOME/clonegram-backups)"
         ),
     )
     sp.add_argument(
@@ -1716,6 +1738,34 @@ def build_parser():
         help="skip alert timer installation",
     )
     p.set_defaults(func=cmd_install)
+
+    p = _add_command(
+        sub,
+        "migrate-xdg",
+        "Migrate legacy data/config paths to XDG directories",
+        examples=[
+            "clonegram migrate-xdg --dry-run",
+            "clonegram migrate-xdg -y",
+            "clonegram migrate-xdg -y --keep-legacy",
+        ],
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list what would be migrated without changing files",
+    )
+    p.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="confirm without prompting",
+    )
+    p.add_argument(
+        "--keep-legacy",
+        action="store_true",
+        help="copy files to XDG and keep the legacy files",
+    )
+    p.set_defaults(func=cmd_migrate_xdg)
 
     p = _add_command(
         sub,

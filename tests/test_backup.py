@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from clonegram import __version__, backup
+from clonegram import __version__, backup, paths
 
 
 def _source(tmp_path):
@@ -57,7 +57,8 @@ def _env(tmp_path, monkeypatch):
 
 def test_defaults_and_save(tmp_path, monkeypatch):
     path = _env(tmp_path, monkeypatch)
-    assert backup.load_settings() == backup.DEFAULTS
+    expected = {**backup.DEFAULTS, "dir": paths.backup_dir()}
+    assert backup.load_settings() == expected
     data = backup.save_settings(
         {
             "dir": str(tmp_path / "dest"),
@@ -73,7 +74,7 @@ def test_defaults_and_save(tmp_path, monkeypatch):
     assert backup.load_settings()["enabled"] is True
     assert oct(path.stat().st_mode & 0o777) == "0o600"
     path.write_text("{invalid", encoding="utf-8")
-    assert backup.load_settings() == backup.DEFAULTS
+    assert backup.load_settings() == expected
 
 
 def test_run_creates_archive_and_excludes_secrets(tmp_path, capsys):

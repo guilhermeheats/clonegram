@@ -7,6 +7,21 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- XDG Base Directory support: config in `$XDG_CONFIG_HOME/clonegram`, data in
+  `$XDG_DATA_HOME/clonegram`, cache in `$XDG_CACHE_HOME/clonegram`; explicit
+  `CLONEGRAM_*` overrides still win. New installations never create
+  `~/Projects/clonegram`; legacy data remains a writable fallback when legacy
+  markers exist until migration.
+- `clonegram migrate-xdg [--dry-run] [-y] [--keep-legacy]` migrates known
+  legacy data/config/cache/backups and updates env/units while preserving the
+  source checkout, code files and `.git`; rejects symlink roots/env and
+  incomplete migration artifacts, rewrites legacy `backup.json` destinations,
+  moves custom-XDG units, and rolls back cross-filesystem copies safely.
+  Backup default is `$XDG_DATA_HOME/clonegram-backups` (configurable; legacy
+  installs using legacy data keep the legacy destination until migration/setup).
+
 ## [3.1.0] - 2026-12-29
 
 ### Added

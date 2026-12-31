@@ -29,7 +29,12 @@ def _target_mode(path, mode):
 
 def prepare_temp(path, mode=None):
     parent = os.path.dirname(os.path.abspath(path)) or "."
-    os.makedirs(parent, exist_ok=True)
+    if not os.path.isdir(parent):
+        os.makedirs(parent, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(parent, 0o700)
+        except OSError:
+            pass
     target_mode = _target_mode(path, mode)
     fd, tmp = tempfile.mkstemp(
         prefix=f".{os.path.basename(path)}.",

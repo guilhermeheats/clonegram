@@ -8,6 +8,30 @@ Always start with:
 ./clonegram.sh status --json | jq .   # exit 1 when stopped
 ```
 
+## XDG paths and legacy migration
+
+New installs use `$XDG_CONFIG_HOME/clonegram` (default `~/.config/clonegram`),
+`$XDG_DATA_HOME/clonegram` (default `~/.local/share/clonegram`) and
+`$XDG_CACHE_HOME/clonegram`. Existing data in `~/Projects/clonegram` keeps
+working until migrated. To migrate:
+
+```bash
+./clonegram.sh stop
+./clonegram.sh backup run --dry-run
+./clonegram.sh migrate-xdg --dry-run
+./clonegram.sh migrate-xdg -y            # or -y --keep-legacy to copy
+```
+
+Stop the worker first; conflicts (including both legacy and XDG data
+directories) abort without overwriting. `migrate-xdg` moves known
+data/config/legacy backups, rewrites legacy `backup.json` destinations, updates
+`CLONEGRAM_*` path overrides and systemd units (moving units from
+`~/.config/systemd/user` to `$XDG_CONFIG_HOME/systemd/user` when customized),
+and reloads the user manager. Symlinks in legacy roots/env or leftover
+`.migrate-*` artifacts abort with a clear error. Keep `WorkingDirectory` and
+the repository checkout untouched. `doctor` warns when both legacy and XDG
+data/config exist; resolve the conflict before proceeding.
+
 ## Worker does not start
 
 ```bash

@@ -27,12 +27,21 @@ and
 print the program version.
 .PP
 Configuration lives outside the repository in
-.IR ~/.config/clonegram
-(environment file, bot token and TUI settings). Data lives in the directory
-set by
+.IR $XDG_CONFIG_HOME/clonegram
+(default
+.IR ~/.config/clonegram :
+environment file, bot token, TUI and backup settings). Data lives in
+.IR $XDG_DATA_HOME/clonegram
+(default
+.IR ~/.local/share/clonegram ).
 .B CLONEGRAM_DIR
-(default:
-.IR ~/Projects/clonegram ).
+overrides the data directory. Existing installations using the legacy
+.IR ~/Projects/clonegram
+directory keep using it as a writable fallback (selected only when legacy
+markers exist) until migrated with
+.BR "clonegram migrate-xdg" ,
+which moves known data/config files without touching code or
+.IR .git .
 .SH COMMANDS
 Every command accepts
 .B \-\-help
@@ -167,7 +176,7 @@ Backup configuration, archives and verification.
 .TP
 .B backup setup [\-\-dir DIR] [\-\-enable|\-\-disable] [\-\-keep N] [\-\-include-raw|\-\-no-include-raw]
 Configure the backup destination and retention, and apply the timer.
---dir defaults to ~/Projects/Backups/clonegram-backup and --keep defaults to 14.
+--dir defaults to $XDG_DATA_HOME/clonegram-backups and --keep defaults to 14.
 .TP
 .B backup run [\-\-dry-run] [\-\-scheduled]
 Create a backup archive (or list files with dry-run).
@@ -213,6 +222,26 @@ Temporary storage mode for tdl downloads (default: auto).
 .TP
 .B \-\-no-alerts
 Skip alert timer installation.
+.SS migrate-xdg
+Migrate legacy data under
+.IR ~/Projects/clonegram
+and legacy config under
+.IR ~/.config/clonegram
+to the XDG directories, preserving the source repository and code files.
+Known legacy backup archives are moved to the XDG backup destination when no
+custom non-legacy `dir` is configured (an explicit legacy `dir` in
+`backup.json` is rewritten); env path overrides and systemd unit paths are
+updated (legacy units are moved to `$XDG_CONFIG_HOME/systemd/user`) and
+systemd is reloaded. Stop the worker before migrating.
+.TP
+.B \-\-dry\-run
+List what would be migrated without changing files.
+.TP
+.B \-y, \-\-yes
+Confirm without prompting.
+.TP
+.B \-\-keep\-legacy
+Copy files to XDG and keep the legacy files.
 .SS bootstrap
 Export the source, build signatures and blocks, and create destination
 topics.
@@ -366,29 +395,50 @@ clonegram retry \-\-auth \-\-dry\-run
 .RE
 .SH FILES
 .TP
-.I ~/.config/clonegram/env
-Environment configuration (source, destination, tuning and alert IDs).
+.I $XDG_CONFIG_HOME/clonegram/env
+Environment configuration (source, destination, tuning and alert IDs); default
+.IR ~/.config/clonegram/env .
 .TP
-.I ~/.config/clonegram/bot.token
-Telegram bot token (mode 0600).
+.I $XDG_CONFIG_HOME/clonegram/bot.token
+Telegram bot token (mode 0600); default
+.IR ~/.config/clonegram/bot.token .
 .TP
-.I ~/.config/clonegram/tui.json
-TUI theme and density preferences.
+.I $XDG_CONFIG_HOME/clonegram/tui.json
+TUI theme and density preferences; default
+.IR ~/.config/clonegram/tui.json .
+.TP
+.I $XDG_CONFIG_HOME/clonegram/backup.json
+Backup destination/retention settings (mode 0600).
 .TP
 .I ~/.local/bin/clonegram
 Console script installed by pipx/pip, or local wrapper installed by
 .BR "clonegram install"
 in a source checkout (pointing to the repository clonegram.sh).
 .TP
-.I ~/.config/systemd/user/clonegram.service
+.I $XDG_CONFIG_HOME/systemd/user/clonegram.service
 Systemd user worker unit installed by
-.BR "clonegram install" .
+.BR "clonegram install" ;
+default
+.IR ~/.config/systemd/user/clonegram.service .
 .TP
 .I CLONEGRAM_DIR
 Data directory (default:
-.IR ~/Projects/clonegram ):
+.IR $XDG_DATA_HOME/clonegram ,
+or
+.I ~/.local/share/clonegram
+when unset; legacy
+.I ~/Projects/clonegram
+is used only when data markers exist and no XDG data exists):
 forward\-state.json, parts2\-manifest.json, parts2/, signatures.json,
 forward\-logs/, forward\-run.log and backups metadata.
+.TP
+.I $XDG_CACHE_HOME/clonegram/parts2-units.json
+Regenerable units cache (default
+.IR ~/.cache/clonegram/parts2-units.json ).
+.TP
+.I $XDG_DATA_HOME/clonegram-backups
+Default backup destination (default
+.IR ~/.local/share/clonegram-backups ).
 .SH SEE ALSO
 .BR tdl (1),
 .BR systemctl (1),
